@@ -18,6 +18,15 @@ import torch
 from physopt.runtime.checkpoint import load_tensors, read_manifest
 
 
+def _private(rank_entry: dict[str, Any]) -> dict[str, Any] | None:
+    """The owner-private optimizer record of a rank, or ``None`` when it holds nothing. T-0004
+    manifests have no such entry; an empty one means the same thing."""
+    rec = rank_entry.get("optimizer")
+    if rec and (rec.get("tensors") or rec.get("scalars") or rec.get("structure")):
+        return rec
+    return None
+
+
 def _diff(a: torch.Tensor, b: torch.Tensor) -> dict[str, float]:
     a64, b64 = a.to(torch.float64), b.to(torch.float64)
     d = (a64 - b64).abs()
@@ -75,13 +84,18 @@ def compare_states(a_dir: str | Path, b_dir: str | Path) -> dict[str, Any]:
         agg["max_rel"] = max(agg["max_rel"], item["max_rel"])
         agg["differing"] += int(not item["bitwise_equal"])
 
+    oa, ob = ma["optimizer"], mb["optimizer"]
     scalars = {
         "clock_equal": ma["clock"] == mb["clock"],
         "clock_a": ma["clock"],
         "clock_b": mb["clock"],
-        "optimizer_scalars_equal": ma["optimizer"]["scalar_state"]
-        == mb["optimizer"]["scalar_state"],
-        "optimizer_hyper_equal": ma["optimizer"]["param_groups"] == mb["optimizer"]["param_groups"],
+        "optimizer_scalars_equal": oa["scalar_state"] == ob["scalar_state"],
+        "optimizer_hyper_equal": oa["param_groups"] == ob["param_groups"],
+        "optimizer_class_equal": oa["class"] == ob["class"],
+        # registered names, expanded constructor configuration, role overrides, owner table
+        "optimizer_composite_equal": oa.get("composite") == ob.get("composite"),
+        # state values that are containers (lists, nested dicts): their structure
+        "optimizer_structure_equal": oa.get("structure", {}) == ob.get("structure", {}),
         "schedule_equal": ma["schedule"] == mb["schedule"],
     }
     ranks = {}
@@ -89,6 +103,8 @@ def compare_states(a_dir: str | Path, b_dir: str | Path) -> dict[str, Any]:
         ra, rb = ma["rank_state"].get(r), mb["rank_state"].get(r)
         ranks[r] = {
             "present_in_both": ra is not None and rb is not None,
+            # owner-private optimizer state (matrix optimizers): per-tensor dtype / shape / digest
+            "optimizer_private_equal": bool(ra and rb and _private(ra) == _private(rb)),
             "rng_equal": bool(ra and rb and ra["rng"] == rb["rng"]),
             "data_cursor_equal": bool(
                 ra
@@ -97,6 +113,7 @@ def compare_states(a_dir: str | Path, b_dir: str | Path) -> dict[str, Any]:
                 == json.dumps(rb["data_cursor"], sort_keys=True)
             ),
         }
+    scalars["optimizer_private_equal"] = all(r["optimizer_private_equal"] for r in ranks.values())
     max_abs = max((i["max_abs"] for i in items), default=0.0)
     max_rel = max((i["max_rel"] for i in items), default=0.0)
     identical = (
@@ -104,6 +121,11 @@ def compare_states(a_dir: str | Path, b_dir: str | Path) -> dict[str, Any]:
         and not (keys_a ^ keys_b)
         and scalars["clock_equal"]
         and scalars["optimizer_scalars_equal"]
+        and scalars["optimizer_hyper_equal"]
+        and scalars["optimizer_class_equal"]
+        and scalars["optimizer_composite_equal"]
+        and scalars["optimizer_structure_equal"]
+        and scalars["optimizer_private_equal"]
         and scalars["schedule_equal"]
         and all(r["rng_equal"] and r["data_cursor_equal"] for r in ranks.values())
     )

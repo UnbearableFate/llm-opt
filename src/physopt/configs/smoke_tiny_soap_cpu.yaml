@@ -1,0 +1,28 @@
+# SOAP (EO legacy_soap, stock) on the matrices, AdamW on the rest; tiny model on CPU.
+extends: base/synthetic_adamw.yaml
+experiment:
+  tag: smoke-tiny-soap-cpu
+  matched_baseline: smoke-tiny-soap-cpu
+optimizer:
+  name: soap_eo_stock
+  matrix:
+    lr: 0.01
+    betas: [0.9, 0.95]
+    shampoo_beta: 0.95
+    eps: 1e-8            # bare 1e-8 is read as a string by YAML 1.1; the spec converts it
+    weight_decay: 0.1
+    weight_decay_method: decoupled
+    nesterov: false
+    correct_bias: true
+    fp32_matmul_prec: highest
+    use_eigh: false
+    qr_fp32_matmul_prec: high
+    power_iter_steps: 1
+    max_update_rms: 0.0
+    use_kl_shampoo: true
+    correct_shampoo_beta_bias: null
+runtime:
+  device: cpu
+protocol:
+  steps: 6
+  target_main_tokens: 2000

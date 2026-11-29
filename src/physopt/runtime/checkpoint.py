@@ -23,6 +23,7 @@ an empty or unknown list is refused).
 from __future__ import annotations
 
 import contextlib
+import dataclasses as _dc
 import hashlib
 import json
 import os
@@ -34,12 +35,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import torch
 import torch.distributed.checkpoint as dcp
 
 from physopt.runtime.clock import CosineSchedule, capture_rng, restore_rng, rng_digests
 from physopt.runtime.dist import decide_on_rank0
+from physopt.runtime.opt_state import KEY_ENCODING, flatten_entry, unflatten_entry
 from physopt.runtime.runner import Runner
 
 FORMAT = "physopt-checkpoint-v1"
@@ -143,6 +146,10 @@ class _Collected:
     tensors: dict[str, torch.Tensor]  # DCP key -> live tensor
     opt_meta: dict[str, Any]  # optimizer class, groups (names, hyper-parameters), scalar state
     parts: dict[str, list[str]]  # part name -> DCP keys
+    # owner-private optimizer state of this rank (composite optimizers): key -> live tensor, with
+    # the scalars / container structure of each entry; saved in rank-xxxx/, not through DCP
+    private_tensors: dict[str, torch.Tensor] = _dc.field(default_factory=dict)
+    private_meta: dict[str, Any] = _dc.field(default_factory=dict)
 
 
 def _jsonable_hyper(g: dict[str, Any]) -> dict[str, Any]:
@@ -185,17 +192,32 @@ def _collect(runner: Runner) -> _Collected:
             {"name": gs.name, "param_names": names, "hyper": _jsonable_hyper(g_live)}
         )
     scalar_state: dict[str, dict[str, Any]] = {}
-    for idx, st in sd["state"].items():
+    structure: dict[str, dict[str, Any]] = {}
+    private_tensors: dict[str, torch.Tensor] = {}
+    private_scalars: dict[str, dict[str, Any]] = {}
+    private_structure: dict[str, dict[str, Any]] = {}
+    scope = getattr(opt, "state_scope", None)  # composite optimizers split private / replicated
+    params_by_idx = {
+        i: p
+        for g_sd, g in zip(sd["param_groups"], opt.param_groups, strict=True)
+        for i, p in zip(g_sd["params"], g["params"], strict=True)
+    }
+    for idx in sorted(sd["state"]):  # parameter order, whatever order the state was created in
         name = idx_to_name[idx]
-        for k, v in st.items():
-            if isinstance(v, torch.Tensor):
-                put("optimizer", f"opt/{name}/{k}", v)
-            elif isinstance(v, (int, float, bool)) or v is None:
-                scalar_state.setdefault(name, {})[k] = v
-            else:
-                raise CheckpointError(
-                    f"optimizer state {name}/{k} has unsupported type {type(v).__name__}"
-                )
+        tensors_e, scalars_e, structure_e = flatten_entry(f"opt/{name}", sd["state"][idx])
+        if scope is not None and scope(params_by_idx[idx]) == "private":
+            private_tensors.update(tensors_e)
+            if scalars_e:
+                private_scalars[name] = scalars_e
+            if structure_e:
+                private_structure[name] = structure_e
+            continue
+        for key, t in tensors_e.items():
+            put("optimizer", key, t)
+        if scalars_e:
+            scalar_state[name] = scalars_e
+        if structure_e:
+            structure[name] = structure_e
     for k, v in runner.clock.to_tensors().items():
         put("clock", f"clock/{k}", v)
     for k, v in runner.schedule.to_tensors().items():
@@ -208,7 +230,21 @@ def _collect(runner: Runner) -> _Collected:
         "param_groups": groups_meta,
         "scalar_state": scalar_state,
     }
-    return _Collected(tensors, opt_meta, parts)
+    if structure:  # only present for state values that are containers (lists, nested dicts)
+        opt_meta["structure"] = structure
+    # how state keys are spelled in the flat layout; manifests without this marker (T-0004) hold
+    # literal key names and are read literally
+    opt_meta["key_encoding"] = KEY_ENCODING
+    meta_hook = getattr(opt, "checkpoint_meta", None)
+    if meta_hook is not None:  # registered names, expanded configuration, owner table
+        opt_meta["composite"] = meta_hook()
+    return _Collected(
+        tensors,
+        opt_meta,
+        parts,
+        private_tensors,
+        {"scalars": private_scalars, "structure": private_structure},
+    )
 
 
 def _table(tensors: dict[str, torch.Tensor]) -> dict[str, dict[str, Any]]:
@@ -231,7 +267,7 @@ def _state_digest(table: dict[str, dict[str, Any]], opt_meta: dict[str, Any]) ->
     return h.hexdigest()
 
 
-def _private_state(runner: Runner) -> dict[str, Any]:
+def _private_state(runner: Runner, col: _Collected) -> dict[str, Any]:
     rng = capture_rng(runner.env.device)
     cursor = runner.source.state_dict()
     return {
@@ -240,6 +276,11 @@ def _private_state(runner: Runner) -> dict[str, Any]:
         "rng": rng,
         "data_cursor": cursor,
         "modules": [m.rank_state_dict() for m in runner.modules],
+        # owner-private optimizer state (matrix optimizers): flat tensors + scalars + structure
+        "optimizer": {
+            "tensors": {k: t.detach().cpu() for k, t in col.private_tensors.items()},
+            **col.private_meta,
+        },
         "digests": {"rng": rng_digests(rng), "data_cursor": json.dumps(cursor, sort_keys=True)},
     }
 
@@ -292,7 +333,7 @@ def save_checkpoint(
 
         rank_dir = tmp / f"rank-{env.rank:04d}"
         rank_dir.mkdir()
-        priv = _private_state(runner)
+        priv = _private_state(runner, col)
         torch.save(priv, rank_dir / "state.pt")
         _fsync_file(rank_dir / "state.pt")
         _fsync_dir(rank_dir)
@@ -301,6 +342,13 @@ def save_checkpoint(
             "data_cursor": priv["data_cursor"],
             "state_blake2b": file_digest(rank_dir / "state.pt"),
         }
+        if col.private_tensors or any(col.private_meta.values()):
+            # owner-private optimizer state: per-tensor dtype/shape/digest, scalars, structure.
+            # Absent (as in T-0004 manifests) when this rank holds none, e.g. plain AdamW runs.
+            rank_info["optimizer"] = {
+                "tensors": _table(col.private_tensors),
+                **col.private_meta,
+            }
         infos = env.all_gather_object(rank_info)
         env.barrier()  # every rank has finished writing its files
 
@@ -513,6 +561,18 @@ def _identity_check(runner: Runner, manifest: dict[str, Any], parts: set[str]) -
         if sb != cb:
             raise CheckpointMismatchError("buffer names/shapes differ from the checkpoint")
     if "optimizer" in parts:
+        if manifest["optimizer"]["class"] != type(runner.optimizer).__name__:
+            raise CheckpointMismatchError(
+                f"optimizer is {type(runner.optimizer).__name__}, checkpoint has "
+                f"{manifest['optimizer']['class']}"
+            )
+        hook = getattr(runner.optimizer, "checkpoint_meta", None)
+        problem = _composite_problem(
+            manifest["optimizer"].get("composite"), hook() if hook else None
+        )
+        if problem:
+            raise CheckpointMismatchError(problem)
+        # (the specific identity problems above come first; the group layout is the catch-all)
         saved_groups = [
             (g["name"], g["param_names"]) for g in manifest["optimizer"]["param_groups"]
         ]
@@ -521,11 +581,39 @@ def _identity_check(runner: Runner, manifest: dict[str, Any], parts: set[str]) -
             raise CheckpointMismatchError(
                 "optimizer groups (names / order) differ from the checkpoint"
             )
-        if manifest["optimizer"]["class"] != type(runner.optimizer).__name__:
-            raise CheckpointMismatchError(
-                f"optimizer is {type(runner.optimizer).__name__}, checkpoint has "
-                f"{manifest['optimizer']['class']}"
+
+
+def _composite_problem(saved: dict[str, Any] | None, cur: dict[str, Any] | None) -> str | None:
+    """What differs between the composite optimizer of a checkpoint and the current one: the
+    registered names, the expanded constructor configuration, the role overrides, and the owner
+    table (a different table or world size cannot resume the owner-private state)."""
+    if saved == cur:
+        return None
+    if saved is None or cur is None:
+        return "optimizer kind differs from the checkpoint (composite vs plain optimizer)"
+    s_parts = [(p["name"], p["kind"]) for p in saved["parts"]]
+    c_parts = [(p["name"], p["kind"]) for p in cur["parts"]]
+    if s_parts != c_parts:
+        return f"registered optimizers {c_parts} differ from the checkpoint's {s_parts}"
+    for sp, cp in zip(saved["parts"], cur["parts"], strict=True):
+        if sp["config"] != cp["config"]:
+            keys = sorted(
+                k
+                for k in set(sp["config"]) | set(cp["config"])
+                if sp["config"].get(k) != cp["config"].get(k)
             )
+            return f"{sp['name']} constructor configuration differs from the checkpoint in {keys}"
+    if saved["owners"] != cur["owners"]:
+        so, co = saved["owners"] or {}, cur["owners"] or {}
+        if so.get("world_size") != co.get("world_size"):
+            return (
+                f"owner table was built for world size {so.get('world_size')}, this run has "
+                f"{co.get('world_size')}: owner-private state cannot be resumed"
+            )
+        return "owner assignment table differs from the checkpoint: owner-private state cannot be resumed"
+    if saved["roles"] != cur["roles"] or saved["parts"] != cur["parts"]:
+        return "optimizer role overrides / group layout differ from the checkpoint"
+    return None
 
 
 def _file_problem(directory: Path, manifest: dict[str, Any], hashes: bool) -> str | None:
@@ -630,47 +718,87 @@ def load_checkpoint(
         dcp.load(dest, checkpoint_id=str(d / "dcp"), no_dist=not env.is_distributed)
 
     # ---- apply ---------------------------------------------------------------------------------
-    if "optimizer" in parts:
-        _apply_optimizer(runner, manifest, dest)
-    if "clock" in parts:
-        runner.clock.load_tensors(
-            {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("clock/")}
-        )
-    if "schedule" in parts:
-        runner.schedule = CosineSchedule.from_tensors(
-            {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("sched/")}
-        )
-    if "modules" in parts:
-        for m in runner.modules:
-            prefix = f"module/{m.name}/"
-            m.load_state_dict(
-                {k[len(prefix) :]: v for k, v in dest.items() if k.startswith(prefix)}
-            )
+    # Everything below includes rank-local work (rank files, owner-private state): a failure on one
+    # rank must become a failure on every rank before anything else collective happens.
     private = None
-    if parts >= {"rng", "data_cursor"}:
-        private = load_rank_state(d, env.rank)
-        if private["world_size"] != env.world_size or private["rank"] != env.rank:
-            raise CheckpointMismatchError("rank-private state belongs to a different rank/topology")
-        restore_rng(private["rng"], env.device)
-        runner.source.load_state_dict(private["data_cursor"])
-        for m, st in zip(runner.modules, private["modules"], strict=True):
-            m.load_rank_state_dict(st)
+    owner_private = "optimizer" in parts and hasattr(runner.optimizer, "load_private_state")
+    apply_error: list[str] = []
+    try:
+        if "optimizer" in parts:
+            _apply_optimizer(runner, manifest, dest)
+        if "clock" in parts:
+            runner.clock.load_tensors(
+                {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("clock/")}
+            )
+        if "schedule" in parts:
+            runner.schedule = CosineSchedule.from_tensors(
+                {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("sched/")}
+            )
+        if "modules" in parts:
+            for m in runner.modules:
+                prefix = f"module/{m.name}/"
+                m.load_state_dict(
+                    {k[len(prefix) :]: v for k, v in dest.items() if k.startswith(prefix)}
+                )
+        rank_file = None
+        if parts >= {"rng", "data_cursor"} or owner_private:
+            rank_file = load_rank_state(d, env.rank)
+            if rank_file["world_size"] != env.world_size or rank_file["rank"] != env.rank:
+                raise CheckpointMismatchError(
+                    "rank-private state belongs to a different rank/topology"
+                )
+        if parts >= {"rng", "data_cursor"}:
+            private = rank_file
+            restore_rng(private["rng"], env.device)
+            runner.source.load_state_dict(private["data_cursor"])
+            for m, st in zip(runner.modules, private["modules"], strict=True):
+                m.load_rank_state_dict(st)
+        if owner_private:  # after load_state_dict above, which clears every sub-optimizer's state
+            _apply_private_optimizer(runner, manifest, rank_file)
+    except Exception as exc:  # noqa: BLE001 - shared below, then raised on every rank
+        apply_error = [f"{type(exc).__name__}: {exc}"]
+    _agree(env, apply_error, "restoring state from the checkpoint")
 
     # ---- verification: every persistent tensor and scalar, with dtype ---------------------------
-    report = _verify_loaded(runner, manifest, parts, private)
+    try:
+        report = _verify_loaded(runner, manifest, parts, private, owner_private)
+    except Exception as exc:  # noqa: BLE001
+        report = {
+            "tensors_checked": 0,
+            "scalars_checked": 0,
+            "mismatches": [f"verification failed: {type(exc).__name__}: {exc}"],
+            "ok": False,
+        }
+    # every rank learns every rank's verdict first (a barrier would not carry it); the persisted
+    # event and the returned report then say what ALL ranks found, with the offending rank and item
+    verdicts = env.all_gather_object(list(report["mismatches"]))
+    combined = [f"rank {r}: {m}" for r, ms in enumerate(verdicts) for m in ms]
+    report = {**report, "mismatches": combined, "ok": not combined}
     runner.emit("resume_verification", path=str(d), mode=mode, **report)
-    env.barrier()
-    if report["mismatches"]:
+    if combined:
         raise CheckpointMismatchError(
-            f"{len(report['mismatches'])} item(s) differ after loading: {report['mismatches'][:5]}"
+            f"verification after loading: {len(combined)} item(s) differ: {combined[:5]}"
         )
     return report
+
+
+def _agree(env: Any, problems: list[str], what: str) -> None:
+    """Share each rank's list of problems; if any rank has one, *every* rank raises
+    :class:`CheckpointMismatchError` naming the offending ranks and items."""
+    everyone = env.all_gather_object(list(problems))
+    bad = [(r, p) for r, p in enumerate(everyone) if p]
+    if bad:
+        detail = "; ".join(f"rank {r}: {len(p)} problem(s), e.g. {p[:3]}" for r, p in bad)
+        raise CheckpointMismatchError(f"{what}: {detail}")
 
 
 def _apply_optimizer(
     runner: Runner, manifest: dict[str, Any], dest: dict[str, torch.Tensor]
 ) -> None:
+    """Replicated optimizer state (from DCP). Owner-private state of a composite optimizer is not
+    here: it comes from the rank file (:func:`_apply_private_optimizer`)."""
     opt = runner.optimizer
+    scope = getattr(opt, "state_scope", None)
     cur = opt.state_dict()
     meta = manifest["optimizer"]
     state: dict[int, dict[str, Any]] = {}
@@ -684,27 +812,86 @@ def _apply_optimizer(
                 hyper[k] = tuple(v)
         groups.append({**hyper, "params": list(g_cur["params"])})
         for pos, name in enumerate(g_meta["param_names"]):
-            prefix = f"opt/{name}/"
-            entry: dict[str, Any] = {
-                key[len(prefix) :]: t for key, t in dest.items() if key.startswith(prefix)
-            }
-            entry.update(meta["scalar_state"].get(name, {}))
+            if scope is not None and scope(opt.param_groups[gi]["params"][pos]) == "private":
+                continue
+            prefix = f"opt/{name}"
+            own = {k: t for k, t in dest.items() if k.startswith(prefix + "/")}
+            entry = unflatten_entry(
+                prefix,
+                meta["scalar_state"].get(name, {}),
+                meta.get("structure", {}).get(name, {}),
+                own,
+                encoded=meta.get("key_encoding") == KEY_ENCODING,
+            )
             if entry:
                 state[g_cur["params"][pos]] = entry
     opt.load_state_dict({"state": state, "param_groups": groups})
 
 
+def _apply_private_optimizer(
+    runner: Runner, manifest: dict[str, Any], rank_file: dict[str, Any]
+) -> None:
+    """Owner-private optimizer state of this rank, from ``rank-xxxx/state.pt``."""
+    saved = rank_file.get("optimizer") or {"tensors": {}, "scalars": {}, "structure": {}}
+    table = manifest["rank_state"][str(runner.env.rank)].get("optimizer", {}).get("tensors", {})
+    device = runner.adapter.params[0].device
+    tensors = {
+        k: (t if table[k]["device"] == "cpu" else t.to(device)) for k, t in saved["tensors"].items()
+    }
+    names = {k.split("/")[1] for k in tensors} | set(saved["scalars"]) | set(saved["structure"])
+    entries = {
+        n: unflatten_entry(
+            f"opt/{n}",
+            saved["scalars"].get(n, {}),
+            saved["structure"].get(n, {}),
+            {k: t for k, t in tensors.items() if k.startswith(f"opt/{n}/")},
+            encoded=manifest["optimizer"].get("key_encoding") == KEY_ENCODING,
+        )
+        for n in sorted(names)
+    }
+    runner.optimizer.load_private_state(entries)
+
+
+def _literal_key(key: str) -> str:
+    """``opt/<name>/<escaped state key>`` -> the same with the state key spelled literally."""
+    _, name, rest = key.split("/", 2)
+    return f"opt/{name}/{unquote(rest)}"
+
+
+def _canon_opt(keys: list[str]) -> list[str]:
+    """Optimizer tensor keys with the parameters in their order of appearance and the keys of one
+    parameter sorted: the order in which an entry was *built* (tensors before containers after a
+    round trip) is not part of the state."""
+    rank: dict[str, int] = {}
+    for k in keys:
+        rank.setdefault(k.split("/")[1], len(rank))
+    return sorted(keys, key=lambda k: (rank[k.split("/")[1]], k))
+
+
 def _verify_loaded(
-    runner: Runner, manifest: dict[str, Any], parts: set[str], private: dict[str, Any] | None
+    runner: Runner,
+    manifest: dict[str, Any],
+    parts: set[str],
+    private: dict[str, Any] | None,
+    owner_private: bool = False,
 ) -> dict[str, Any]:
     live = _collect(runner)
     wanted = {k: live.tensors[k] for p in parts for k in live.parts[p]}
     table = _table(wanted)
     mismatches: list[str] = []
     checked = 0
+    # a manifest without the key-encoding marker holds literal optimizer key names (T-0004)
+    legacy_opt = manifest["optimizer"].get("key_encoding") != KEY_ENCODING
+    live_name: dict[str, str] = {}  # key as spelled in the manifest -> live key
     for part in parts:
         saved_keys = manifest["parts"][part]
         live_keys = live.parts[part]
+        if part == "optimizer":
+            if legacy_opt:
+                live_name = {_literal_key(k): k for k in live_keys}
+                live_keys = list(live_name)
+            # canonical order inside each parameter's state (see _canon_opt)
+            saved_keys, live_keys = _canon_opt(saved_keys), _canon_opt(live_keys)
         if saved_keys != live_keys:
             if sorted(saved_keys) != sorted(live_keys):
                 mismatches.append(f"{part}: set of persistent tensors differs")
@@ -713,7 +900,7 @@ def _verify_loaded(
             continue
         for key in saved_keys:
             checked += 1
-            want, got = manifest["tensors"][key], table[key]
+            want, got = manifest["tensors"][key], table[live_name.get(key, key)]
             for field in ("dtype", "shape", "blake2b"):
                 if want[field] != got[field]:
                     mismatches.append(f"{key}: {field} {got[field]} != saved {want[field]}")
@@ -725,6 +912,32 @@ def _verify_loaded(
             mismatches.append("optimizer: group hyper-parameters differ from the checkpoint")
         if live.opt_meta["scalar_state"] != manifest["optimizer"]["scalar_state"]:
             mismatches.append("optimizer: scalar state differs from the checkpoint")
+        if live.opt_meta.get("structure", {}) != manifest["optimizer"].get("structure", {}):
+            mismatches.append("optimizer: container state differs from the checkpoint")
+    if owner_private:
+        saved_p = manifest["rank_state"][str(runner.env.rank)].get("optimizer") or {}
+        want_t = saved_p.get("tensors", {})
+        got_t = _table(live.private_tensors)
+        checked += len(want_t)
+        scalars += 1
+        if set(want_t) != set(got_t):
+            mismatches.append("owner-private optimizer state: set of tensors differs")
+        else:
+            for key, want in want_t.items():
+                for field_ in ("dtype", "shape", "blake2b"):
+                    if want[field_] != got_t[key][field_]:
+                        mismatches.append(
+                            f"{key} (owner-private): {field_} {got_t[key][field_]} != "
+                            f"saved {want[field_]}"
+                        )
+                        break
+        if (live.private_meta["scalars"], live.private_meta["structure"]) != (
+            saved_p.get("scalars", {}),
+            saved_p.get("structure", {}),
+        ):
+            mismatches.append(
+                "owner-private optimizer scalars / containers differ from the checkpoint"
+            )
     if "clock" in parts:
         scalars += len(manifest["clock"])
         if runner.clock.as_dict() != manifest["clock"]:
