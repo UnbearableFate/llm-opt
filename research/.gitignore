@@ -1,0 +1,3 @@
+# the database and raw run artifacts stay out of git; sealed documents are kept
+state/
+artifacts/
