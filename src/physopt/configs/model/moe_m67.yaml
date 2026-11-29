@@ -1,0 +1,25 @@
+# common_hypotheses MoE (M67): layers / hidden / dense FFN / expert FFN = 8 / 512 / 1376 / 688.
+# Built by physopt.models.moe.build_moe("moe_m67"); tests/moe/test_recipe_configs.py keeps this file equal to MOE_SPECS.
+recipe: common_hypotheses
+name: moe_m67
+layers: 8
+hidden: 512
+ffn: 1376  # dense layers
+expert_ffn: 688  # per expert
+heads: 8
+head_dim: 64
+vocab: 32000
+experts: 8
+top_k: 2
+moe_layers: [1, 3, 5, 7]  # 0-based odd layers; layer 0 is Dense (plan.md section 4)
+shared_experts: 0
+token_dropping: false
+tie_word_embeddings: true
+routing_policy: hash  # hash (H01 P1) | learned_top2 (P2: aux 0.01, z 0.001)
+aux_loss_coef: 0.01
+z_loss_coef: 0.001
+clip:
+  policy: global  # one global norm over all unique parameters
+  clip_norm: 1.0
+runtime:
+  find_unused_parameters: true
