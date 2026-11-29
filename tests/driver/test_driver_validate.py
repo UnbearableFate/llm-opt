@@ -283,7 +283,9 @@ def test_reference_options_are_explicit_and_consistent():
         with_(ref, reference={"partition": "momentum", "muon_clip": 1.0})
     )
     assert "muon_clip is not read" in errors_of(with_(ref, reference={"muon_clip": 1.0}))
-    assert "must be > 0" in errors_of(with_(ref, reference={"balancer_multiplier": 0}))
+    assert "must be a finite number > 0" in errors_of(
+        with_(ref, reference={"balancer_multiplier": 0})
+    )
 
 
 def test_reference_clipping_belongs_to_the_recipe():
@@ -343,5 +345,67 @@ def test_the_pinned_revision_is_the_recorded_download():
 
 def test_hash_weights_need_one_weight_per_active_expert():
     hashed = doc("cpu_moe_tiny32k_hash_adamw_torch.yaml")
-    assert "one weight per active expert (2)" in errors_of(with_(hashed, model={"hash_weights": [1.0]}))
+    assert "one weight per active expert (2)" in errors_of(
+        with_(hashed, model={"hash_weights": [1.0]})
+    )
     RunSpec.from_dict(with_(hashed, model={"hash_weights": [0.5, 0.5]}))
+
+
+def test_tfg_split_is_one_of_the_two_shard_names():
+    """The split is spliced into a file glob: ``*`` would read the validation shard into the training source."""
+    ref = doc("cpu_ref_tiny_adamw.yaml")
+    for bad in ("*", "train*", "test", "../x", ""):
+        assert "data.split must be one of" in errors_of(with_(ref, data={"split": bad})), bad
+    RunSpec.from_dict(with_(ref, data={"split": "validation"}))
+    from physopt.recipes.reference_data import DEFAULT_DATA_DIR, TfgShardSource
+
+    with pytest.raises(ValueError, match="'train' or 'validation'"):
+        TfgShardSource(DEFAULT_DATA_DIR, "*", sequence_length=64, global_batch_sequences=8)
+
+
+def test_model_vocabulary_must_cover_the_data():
+    ref = doc("cpu_ref_tiny_adamw.yaml")
+    assert "16384-token ids" in errors_of(with_(ref, model={"name": "ref_tiny"}))
+    hashed = doc("cpu_moe_tiny32k_hash_adamw_torch.yaml")
+    assert "32000-token tokenizer" in errors_of(with_(hashed, model={"name": "moe_tiny"}))
+    dense = doc("cpu_dense_tiny32k_adamw_torch.yaml")
+    assert "32000-token tokenizer" in errors_of(with_(dense, model={"name": "tiny"}))
+    # the small-vocabulary models stay valid on synthetic data
+    top2 = doc("cpu_moe_tiny32k_top2_adamw_torch.yaml")
+    synth = {"kind": "synthetic", "manifest": None}
+    RunSpec.from_dict(with_(top2, data=synth, model={"name": "moe_tiny"}))
+    RunSpec.from_dict(with_(dense, data=synth, model={"name": "tiny"}))
+    RunSpec.from_dict(
+        with_(
+            ref,
+            data={"kind": "synthetic", "shard_dir": None, "revision": None},
+            model={"name": "ref_tiny"},
+        )
+    )
+
+
+@pytest.mark.parametrize("bad", ["bad", float("nan"), float("inf"), True, None, -0.5])
+def test_hash_weights_are_finite_numbers(bad):
+    hashed = doc("cpu_moe_tiny32k_hash_adamw_torch.yaml")
+    assert "hash_weights must be finite numbers >= 0" in errors_of(
+        with_(hashed, model={"hash_weights": [bad, 1.0]})
+    )
+
+
+def test_numeric_routing_and_reference_controls_must_be_finite():
+    top2 = doc("cpu_moe_tiny32k_top2_adamw_torch.yaml")
+    for key in ("aux_loss_coef", "z_loss_coef"):
+        for bad in (float("nan"), float("inf"), -1.0):
+            assert f"model.{key} must be a finite number >= 0" in errors_of(
+                with_(top2, model={key: bad})
+            )
+    ref = doc("cpu_ref_tiny_adamw.yaml")
+    for key in ("adamw_clip", "router_lr_multiplier", "balancer_multiplier"):
+        for bad in (float("nan"), float("inf"), 0.0, -1.0):
+            assert f"reference.{key} must be a finite number > 0" in errors_of(
+                with_(ref, reference={key: bad})
+            )
+    # numeric strings of YAML 1.1 (5e-1 has no dot) still become numbers
+    hashed = doc("cpu_moe_tiny32k_hash_adamw_torch.yaml")
+    spec = RunSpec.from_dict(with_(hashed, model={"hash_weights": ["5e-1", "5e-1"]}))
+    assert spec.model.hash_weights == (0.5, 0.5)

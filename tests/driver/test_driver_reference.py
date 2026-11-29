@@ -192,3 +192,11 @@ def test_the_bias_moves_only_on_successful_steps_through_the_driver(tmp_path, mo
         float(exposure.sum()) == 2 * 2 * tokens
     )  # 2 mixture layers x top-2 x committed tokens only
     assert any(e["event"] == "step_rejected" for e in dh.events(out.run_dir))
+    # the rejected step's row has no routing evidence of its own: null, not the previous step's numbers
+    rows = dh.metrics(out.run_dir)
+    (rejected,) = [r for r in rows if not r["accepted"]]
+    assert rejected["reason"] == "no_valid_tokens" and rejected["n_tokens"] == 0
+    assert rejected["routing_check"] is None and rejected["routing"] is None
+    done = [r for r in rows if r["accepted"]]
+    assert len(done) == 3 and all(r["routing_check"]["ok"] for r in done)
+    assert done[0]["routing"] != done[1]["routing"]  # each accepted step has its own telemetry

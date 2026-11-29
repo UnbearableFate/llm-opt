@@ -361,35 +361,48 @@ def run_training(
             result = runner.train_step()
             consecutive_rejects = 0 if result.accepted else consecutive_rejects + 1
             index = clock.successful_steps + clock.rejected_steps
-            if run.writer and (not result.accepted or index % p.log_every == 0):
-                step_time = sum(result.times.values())
-                record: dict[str, Any] = {
-                    "step": clock.successful_steps,
-                    "accepted": result.accepted,
-                    "reason": result.reason,
-                    "loss": result.loss,
-                    "lr": result.lr,
-                    "n_tokens": result.n_tokens,
-                    "grad_norm": result.grad_norm,
-                    "update_norm": result.update_norm,
-                    "clip_coef": result.clip_coef,
-                    "clipped": result.clipped,
-                    "group_grad_norms": result.group_grad_norms,
-                    "clock": clock.as_dict(),
-                    "times": result.times,
-                    "tokens_per_s": (result.n_tokens / step_time) if step_time > 0 else None,
-                    "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
-                    "wall_s": time.perf_counter() - t_begin,
-                }
+            if run.writer:
+                sampled = not result.accepted or index % p.log_every == 0
+                record: dict[str, Any] = {}
+                if sampled:
+                    step_time = sum(result.times.values())
+                    record = {
+                        "step": clock.successful_steps,
+                        "accepted": result.accepted,
+                        "reason": result.reason,
+                        "loss": result.loss,
+                        "lr": result.lr,
+                        "n_tokens": result.n_tokens,
+                        "grad_norm": result.grad_norm,
+                        "update_norm": result.update_norm,
+                        "clip_coef": result.clip_coef,
+                        "clipped": result.clipped,
+                        "group_grad_norms": result.group_grad_norms,
+                        "clock": clock.as_dict(),
+                        "times": result.times,
+                        "tokens_per_s": (result.n_tokens / step_time) if step_time > 0 else None,
+                        "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
+                        "wall_s": time.perf_counter() - t_begin,
+                    }
                 if routing is not None:
-                    # MoE recipes: the step's sum_e n_e == k*N check (an executed step that fails it raises
-                    # before this line) and, unless switched off, the telemetry of the last committed step
-                    record["routing_check"] = (
-                        routing.last_check if result.reason != "no_valid_tokens" else None
-                    )
+                    # MoE recipes record their routing evidence at *every* step, sampled or not: the
+                    # sum_e n_e == k*N check (an executed step that fails it raises) and, unless switched
+                    # off, the telemetry. Both describe the committed step they are written for; a rejected
+                    # step has no committed routing, so they are null there (never the previous step's).
+                    if not sampled:
+                        # a compact row: what identifies the step, plus its routing evidence
+                        record = {
+                            "step": clock.successful_steps,
+                            "accepted": result.accepted,
+                            "reason": result.reason,
+                            "n_tokens": result.n_tokens,
+                        }
+                    record["sampled"] = sampled
+                    record["routing_check"] = routing.last_check if result.accepted else None
                     if spec.runtime.routing_telemetry:
-                        record["routing"] = routing.metrics()
-                run.metric(record)
+                        record["routing"] = routing.metrics() if result.accepted else None
+                if record:
+                    run.metric(record)
             if (
                 p.checkpoint_every
                 and result.accepted

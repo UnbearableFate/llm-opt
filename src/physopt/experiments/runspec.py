@@ -50,6 +50,16 @@ DATA_KINDS = ("synthetic", "fixed_tokens", "tfg_shards")
 # the one dataset revision whose pre-tokenised shards the reference recipe reads (bb-muon's download)
 TFG_SHARD_REVISION = "62fe597243365627a3b944216454926a86022833"
 ROUTING_POLICIES = ("hash", "learned_top2")
+TFG_SPLITS = ("train", "validation")  # the shard files are train_*.npy and validation_*.npy
+FIXED_TOKENS_VOCAB = (
+    32000  # the pinned tokenizer: a model reading fixed_tokens needs at least this many rows
+)
+
+
+def _is_finite_number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 PRECISIONS = ("fp32_params_bf16_autocast", "fp32", "fp64")
 
 
@@ -95,6 +105,14 @@ class ModelSpec:
         "z_loss_coef",
         "aux_microbatch_size",
     )
+
+    def __post_init__(self) -> None:
+        if (
+            self.hash_weights is not None
+        ):  # PyYAML reads 5e-1 (no dot) as a string: numbers stay numbers
+            object.__setattr__(
+                self, "hash_weights", tuple(_coerce_numbers(list(self.hash_weights)))
+            )
 
 
 @dataclass(frozen=True)
@@ -421,6 +439,8 @@ class RunSpec:
         if (d.shard_dir is not None or d.revision is not None) and d.kind != "tfg_shards":
             e.append("data.shard_dir / data.revision only apply to data.kind tfg_shards")
         if d.kind == "tfg_shards":
+            if d.split not in TFG_SPLITS:
+                e.append(f"data.split must be one of {TFG_SPLITS} for tfg_shards, got {d.split!r}")
             if not d.shard_dir:
                 e.append("data.shard_dir is required for data.kind == tfg_shards")
             if d.revision != TFG_SHARD_REVISION:
@@ -428,6 +448,21 @@ class RunSpec:
                     f"data.revision must be the shards' dataset revision {TFG_SHARD_REVISION}, got "
                     f"{d.revision!r}"
                 )
+        # the model's embedding must cover the data's token ids (checked here, not at the first batch)
+        if d.kind == "fixed_tokens" and info.vocab < FIXED_TOKENS_VOCAB:
+            e.append(
+                f"model {m.name!r} has {info.vocab} vocabulary rows but data.kind fixed_tokens holds "
+                f"ids of the {FIXED_TOKENS_VOCAB}-token tokenizer (use a *32k model, e.g. tiny32k / moe_tiny32k)"
+            )
+        if (
+            d.kind == "tfg_shards"
+            and info.kind == model_registry.REFERENCE
+            and info.vocab != model_registry.TFG_VOCAB
+        ):
+            e.append(
+                f"model {m.name!r} has {info.vocab} vocabulary rows but the tfg shards hold "
+                f"{model_registry.TFG_VOCAB}-token ids (use e.g. ref_tiny16k)"
+            )
         if info.kind == model_registry.MOE:
             e += self._moe_problems()
         elif info.kind == model_registry.REFERENCE:
@@ -463,8 +498,8 @@ class RunSpec:
                     e.append(f"model.{k} belongs to hash routing")
             for k in ("aux_loss_coef", "z_loss_coef"):
                 v = getattr(m, k)
-                if v is not None and v < 0:
-                    e.append(f"model.{k} must be >= 0")
+                if v is not None and not (_is_finite_number(v) and v >= 0):
+                    e.append(f"model.{k} must be a finite number >= 0, got {v!r}")
             if m.aux_microbatch_size is not None and m.aux_microbatch_size != rt.microbatch_size:
                 e.append(
                     f"model.aux_microbatch_size {m.aux_microbatch_size} != runtime.microbatch_size "
@@ -473,8 +508,15 @@ class RunSpec:
         top_k = (
             model_registry.MOE_MODELS[m.name].top_k if m.name in model_registry.MOE_MODELS else None
         )
-        if m.hash_weights is not None and top_k is not None and len(m.hash_weights) != top_k:
-            e.append(f"model.hash_weights needs one weight per active expert ({top_k})")
+        if m.hash_weights is not None:
+            if top_k is not None and len(m.hash_weights) != top_k:
+                e.append(f"model.hash_weights needs one weight per active expert ({top_k})")
+            if not all(_is_finite_number(w) and w >= 0 for w in m.hash_weights):
+                e.append(
+                    f"model.hash_weights must be finite numbers >= 0, got {list(m.hash_weights)!r}"
+                )
+        if isinstance(m.hash_seed, bool):
+            e.append("model.hash_seed must be an integer")
         if not rt.find_unused_parameters:
             e.append(
                 "runtime.find_unused_parameters must be true for MoE recipes (routing is not static)"
@@ -513,8 +555,8 @@ class RunSpec:
                 e.append(f"reference.{k} must be written explicitly for a reference model")
         for k in ("adamw_clip", "muon_clip", "router_lr_multiplier", "balancer_multiplier"):
             v = getattr(r, k)
-            if v is not None and v <= 0:
-                e.append(f"reference.{k} must be > 0")
+            if v is not None and not (_is_finite_number(v) and v > 0):
+                e.append(f"reference.{k} must be a finite number > 0, got {v!r}")
         if r.partition is None:
             return e
         from physopt.models.reference_moe import partition_of

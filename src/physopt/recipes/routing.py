@@ -87,10 +87,10 @@ class RoutingStatsModule:
         self.telemetry_every = max(1, telemetry_every)
         self.exposure = torch.zeros(len(self.layers), num_experts, dtype=torch.float64)
         self.consumed_prev = torch.zeros((), dtype=torch.int64)
-        self._pending: tuple[torch.Tensor, dict[str, float]] | None = None
+        self._pending: tuple[torch.Tensor, dict[str, float], dict[str, Any]] | None = None
         self.last_metrics: dict[str, float | None] = {}
-        # result of the sum_e n_e == k * N check of the step that ran last (evidence record; not module
-        # state: it is rewritten by every executed step before anything reads it)
+        # the sum_e n_e == k * N check of the last *committed* step: kept with last_metrics (rank-private state
+        # that a shadow exit or a resume restores), so it never describes a trial or a rejected step
         self.last_check: dict[str, Any] | None = None
 
     # ---- ResearchModule state ----------------------------------------------------------------
@@ -109,10 +109,15 @@ class RoutingStatsModule:
     def rank_state_dict(self) -> dict[str, Any]:
         # the last committed step's telemetry (derived from reduced stats, so identical on every rank): kept
         # with the module so that a shadow exit or a resume brings back the metrics of the step that stands
-        return {"last_metrics": dict(self.last_metrics)}
+        return {
+            "last_metrics": dict(self.last_metrics),
+            "last_check": None if self.last_check is None else dict(self.last_check),
+        }
 
     def load_rank_state_dict(self, state: dict[str, Any]) -> None:
         self.last_metrics = dict(state.get("last_metrics", {}))
+        check = state.get("last_check")  # absent in checkpoints written before T-0008
+        self.last_check = None if check is None else dict(check)
 
     # ---- the global valid-token count of the step in flight -----------------------------------
     def step_tokens(self, runner: Runner) -> int:
@@ -156,7 +161,7 @@ class RoutingStatsModule:
         want = float(self.top_k * ctx.n_tokens)
         sums = counts.sum(dim=1)
         ok = bool(torch.all(sums == want))
-        self.last_check = {
+        check = {
             "ok": ok,
             "k": self.top_k,
             "n_tokens": ctx.n_tokens,
@@ -168,15 +173,16 @@ class RoutingStatsModule:
                 f"sum_e n_e != k*N: layers {self.layers} sums {sums.tolist()} vs k*N = {want} "
                 f"(k={self.top_k}, N={ctx.n_tokens})"
             )
-        self._pending = (counts, self._telemetry(counts, ctx) if self.telemetry else {})
+        self._pending = (counts, self._telemetry(counts, ctx) if self.telemetry else {}, check)
 
     def after_commit(self, runner: Runner, ctx: StepContext) -> None:
         if self._pending is None:
             raise RoutingCountError("after_commit without a preceding after_backward")
-        counts, metrics = self._pending
+        counts, metrics, check = self._pending
         self._pending = None
         self.exposure += counts
         self.last_metrics = dict(metrics)  # type: ignore[arg-type]
+        self.last_check = check
         self.on_commit(runner, ctx, counts)
         if (
             self.telemetry

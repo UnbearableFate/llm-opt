@@ -24,9 +24,7 @@ def assembled(env, config, overrides=()):
     adapter = assemble.build_adapter(spec, seed=spec.experiment.seed, device=env.device)
     source = driver.SOURCE_FACTORIES[spec.data.kind](spec, info.vocab)
     optimizer = assemble.build_optimizer_for(spec, adapter, env)
-    return assemble.build_runner(
-        spec, env, adapter, source, optimizer, driver.runner_config(spec)
-    ).runner
+    return assemble.build_runner(spec, env, adapter, source, optimizer, driver.runner_config(spec))
 
 
 def same(a, b) -> bool:
@@ -46,8 +44,8 @@ def same(a, b) -> bool:
 
 
 def job_shadow(env, *, config, overrides):
-    a = assembled(env, config, overrides)
-    b = assembled(env, config, overrides)
+    a = assembled(env, config, overrides).runner
+    b = assembled(env, config, overrides).runner
     for _ in range(2):
         a.train_step()
         b.train_step()
@@ -108,3 +106,37 @@ def test_shadow_restores_owner_private_state_on_two_ranks():
         o["differing"] for o in outs
     ]
     assert all(o["shadow_steps"] == 2 for o in outs)
+
+
+SYNTHETIC_TOP2 = (
+    "model.name=moe_tiny",
+    "data.kind=synthetic",
+    "data.manifest=null",
+)  # variable loss masks: every step has its own N
+
+
+def job_shadow_check(env):
+    """The step check kept for the evidence rows describes the last *committed* step, never a shadow trial."""
+    asm = assembled(env, "cpu_moe_tiny32k_top2_adamw_torch", SYNTHETIC_TOP2)
+    runner, routing = asm.runner, asm.routing
+    runner.train_step()
+    before = dict(routing.last_check)
+    with runner.shadow():
+        trial = runner.train_step()
+        inside = dict(routing.last_check)  # the trial committed inside the shadow: its own check
+    after = dict(routing.last_check)
+    return {
+        "before_n": before["n_tokens"],
+        "trial_n": trial.n_tokens,
+        "inside_n": inside["n_tokens"],
+        "restored": after == before,
+        "sums_ok": before["layer_sums"] == [2.0 * before["n_tokens"]] * 2,
+    }
+
+
+def test_the_routing_check_of_a_shadow_step_does_not_leak_out():
+    (out,) = h.run_ranks(job_shadow_check, 1)
+    assert (
+        out["trial_n"] == out["inside_n"] != out["before_n"]
+    )  # the trial differs from the real step
+    assert out["restored"] and out["sums_ok"]

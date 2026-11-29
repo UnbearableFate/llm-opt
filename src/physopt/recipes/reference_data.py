@@ -43,6 +43,11 @@ class TfgShardSource:
         seed: int = 0,
         revision: str | None = None,
     ) -> None:
+        if split not in (
+            "train",
+            "validation",
+        ):  # the split is spliced into a file glob: exact names only
+            raise ValueError(f"tfg shard split must be 'train' or 'validation', got {split!r}")
         self.data_dir = Path(data_dir)
         self.revision = (
             revision  # the dataset revision the shards were downloaded at (identity only)
