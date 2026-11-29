@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from physopt.data.manifest import data_root, fingerprint, load_manifest, sha256_file
+from physopt.data.manifest import data_root, fingerprint, load_manifest, sha256_file, version_dir
 from physopt.data.splits import SPLIT_CODES, split_of_group
 
 
@@ -42,7 +42,10 @@ def verify(
     recorded = m.get("build_info", {}).get("fingerprint")
     if recorded != fp:
         problems.append(f"manifest fingerprint {fp} != build_info.fingerprint {recorded}")
-    base = data_root(data_root_dir) / m["version"]
+    try:
+        base = version_dir(m, data_root_dir)
+    except ValueError as e:
+        return [*problems, str(e)]
     if not base.is_dir():
         return [*problems, f"data directory {base} does not exist"]
     copy = base / "manifest.json"

@@ -129,7 +129,11 @@ class _Component:
             "manifest_fingerprint": d.fingerprint,
         }
 
-    def load(self, st: Mapping[str, Any]) -> None:
+    def check(self, st: Mapping[str, Any], step: int) -> tuple[int, int]:
+        """Validate a saved cursor against this component and ``step``; return (epoch, position).
+
+        Nothing is modified, so a rejected state leaves the source exactly as it was.
+        """
         d = self.dataset
         expect = {
             "n_sequences": d.n_sequences,
@@ -140,11 +144,19 @@ class _Component:
             "manifest_fingerprint": d.fingerprint,
         }
         for k, v in expect.items():
-            if st[k] != v:
-                raise ValueError(f"cannot resume: state {k}={st[k]!r} but source has {v!r}")
-        if not (0 <= st["position"] < d.n_sequences and st["epoch"] >= 0):
+            if k not in st or st[k] != v:
+                raise ValueError(f"cannot resume: state {k}={st.get(k)!r} but source has {v!r}")
+        epoch, position = st["epoch"], st["position"]
+        if not (isinstance(epoch, int) and isinstance(position, int)):
+            raise ValueError("corrupt cursor in state")  # noqa: TRY004 - one error type for bad states
+        if not (0 <= position < d.n_sequences and epoch >= 0):
             raise ValueError("corrupt cursor in state")
-        self.epoch, self.position = int(st["epoch"]), int(st["position"])
+        if epoch * d.n_sequences + position != step * self.quota:
+            raise ValueError(
+                f"cannot resume: cursor (epoch {epoch}, position {position}) does not match "
+                f"step {step} with {self.quota} sequences per step"
+            )
+        return epoch, position
 
 
 def interleave_pattern(quotas: Sequence[int]) -> np.ndarray:
@@ -212,9 +224,16 @@ class MixedSequenceSource:
             raise ValueError("cannot resume: seed or global batch differs")
         if len(state["components"]) != len(self._comps):
             raise ValueError("cannot resume: component count differs")
-        for c, st in zip(self._comps, state["components"], strict=True):
-            c.load(st)
-        self.step = int(state["step"])
+        step = state["step"]
+        if not (isinstance(step, int) and step >= 0):
+            raise ValueError("corrupt step in state")
+        # validate everything first, commit only if every component accepts the state
+        cursors = [
+            c.check(st, step) for c, st in zip(self._comps, state["components"], strict=True)
+        ]
+        for c, (epoch, position) in zip(self._comps, cursors, strict=True):
+            c.epoch, c.position = epoch, position
+        self.step = step
 
 
 class SequenceSource(MixedSequenceSource):

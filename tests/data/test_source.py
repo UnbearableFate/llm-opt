@@ -225,3 +225,64 @@ def test_batch_id_depends_only_on_content():
     s1, s2 = SequenceSource(ds, seed=1, global_batch=5), SequenceSource(ds, seed=1, global_batch=5)
     assert s1.batch_at(2).batch_id == s2.batch_at(2).batch_id != s1.batch_at(3).batch_id
     assert 0 <= s1.batch_at(0).batch_id < 2**63
+
+
+# --- review RV-0002 F6: a rejected checkpoint must not move any cursor --------------------------
+
+
+def test_rejected_state_leaves_every_component_untouched():
+    a, b = two_domains()
+    donor = MixedSequenceSource([(a, 4), (b, 4)], seed=2, global_batch=8)
+    run(donor, 1)
+    state = donor.state_dict()
+    # second domain has a different manifest fingerprint: the first component alone would accept
+    target = MixedSequenceSource(
+        [(a, 4), (make_ds(60, domain_id=1, fp="other"), 4)], seed=2, global_batch=8
+    )
+    before = target.state_dict()
+    with pytest.raises(ValueError):
+        target.load_state_dict(state)
+    assert target.state_dict() == before and target.step == 0
+    fresh = MixedSequenceSource(
+        [(a, 4), (make_ds(60, domain_id=1, fp="other"), 4)], seed=2, global_batch=8
+    )
+    assert np.array_equal(target.next_batch().sample_ids, fresh.batch_at(0).sample_ids)
+
+
+def test_state_with_inconsistent_step_or_cursor_is_rejected_without_effect():
+    a, b = two_domains()
+    donor = MixedSequenceSource([(a, 4), (b, 4)], seed=2, global_batch=8)
+    run(donor, 3)
+    good = donor.state_dict()
+    for mutate in (
+        lambda s: s.update(step=s["step"] + 1),  # cursor says 3 steps, step says 4
+        lambda s: s["components"][1].update(position=s["components"][1]["position"] + 1),
+        lambda s: s["components"][0].update(epoch=-1),
+        lambda s: s.update(step=-3),
+        lambda s: s["components"][0].update(position="3"),
+    ):
+        bad = json.loads(json.dumps(good))
+        mutate(bad)
+        target = MixedSequenceSource([(a, 4), (b, 4)], seed=2, global_batch=8)
+        before = target.state_dict()
+        with pytest.raises(ValueError):
+            target.load_state_dict(bad)
+        assert target.state_dict() == before
+    target = MixedSequenceSource([(a, 4), (b, 4)], seed=2, global_batch=8)
+    target.load_state_dict(json.loads(json.dumps(good)))  # the unmodified state still loads
+    assert np.array_equal(target.next_batch().sample_ids, donor.batch_at(3).sample_ids)
+
+
+def test_single_source_rejected_state_is_atomic_too():
+    donor = SequenceSource(make_ds(10), seed=9, global_batch=4)
+    run(donor, 2)
+    bad = donor.state_dict()
+    bad["components"][0]["manifest_fingerprint"] = "other"
+    target = SequenceSource(make_ds(10), seed=9, global_batch=4)
+    with pytest.raises(ValueError):
+        target.load_state_dict(bad)
+    assert (
+        target.step == 0
+        and target.state_dict()["epoch"] == 0
+        and target.state_dict()["position"] == 0
+    )

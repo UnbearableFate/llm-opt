@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -56,5 +57,24 @@ def sha256_file(path: str | os.PathLike[str], chunk: int = 1 << 22) -> str:
     return h.hexdigest()
 
 
+_VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_RESERVED = {"hf_cache", "events.jsonl"}
+_RESERVED_SUFFIXES = (".lock", ".building", ".staging", ".old")
+
+
+def validate_version(version: Any) -> str:
+    """A version is one plain child name of the data root: no separators, no dot-names, nothing
+    that collides with the cache, the event log or the builder's staging/lock files."""
+    if (
+        not isinstance(version, str)
+        or not _VERSION_RE.fullmatch(version)
+        or ".." in version
+        or version in _RESERVED
+        or version.endswith(_RESERVED_SUFFIXES)
+    ):
+        raise ValueError(f"invalid data version name {version!r}")
+    return version
+
+
 def version_dir(manifest: dict[str, Any], root: str | os.PathLike[str] | None = None) -> Path:
-    return data_root(root) / manifest["version"]
+    return data_root(root) / validate_version(manifest["version"])

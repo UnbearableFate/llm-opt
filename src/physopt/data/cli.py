@@ -29,7 +29,12 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         metavar="DOMAIN.SPLIT=TOKENS",
         help="new manifest only, e.g. text.train=100000000 (repeatable)",
     )
-    b.add_argument("--check", action="store_true", help="existing manifest: fail if outputs differ")
+    b.add_argument(
+        "--update",
+        action="store_true",
+        help="existing manifest: accept outputs that differ from the recorded checksums and "
+        "rewrite the manifest (default: differing outputs are an error and nothing is replaced)",
+    )
 
     v = dsub.add_parser("verify", help="Check every file listed in the manifest.")
     common(v)
@@ -86,31 +91,47 @@ def _parse_targets(items: list[str]) -> dict[str, dict[str, int]]:
 
 def _build(args: argparse.Namespace) -> int:
     from physopt.data import build as B
-    from physopt.data.manifest import load_manifest, save_manifest
+    from physopt.data.manifest import load_manifest, save_manifest, validate_version
     from physopt.data.sources import HFProvider
 
+    path = Path(args.manifest)
+    existing = load_manifest(path) if path.exists() else None
+    if existing is not None and args.target:
+        raise SystemExit("--target only applies to a new manifest; choose another --manifest")
+    # validate the output name before anything is downloaded, staged or replaced
+    try:
+        version = validate_version(existing["version"] if existing is not None else args.version)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     root = data_root(args.data_root)
     root.mkdir(parents=True, exist_ok=True)
     provider = HFProvider(root / "hf_cache")
-    path = Path(args.manifest)
-    existing = load_manifest(path) if path.exists() else None
     if existing is not None:
-        if args.target:
-            raise SystemExit("--target only applies to a new manifest; choose another --manifest")
-        spec, version = existing["spec"], existing["version"]
+        spec = existing["spec"]
     else:
         spec = B.resolve_default_spec(provider, targets=_parse_targets(args.target))
-        version = args.version
-    manifest = B.build(
-        spec, version=version, out_root=root, provider=provider, procs=args.procs, force=args.force
-    )
-    if existing is None:
+    try:
+        manifest = B.build(
+            spec,
+            version=version,
+            out_root=root,
+            provider=provider,
+            procs=args.procs,
+            force=args.force,
+            expect=existing if not args.update else None,
+        )
+    except B.OutputMismatch as e:
+        print(f"FAIL {e}; the installed data and the manifest were left untouched", file=sys.stderr)
+        for d in e.diffs[:20]:
+            print(f"  differs: {d}", file=sys.stderr)
+        print(
+            "(rerun with --update to accept the new outputs and rewrite the manifest)",
+            file=sys.stderr,
+        )
+        return 1
+    if existing is None or args.update:
         save_manifest(manifest, path)
         print(f"wrote {path}")
     else:
-        diffs = B.compare_outputs(existing, manifest)
-        same = "identical to" if not diffs else f"DIFFERS from ({len(diffs)} files)"
-        print(f"rebuilt outputs are {same} the recorded manifest")
-        if diffs and args.check:
-            return 1
+        print("rebuilt outputs are identical to the recorded manifest")
     return 0

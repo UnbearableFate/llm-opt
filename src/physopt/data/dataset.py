@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import os
 import time
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
 
-from physopt.data.manifest import data_root, fingerprint, load_manifest
+from physopt.data.manifest import data_root, fingerprint, load_manifest, version_dir
 from physopt.data.splits import (
     DOMAIN_IDS,
     SPLIT_CODES,
@@ -39,18 +40,43 @@ def remove_event_sink(sink: Callable[[dict[str, Any]], None]) -> None:
     _event_sinks.remove(sink)
 
 
-def emit_event(event: dict[str, Any], root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
-    """Deliver ``event`` to the registered sinks and append it to ``<data root>/events.jsonl``."""
+class EventRecordError(RuntimeError):
+    """An event that must be recorded could not be recorded anywhere."""
+
+
+def emit_event(
+    event: dict[str, Any],
+    root: str | os.PathLike[str] | None = None,
+    *,
+    required: bool = False,
+) -> dict[str, Any]:
+    """Deliver ``event`` to the registered sinks and append it to ``<data root>/events.jsonl``.
+
+    A recorder that fails is skipped with a warning as long as another one succeeded. With
+    ``required=True`` it is an error (:class:`EventRecordError`) if *no* recorder succeeded.
+    """
     event = {"time": time.time(), "pid": os.getpid(), **event}
+    recorded, errors = 0, []
     for sink in _event_sinks:
-        sink(event)
+        try:
+            sink(event)
+            recorded += 1
+        except Exception as e:  # noqa: BLE001 - a broken sink must not hide the others
+            errors.append(f"sink {sink!r}: {e}")
     try:
         path = data_root(root) / "events.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(event, sort_keys=True) + "\n")
-    except OSError:
-        pass  # the sinks already have it; the log is best effort
+        recorded += 1
+    except OSError as e:
+        errors.append(f"event log: {e}")
+    if required and not recorded:
+        raise EventRecordError(
+            "could not record event " + event.get("event", "?") + ": " + "; ".join(errors)
+        )
+    for err in errors:
+        warnings.warn(f"event recorder failed: {err}", stacklevel=2)
     return event
 
 
@@ -78,6 +104,7 @@ class SequenceDataset:
         fingerprint: str,
         allow_final_test: bool = False,
         event_root: str | os.PathLike[str] | None = None,
+        _access_recorded: bool = False,
     ):
         if split not in SPLIT_CODES:
             raise ValueError(f"unknown split {split!r}")
@@ -87,15 +114,17 @@ class SequenceDataset:
                     "the final test split is closed; pass allow_final_test=True to read it "
                     "(the access is recorded as an event)"
                 )
-            emit_event(
-                {
-                    "event": "final_test_access",
-                    "domain_id": int(domain_id),
-                    "seq_len": int(seq_len),
-                    "manifest_fingerprint": fingerprint,
-                },
-                event_root,
-            )
+            if not _access_recorded:
+                emit_event(
+                    {
+                        "event": "final_test_access",
+                        "domain_id": int(domain_id),
+                        "seq_len": int(seq_len),
+                        "manifest_fingerprint": fingerprint,
+                    },
+                    event_root,
+                    required=True,
+                )
         self.tokens, self.offsets, self.group_idx = tokens, offsets, group_idx
         self.groups = list(groups)
         self.split, self.domain_id, self.seq_len = split, int(domain_id), int(seq_len)
@@ -129,7 +158,20 @@ class SequenceDataset:
             info = m["result"]["domains"][domain]["splits"][split]
         except KeyError as e:
             raise KeyError(f"manifest has no {domain}/{split}") from e
-        base = data_root(data_root_dir) / m["version"]
+        base = version_dir(m, data_root_dir)
+        if split == "test":
+            # authorised: record the access *before* any token file is opened; fail if it cannot be
+            emit_event(
+                {
+                    "event": "final_test_access",
+                    "domain": domain,
+                    "domain_id": DOMAIN_IDS[domain],
+                    "seq_len": seq_len,
+                    "manifest_fingerprint": fp,
+                },
+                data_root_dir,
+                required=True,
+            )
         mode = "r" if mmap else None
         tokens = np.load(base / info["files"]["tokens"]["path"], mmap_mode=mode, allow_pickle=False)
         offsets = np.load(base / info["files"]["offsets"]["path"], allow_pickle=False)
@@ -150,6 +192,7 @@ class SequenceDataset:
             fingerprint=fp,
             allow_final_test=allow_final_test,
             event_root=data_root_dir,
+            _access_recorded=True,
         )
 
     # -- access -------------------------------------------------------------------------------

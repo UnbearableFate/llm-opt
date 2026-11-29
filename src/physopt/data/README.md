@@ -12,13 +12,15 @@ filters, near-dup parameters, seeds, per-split counts, output checksums). Data l
 ```python
 from physopt.data import SequenceDataset, SequenceSource, MixedSequenceSource, fetch, to_torch
 
-ds = SequenceDataset.open(domain="text", split="train", seq_len=1024)      # memmap, manifest = v1.json
-src = SequenceSource(ds, seed=1234, global_batch=16)                        # G sequences per global step
-batch = src.next_batch()            # Batch(step, sample_ids[G]); also src.batch_at(t) (pure function of t)
-mb = fetch(src, batch, rank=r, world_size=W, microbatch=j, num_microbatches=M)   # numpy dict
-mb = to_torch(mb)                   # input_ids/targets int64 [b,L], loss_mask float32 [b,L], domain_id/group_id/sample_id int64 [b]
-state = src.state_dict()            # JSON-serialisable: epoch, position, seed, manifest_fingerprint, ...
-src.load_state_dict(state)          # next batch is exactly the one an uninterrupted run would give
+ds = SequenceDataset.open(domain="text", split="train", seq_len=1024)  # memmap, manifest = v1.json
+src = SequenceSource(ds, seed=1234, global_batch=16)  # G sequences per global step
+batch = src.next_batch()  # Batch(step, sample_ids[G]); also src.batch_at(t) (pure function of t)
+mb = fetch(src, batch, rank=r, world_size=W, microbatch=j, num_microbatches=M)  # numpy dict
+mb = to_torch(
+    mb
+)  # input_ids/targets int64 [b,L], loss_mask float32 [b,L], domain_id/group_id/sample_id int64 [b]
+state = src.state_dict()  # JSON-serialisable: epoch, position, seed, manifest_fingerprint, ...
+src.load_state_dict(state)  # next batch is exactly the one an uninterrupted run would give
 ```
 
 * Sequence `i` is `w = tokens[i*L : i*L+L+1]`; `input_ids = w[:-1]`, `targets = w[1:]` (the only causal
@@ -44,13 +46,18 @@ src.load_state_dict(state)          # next batch is exactly the one an uninterru
 ## CLI
 
 ```
-physopt data build  [--manifest M] [--version v1] [--target text.train=100000000 ...] [--force] [--check]
+physopt data build  [--manifest M] [--version v1] [--target text.train=100000000 ...] [--force] [--update]
 physopt data verify [--manifest M] [--deep] [--sources]
 physopt data info   [--manifest M]
 ```
 
 `build` with a non-existent manifest pins today's Hub SHAs and writes it; with an existing manifest it
-rebuilds from the pinned spec (`--check` fails if any output checksum differs from the recorded one).
+rebuilds from the pinned spec and **fails without replacing anything** if any output checksum differs from
+the recorded one (`--update` accepts the new outputs and rewrites the manifest). Builds are staged in a
+private directory under the data root, serialised per version by a lock, and installed only at the end
+(`--force` is needed to replace an existing version; the previous directory survives until the swap is
+done). A version is a single plain name (`[A-Za-z0-9][A-Za-z0-9._-]*`; not `hf_cache`, `events.jsonl` or
+names ending `.lock/.building/.staging/.old`).
 `--target` (new manifest only) rescales a split; the quota rule is `tokens >= target + max(seq_lens)`.
 `verify` hashes every file in the manifest (final-test files are only hashed); `--deep` adds structural
 checks and re-applies the split rule to every stored group; `--sources` re-checks the cached downloads.
@@ -58,9 +65,17 @@ checks and re-applies the split rule to every stored group; `--sources` re-check
 ## Conventions worth knowing
 
 * Text: NFC + strip, exact duplicates by SHA256 of the normalised content (= `group_id`). Code: `group_id =
-  repo_name`; MinHash (datasketch, 128 perm, 5-gram regex-token shingles, estimated Jaccard ≥ 0.85) unites the
-  repositories of near-duplicate files (union-find; merged `group_id` = smallest repo name); no file is removed
-  for near-duplication. codeparrot-clean has no exact duplicates left, the rule is still applied.
+  repo_name`; near-duplicate files unite their repositories (union-find; merged `group_id` = smallest repo
+  name); no file is removed for near-duplication. "Near-duplicate" = exact Jaccard ≥ 0.85 of the 5-gram
+  regex-token shingle sets. MinHash (datasketch, 128 perm) + LSH (32 bands × 4 rows) only *propose* pairs and
+  every proposal is confirmed exactly; before publication every pair of selected documents is also compared
+  exactly (size-filtered, complete) and any qualifying pair in different groups unites them and selection is
+  redone, so the published splits contain no eligible pair across groups (`scan.audit_*` in the manifest).
+  codeparrot-clean has no exact duplicates left, the rule is still applied.
+* Final-test access: the `final_test_access` event is recorded *before* any test token file is opened, and the
+  access fails (`EventRecordError`) if no recorder (sink or `events.jsonl`) accepted it.
+* `load_state_dict` validates every component and the step/cursor coherence before changing anything; a
+  rejected state leaves the source untouched.
 * Control strings (`</s>`, `<s>`, `<unk>`) inside documents are tokenised as ordinary text (the added-token
   table is dropped in memory), so ids 0–2 never occur inside a document; EOS is only the document separator.
 * Docs per split are taken in source order until the token quota is met, then shuffled by seed and packed.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 
@@ -60,7 +60,15 @@ class UnionFind:
         self.parent[hi] = lo
 
 
-# --- MinHash ------------------------------------------------------------------------------------
+# --- near duplicates ----------------------------------------------------------------------------
+# The decision "A and B are near-duplicates" is always the *exact* Jaccard similarity of their
+# 5-gram token-shingle sets being >= the threshold. MinHash/LSH only proposes candidate pairs;
+# the audit over the published documents (``audit_pairs``) is exact as well, so a candidate-recall
+# miss can delay a union but can never leave an eligible pair split across publications.
+
+DocPrint = tuple[
+    np.ndarray, np.ndarray
+]  # (MinHash signature uint64[num_perm], sorted unique shingle hashes uint64)
 
 
 def shingles(text: str, ngram: int) -> list[bytes]:
@@ -72,49 +80,72 @@ def shingles(text: str, ngram: int) -> list[bytes]:
     return [" ".join(toks[i : i + ngram]).encode() for i in range(len(toks) - ngram + 1)]
 
 
-def minhash_signature(text: str, num_perm: int, ngram: int, seed: int) -> np.ndarray:
+def shingle_hashes(sh: Sequence[bytes]) -> np.ndarray:
+    """Sorted unique 64-bit hashes of the shingle set (deterministic, process independent)."""
+    if not sh:
+        return np.empty(0, dtype=np.uint64)
+    digests = b"".join(hashlib.blake2b(x, digest_size=8).digest() for x in sh)
+    return np.unique(np.frombuffer(digests, dtype="<u8"))
+
+
+def exact_jaccard(a: np.ndarray, b: np.ndarray) -> float:
+    """Jaccard similarity of two sorted-unique hash arrays."""
+    if a.size == 0 and b.size == 0:
+        return 1.0
+    inter = int(np.intersect1d(a, b, assume_unique=True).size)
+    return inter / (a.size + b.size - inter)
+
+
+def doc_print(text: str, num_perm: int, ngram: int, seed: int) -> DocPrint:
     from datasketch import MinHash
 
-    m = MinHash(num_perm=num_perm, seed=seed, scheme=MINHASH_SCHEME)
     sh = shingles(text, ngram)
+    m = MinHash(num_perm=num_perm, seed=seed, scheme=MINHASH_SCHEME)
     if sh:
         m.update_batch(sh)
-    return np.asarray(m.hashvalues, dtype=np.uint64)
+    return np.asarray(m.hashvalues, dtype=np.uint64), shingle_hashes(sh)
 
 
-def _signature_chunk(args: tuple[Sequence[str], int, int, int]) -> list[np.ndarray]:
+def _print_chunk(args: tuple[Sequence[str], int, int, int]) -> list[DocPrint]:
     texts, num_perm, ngram, seed = args
-    return [minhash_signature(t, num_perm, ngram, seed) for t in texts]
+    return [doc_print(t, num_perm, ngram, seed) for t in texts]
 
 
-def signatures(
+def doc_prints(
     texts: Sequence[str], num_perm: int, ngram: int, seed: int, procs: int = 1, chunk: int = 512
-) -> list[np.ndarray]:
-    """MinHash signatures of ``texts`` (order preserved; identical for any ``procs``)."""
+) -> list[DocPrint]:
+    """MinHash signature + exact shingle-hash set per text (order preserved; same for any ``procs``)."""
     if procs <= 1 or len(texts) <= chunk:
-        return _signature_chunk((texts, num_perm, ngram, seed))
+        return _print_chunk((texts, num_perm, ngram, seed))
     jobs = [(texts[i : i + chunk], num_perm, ngram, seed) for i in range(0, len(texts), chunk)]
     with ProcessPoolExecutor(max_workers=procs, mp_context=get_context("fork")) as ex:
-        parts = list(ex.map(_signature_chunk, jobs))
-    return [s for part in parts for s in part]
+        parts = list(ex.map(_print_chunk, jobs))
+    return [p for part in parts for p in part]
 
 
 class NearDupIndex:
-    """Incremental MinHash-LSH. ``add`` returns earlier keys whose estimated Jaccard >= threshold.
+    """Incremental near-duplicate finder: LSH proposes, exact Jaccard decides.
 
-    Candidate generation uses datasketch's LSH; every candidate is then confirmed against the
-    estimated Jaccard (fraction of agreeing signature slots), so the result does not depend on
-    the LSH band layout beyond candidate recall.
+    ``add`` returns the earlier keys whose shingle set has exact Jaccard >= ``threshold`` with the
+    new document. LSH uses ``bands`` x ``rows`` slots (default 32 x 4: recall > 1 - 1e-10 at
+    J = 0.85, deliberately generous because every candidate is confirmed exactly).
     """
 
-    def __init__(self, threshold: float, num_perm: int, seed: int):
+    def __init__(
+        self,
+        threshold: float,
+        num_perm: int,
+        seed: int,
+        bands: int = 32,
+        rows: int = 4,
+    ):
         from datasketch import MinHashLSH
 
-        self.threshold = threshold
-        self.num_perm = num_perm
-        self.seed = seed
-        self._lsh = MinHashLSH(threshold=threshold, num_perm=num_perm)
-        self._sigs: dict[int, np.ndarray] = {}
+        if bands * rows > num_perm:
+            raise ValueError("bands * rows exceeds num_perm")
+        self.threshold, self.num_perm, self.seed = threshold, num_perm, seed
+        self._lsh = MinHashLSH(num_perm=num_perm, params=(bands, rows))
+        self._shingles: dict[int, np.ndarray] = {}
 
     def _minhash(self, sig: np.ndarray):
         from datasketch import MinHash
@@ -123,37 +154,39 @@ class NearDupIndex:
             num_perm=self.num_perm, seed=self.seed, hashvalues=sig, scheme=MINHASH_SCHEME
         )
 
-    def add(self, key: int, sig: np.ndarray) -> list[int]:
+    def shingles_of(self, key: int) -> np.ndarray:
+        return self._shingles[key]
+
+    def add(self, key: int, doc: DocPrint) -> list[int]:
+        sig, sh = doc
         mh = self._minhash(sig)
         hits = []
         for other in self._lsh.query(mh):
-            if float(np.mean(self._sigs[other] == sig)) >= self.threshold:
+            o = self._shingles[other]
+            lo, hi = sorted((o.size, sh.size))
+            if hi and lo / hi < self.threshold:  # J <= min/max: cannot reach the threshold
+                continue
+            if exact_jaccard(o, sh) >= self.threshold:
                 hits.append(other)
         self._lsh.insert(key, mh)
-        self._sigs[key] = sig
+        self._shingles[key] = sh
         return sorted(hits)
 
 
-def group_repositories(
-    records: Iterable[tuple[int, str]],
-    sigs: Sequence[np.ndarray],
-    threshold: float,
-    num_perm: int,
-    seed: int,
-) -> tuple[UnionFind, int]:
-    """Union repositories that own near-duplicate files.
+def audit_pairs(shingle_sets: dict[int, np.ndarray], threshold: float) -> list[tuple[int, int]]:
+    """All pairs among ``shingle_sets`` with exact Jaccard >= ``threshold`` (complete, no sampling).
 
-    ``records`` is ``(ordinal, repo)`` in fixed order; ``sigs`` aligned with it. Returns the
-    union-find and the number of near-duplicate file pairs found.
+    Complete because J(A, B) <= min(|A|, |B|) / max(|A|, |B|): only pairs whose sizes are within
+    ``threshold`` of each other can qualify, and those are all intersected exactly.
     """
-    index = NearDupIndex(threshold, num_perm, seed)
-    uf = UnionFind()
-    repo_of: dict[int, str] = {}
-    pairs = 0
-    for (ordinal, repo), sig in zip(records, sigs, strict=True):
-        uf.find(repo)
-        for other in index.add(ordinal, sig):
-            pairs += 1
-            uf.union(repo, repo_of[other])
-        repo_of[ordinal] = repo
-    return uf, pairs
+    keys = sorted(shingle_sets, key=lambda k: (shingle_sets[k].size, k))
+    sizes = [shingle_sets[k].size for k in keys]
+    out = []
+    for i, a in enumerate(keys):
+        sa = sizes[i]
+        for j in range(i + 1, len(keys)):
+            if sizes[j] * threshold > sa:  # sa / sizes[j] < threshold, and sizes only grow
+                break
+            if exact_jaccard(shingle_sets[a], shingle_sets[keys[j]]) >= threshold:
+                out.append((min(a, keys[j]), max(a, keys[j])))
+    return sorted(out)
