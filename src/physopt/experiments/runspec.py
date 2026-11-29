@@ -448,8 +448,14 @@ class RunSpec:
                     f"data.revision must be the shards' dataset revision {TFG_SHARD_REVISION}, got "
                     f"{d.revision!r}"
                 )
-        # the model's embedding must cover the data's token ids (checked here, not at the first batch)
-        if d.kind == "fixed_tokens" and info.vocab < FIXED_TOKENS_VOCAB:
+        # the model's embedding must cover the data's token ids (checked here, not at the first batch). Dense
+        # models keep their T-0004 behaviour: ``open_fixed_tokens`` compares the data's largest id with the
+        # vocabulary when the source is opened (a T-0004 test pins that path, with a Dense ``tiny``).
+        if (
+            d.kind == "fixed_tokens"
+            and info.kind != model_registry.DENSE
+            and info.vocab < FIXED_TOKENS_VOCAB
+        ):
             e.append(
                 f"model {m.name!r} has {info.vocab} vocabulary rows but data.kind fixed_tokens holds "
                 f"ids of the {FIXED_TOKENS_VOCAB}-token tokenizer (use a *32k model, e.g. tiny32k / moe_tiny32k)"

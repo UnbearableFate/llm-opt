@@ -368,8 +368,9 @@ def test_model_vocabulary_must_cover_the_data():
     assert "16384-token ids" in errors_of(with_(ref, model={"name": "ref_tiny"}))
     hashed = doc("cpu_moe_tiny32k_hash_adamw_torch.yaml")
     assert "32000-token tokenizer" in errors_of(with_(hashed, model={"name": "moe_tiny"}))
-    dense = doc("cpu_dense_tiny32k_adamw_torch.yaml")
-    assert "32000-token tokenizer" in errors_of(with_(dense, model={"name": "tiny"}))
+    dense = doc(
+        "cpu_dense_tiny32k_adamw_torch.yaml"
+    )  # Dense: the source's own check (T-0004), see runspec
     # the small-vocabulary models stay valid on synthetic data
     top2 = doc("cpu_moe_tiny32k_top2_adamw_torch.yaml")
     synth = {"kind": "synthetic", "manifest": None}
