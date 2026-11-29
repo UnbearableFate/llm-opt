@@ -386,3 +386,41 @@ def test_driver_end_to_end_on_one_cell(tmp_path, monkeypatch):
     lines = (tmp_path / "runs.csv").read_text().splitlines()
     assert len(lines) == 1 + len(gen_b.ARMS) * (2 * 1 + 2)
     assert (tmp_path / "provenance.json").exists()
+
+
+def test_solver_failure_is_a_recorded_numerical_failure(monkeypatch):
+    """RV-0009#F9: a LinAlgError in a refresh returns a failure row instead of aborting the pool."""
+    monkeypatch.setattr(gen_b, "STEPS", 300)
+
+    def bad_eigh(F):
+        raise np.linalg.LinAlgError("Eigenvalues did not converge")
+
+    monkeypatch.setattr(gen_b.core, "eigh_desc", bad_eigh)
+    r = gen_b.run_one((C_("doc4x4", sigma=1.0), "align", 1e-2, 0, "tune"))
+    assert r["status"] == "numerical_failure" and r["fail_step"] == 1
+    assert r["fail_cause"].startswith("LinAlgError") and np.isnan(r["E_final"])
+    d = verdict(*_synthetic_eval({k: 0.9 for k in PRED}))
+    assert d["verdict_B"] == "online_advantage"
+    rows, lrs = _synthetic_eval({k: 0.9 for k in PRED})
+    tune = [r | {"cell": PRED[0], "arm": "align", "lr": 1e-2, "seed": 1000, "phase": "tune"}]
+    assert gen_b.analyse(rows, lrs, tune)["decision"]["verdict_B"] == "invalid"
+
+
+def test_result_json_is_strict(tmp_path):
+    """RV-0009#F10: unavailable summaries (eo_refresh jump ratio, missing probes, failures) are
+    written as null, never as bare NaN."""
+    import json
+
+    for kw in ({}, {"fail_cell": PRED[0]}):
+        rows, lrs = _synthetic_eval({k: 0.9 for k in PRED}, **kw)
+        for r in rows:
+            if r["arm"] == "eo_refresh":
+                r["jump_other_med"] = float("nan")
+        res = gen_b.analyse(rows, lrs)
+        text = gen_b.dump_json(res)
+        back = json.loads(text)  # strict parser accepts it
+        assert "NaN" not in text and "Infinity" not in text
+        cell = back["cells"][PRED[1]]
+        assert cell["arms"]["eo_refresh"]["jump_ratio_med"] is None
+        assert cell["arms"]["share"]["S_probe_med"] is None
+    assert back["decision"]["verdict_B"] == "invalid"

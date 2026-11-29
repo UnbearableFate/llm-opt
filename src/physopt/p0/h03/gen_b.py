@@ -443,9 +443,10 @@ def run_one(job: tuple[Cell, str, float, int, str]) -> dict:
     except Divergence as e:
         status, fail_step, fail_cause = "diverged", t, str(e)
         losses[t - 1 :] = f0  # pre-declared penalty: a finite divergence counts as no progress
-    except NumericalFailure as e:
-        status, fail_step, fail_cause = "numerical_failure", t, str(e)
-        losses[t - 1 :] = np.nan  # never imputed: propagates into the validity decision
+    except (NumericalFailure, np.linalg.LinAlgError, FloatingPointError) as e:
+        # non-finite values and solver failures (eigh, QR, Procrustes SVD): H03 § 2.2 step 11
+        status, fail_step, fail_cause = "numerical_failure", t, f"{type(e).__name__}: {e}"
+        losses[max(t - 1, 0) :] = np.nan  # never imputed: propagates into the validity decision
     E_final = float(np.mean(losses[-FINAL_WINDOW:]))
 
     def summ(key: str, fn) -> float:
@@ -654,6 +655,25 @@ def analyse(eval_rows: list[dict], lrs: dict, tune_rows: list[dict] | None = Non
 # ----------------------------------------------------------------------------- driver
 
 
+def strict_json(x):
+    """Replace non-finite floats (unavailable summaries) by None so the output is strict JSON."""
+    if isinstance(x, dict):
+        return {k: strict_json(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [strict_json(v) for v in x]
+    if isinstance(x, (float, np.floating)):
+        return float(x) if np.isfinite(x) else None
+    if isinstance(x, np.integer):
+        return int(x)
+    if isinstance(x, np.bool_):
+        return bool(x)
+    return x
+
+
+def dump_json(x) -> str:
+    return json.dumps(strict_json(x), indent=2, allow_nan=False)
+
+
 def _git(*args: str) -> str:
     try:
         return subprocess.run(
@@ -703,8 +723,8 @@ def run(out: Path, workers: int, cell_filter: list[Cell] | None = None) -> dict:
         "n_runs": len(tune_rows) + len(eval_rows),
         "omp_num_threads": os.environ.get("OMP_NUM_THREADS"),
     }
-    (out / "provenance.json").write_text(json.dumps(prov, indent=2))
-    (out / "result.json").write_text(json.dumps(result, indent=2))
+    (out / "provenance.json").write_text(dump_json(prov))
+    (out / "result.json").write_text(dump_json(result))
     if cell_filter is None:
         (out / "summary.md").write_text(render_md(result, prov))
     return result
@@ -790,7 +810,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=12)
     a = ap.parse_args()
     res = run(a.out, a.workers)
-    print(json.dumps(res["decision"], indent=2))
+    print(dump_json(res["decision"]))
 
 
 if __name__ == "__main__":
