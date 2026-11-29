@@ -1,6 +1,6 @@
 # H02-P0 (H-0006) parametric oscillator: experiment manifest. Code: src/physopt/experiments/h02_p0.py
 # Plan and pre-registered criteria: research/work/T-0009/plan.md. Pure numpy float64 on CPU; no data split.
-experiment: E-x  # filled by rl
+experiment: E-0003
 hypothesis: H-0006
 system: >-
   L = theta^T H theta / 2, H = diag(1, kappa); m' = beta m + (1-beta)(H theta + sigma xi); theta' = theta - eta P_t m';
@@ -44,7 +44,7 @@ secondary: [S1 momentum (beta = 0 control, peak K vs pi/(2 omega)), S2 band shap
             S4 J-rep vs J-fresh, S5 F vs P]
 output: >-
   OUT outside the repository while running (BRIEF.md); then copy summary.json, summary.md, configs_{F,P,J}.csv into
-  research/work/<task>/h02_p0/ (the per-seed result.json files stay under OUT, not in git)
+  research/work/T-0013/h02_p0/ (the per-seed result.json files stay under OUT, not in git)
 run_order: [F, P, J]
 stop_when: all three arms ran once (one retry for an infrastructure failure); then summarize --out OUT
 estimate: 0.3 cpu·h (measured: J ~11 min, F and P ~1 min each, single process)
