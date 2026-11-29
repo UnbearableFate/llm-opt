@@ -40,10 +40,23 @@ criteria:
     >= 3 adjacent K>=4 configs where P and J differ (classification flip with >= 18/20 J seeds, or
     |gamma_P - med gamma_J| * 2K >= 0.01 with gamma_P outside the J seed range), one of them amplified in P or J
   status: G1 and G2 and G3 -> supported; not G1 -> challenged; G1 and G2 and not G3 -> challenged; not G2 -> check code
-secondary: [S1 momentum (beta = 0 control, peak K vs pi/(2 omega)), S2 band shape in K, S3 noise sigma 0.01/0.1,
-            S4 J-rep vs J-fresh, S5 F vs P]
+secondary:
+  - S1 momentum (beta = 0 control, peak K vs pi/(2 omega)); S2 band shape in K; S4 J-rep vs J-fresh; S5 F vs P
+  - >-
+    S3 noise sigma 0.01/0.1 for F and P by Floquet class: amplified -> per-seed divergence fraction (grew over
+    periods 100-200) and median-slope error vs log rho; marginal (|log rho| < 0.01) -> grew fraction only;
+    decaying -> stationary floor only where ||M^200|| <= 0.01 x predicted floor sigma*sqrt(trace S)
+    (S = M S M^T + Q), RMS of the 20 endpoint norms vs prediction; other decaying cells are finite-horizon endpoints
+  - >-
+    S6 balanced-dwell periodic control Pbal = [K-d, K+d, K+d, K-d] (A/B 512/512 per window; Floquet only): in
+    P/J flip cells, does Pbal side with P (periodicity) or J (dwell balance)? Descriptive; G3 is unchanged
+interpretation_limit: >-
+  G3 tests a difference between two schedules with the same gap multiset and pooled age histogram; it does not
+  alone attribute it to periodicity, because P gives A only short gaps (A/B dwell 384/640 per window at K = 32)
+  while J's dwell varies by window. S6 is the descriptive check.
 output: >-
-  OUT outside the repository while running (BRIEF.md); then copy summary.json, summary.md, configs_{F,P,J}.csv into
+  a fresh OUT per attempt outside the repository while running (BRIEF.md; run refuses existing arm results, the
+  command sequence stops at the first failure); then copy summary.json, summary.md, configs_{F,P,J}.csv into
   research/work/T-0013/h02_p0/ (the per-seed result.json files stay under OUT, not in git)
 run_order: [F, P, J]
 stop_when: all three arms ran once (one retry for an infrastructure failure); then summarize --out OUT

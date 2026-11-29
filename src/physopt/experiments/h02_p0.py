@@ -56,6 +56,9 @@ CLUSTER_MIN = 3
 SMALL_F = (0.25, 0.5)  # amplification only at f in {0.8, 0.95} = "learning rate too large"
 G2_REL, G2_ABS, G2_GRID_SHARE = 0.1, 0.005, 0.95
 RELIABLE_RATIO = 1e-8  # rho(M) >= RELIABLE_RATIO * ||M||_2: eigenvalue resolvable in float64
+STATIONARY_TRANSIENT = (
+    0.01  # noisy endpoint counts as a stationary floor only if ||M^PERIODS|| <= this x floor
+)
 G3_FLIP_SEEDS = 18
 INIT_SEED_BASE = 0
 SCHEDULE_SEED_BASE = 10_000
@@ -198,6 +201,60 @@ def schedule_product(ja: np.ndarray, jb: np.ndarray, gaps: list[int]) -> np.ndar
 def log_spectral_radius(m: np.ndarray) -> np.ndarray:
     with np.errstate(divide="ignore"):
         return np.log(spectral_radius(m))
+
+
+def scaled_product_logs(
+    ja: np.ndarray, jb: np.ndarray, gaps: list[int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """log rho and log ||.||_2 of the schedule product over gaps (stacks (C,4,4)), rescaling the running product
+    after every gap and accumulating the log scales, so long products (a 1024-step J window) neither underflow
+    nor overflow. Same value as log_spectral_radius(schedule_product(...)) where that is finite."""
+    cache: dict[tuple[int, int], np.ndarray] = {}
+    m = np.broadcast_to(np.eye(4), ja.shape).copy()
+    acc = np.zeros(ja.shape[0])
+    for i, g in enumerate(gaps):
+        key = (i % 2, g)
+        if key not in cache:
+            cache[key] = np.linalg.matrix_power(ja if i % 2 == 0 else jb, g)
+        m = cache[key] @ m
+        sc = np.max(np.abs(m), axis=(-2, -1))
+        m = m / sc[:, None, None]
+        acc += np.log(sc)
+    return log_spectral_radius(m) + acc, np.log(np.linalg.norm(m, 2, axis=(-2, -1))) + acc
+
+
+def gaps_pbal(k: int) -> list[int]:
+    """Secondary control S6 (not in G1-G3): periodic like P, but A and B each take one short and one long gap per
+    period 4K, so per window A and B dwell WINDOW/2 steps each (P gives A only short gaps)."""
+    d = delta(k)
+    return [k - d, k + d, k + d, k - d]
+
+
+def stationary_noise(
+    bs: dict, gaps: list[int], m: np.ndarray, log_rho: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """For unit gradient noise (sigma = 1): RMS ||x|| of the stationary distribution at period boundaries,
+    sqrt(trace S) with S = M S M^T + Q and Q the noise covariance one period accumulates (NaN unless rho(M) < 1),
+    and ||M^PERIODS||_2, the largest deterministic transient left at the trajectory endpoint from ||x_0|| = 1."""
+    c = m.shape[0]
+    idx = expand(gaps)[0]
+    pp = np.stack([bs["pa"], bs["pb"]], axis=1)
+    jj = np.stack([bs["ja"], bs["jb"]], axis=1)
+    q = np.zeros((c, 4, 4))
+    for t in idx:
+        nn = np.stack(
+            [noise_matrix(pp[ci, t], bs["eta"][ci], bs["beta"][ci], 1.0) for ci in range(c)]
+        )
+        q = jj[:, t] @ q @ np.swapaxes(jj[:, t], -1, -2) + nn @ np.swapaxes(nn, -1, -2)
+    rms = np.full(c, np.nan)
+    ok = log_rho < 0
+    if np.any(ok):
+        kron = np.einsum("cij,ckl->cikjl", m[ok], m[ok]).reshape(-1, 16, 16)
+        sig = np.linalg.solve(np.eye(16)[None] - kron, q[ok].reshape(-1, 16, 1)).reshape(-1, 4, 4)
+        rms[ok] = np.sqrt(np.trace(sig, axis1=-2, axis2=-1))
+    with np.errstate(under="ignore", over="ignore", invalid="ignore"):
+        trans = np.linalg.norm(np.linalg.matrix_power(m, PERIODS), 2, axis=(-2, -1))
+    return rms, trans
 
 
 def lyapunov_per_step(
@@ -354,27 +411,43 @@ def floquet_rows(arm: str, bs: dict) -> list[dict]:
     for k in KS if arm == "F" else KS_PJ:
         if arm in ("F", "P"):
             gaps = gaps_f(k) if arm == "F" else gaps_p(k)
-            m = schedule_product(bs["ja"], bs["jb"], gaps)
-            lr = log_spectral_radius(m)
-            nm = np.linalg.norm(m, 2, axis=(-2, -1))
+            lr, lnm = scaled_product_logs(bs["ja"], bs["jb"], gaps)
+            m = schedule_product(
+                bs["ja"], bs["jb"], gaps
+            )  # <= 128 steps: finite (noise prediction only)
+            rms, trans = stationary_noise(bs, gaps, m, lr)
             for ci in range(len(bs["keys"])):
                 r = _system_row(bs, ci)
-                r.update(K=k, period=2 * k, log_rho=float(lr[ci]), norm_M=float(nm[ci]))
-                r["reliable"] = bool(math.exp(r["log_rho"]) >= RELIABLE_RATIO * r["norm_M"])
+                r.update(K=k, period=2 * k, log_rho=float(lr[ci]), norm_M=float(np.exp(lnm[ci])))
+                r["reliable"] = bool(lr[ci] - lnm[ci] >= math.log(RELIABLE_RATIO))
                 r["amplified"] = bool(r["rho_fixed"] < 1.0 and r["log_rho"] >= AMP)
+                r["stationary_rms_unit"] = None if np.isnan(rms[ci]) else float(rms[ci])
+                r["transient_end"] = float(trans[ci])
                 rows.append(r)
         else:
             gam = np.zeros((len(bs["keys"]), N_SEEDS))
             rep = np.zeros((len(bs["keys"]), N_SEEDS))
+            rep_ok = np.zeros((len(bs["keys"]), N_SEEDS), dtype=bool)
+            a_dwell = []
             for sd in range(N_SEEDS):
                 windows = schedule_j(k, SCHEDULE_SEED_BASE + sd, J_WINDOWS)
                 gam[:, sd] = lyapunov_per_step(bs["ja"], bs["jb"], windows, J_FIT_FROM)
-                rep[:, sd] = (
-                    log_spectral_radius(schedule_product(bs["ja"], bs["jb"], windows[0])) / WINDOW
-                )
+                lr_rep, lnm_rep = scaled_product_logs(bs["ja"], bs["jb"], windows[0])
+                rep[:, sd] = lr_rep / WINDOW
+                rep_ok[:, sd] = lr_rep - lnm_rep >= math.log(RELIABLE_RATIO)
+                a_dwell.extend(int(sum(w[0::2])) for w in windows)
+            lr_pbal, _ = scaled_product_logs(bs["ja"], bs["jb"], gaps_pbal(k))
             for ci in range(len(bs["keys"])):
                 r = _system_row(bs, ci)
                 r.update(K=k, period=2 * k, gamma_J=gam[ci].tolist(), gamma_Jrep=rep[ci].tolist())
+                r["Jrep_reliable"] = rep_ok[ci].tolist()
+                r["gamma_Pbal"] = float(lr_pbal[ci]) / (4 * k)
+                r["J_A_dwell_per_window"] = {
+                    "min": min(a_dwell),
+                    "mean": float(np.mean(a_dwell)),
+                    "max": max(a_dwell),
+                    "P": (k - delta(k)) * (WINDOW // (2 * k)),
+                }
                 r["amplified_J"] = [
                     bool(r["rho_fixed"] < 1.0 and g * 2 * k >= AMP) for g in gam[ci]
                 ]
@@ -418,6 +491,10 @@ def _json_default(o):
 
 
 def run_arm(arm: str, out: Path) -> dict:
+    if (out / arm / "result.json").exists():
+        raise FileExistsError(
+            f"{out / arm / 'result.json'} exists: use a fresh OUT for every attempt"
+        )
     t0, c0 = time.time(), time.process_time()
     bs = base_systems()
     rows = floquet_rows(arm, bs)
@@ -562,6 +639,87 @@ def criteria(f_rows: list[dict], p_rows: list[dict], j_rows: list[dict]) -> dict
 
 
 # ---------------------------------------------------------------- secondary reports (not in the verdict)
+def noise_report(rows: list[dict], sigma: float) -> dict:
+    """S3 for one arm and one noise level, by the Floquet class of each cell (reported apart from G1-G3).
+
+    amplified (log rho >= AMP): per seed, did log||x|| grow over periods FIT_FROM..PERIODS (the divergence
+    fraction), and the median-slope error against log rho (G2 tolerance). marginal (|log rho| < AMP): grew fraction
+    only. decaying (log rho <= -AMP): a stationary noise floor only where the deterministic transient left at the
+    endpoint, ||M^PERIODS||, is <= STATIONARY_TRANSIENT x the predicted floor sigma*sqrt(trace S); there the RMS of
+    the 20 endpoint norms is compared with the prediction. Other decaying cells are finite-horizon endpoints."""
+    s = str(sigma)
+    amp = [r for r in rows if r["log_rho"] >= AMP]
+    marg = [r for r in rows if abs(r["log_rho"]) < AMP]
+    dec = [r for r in rows if r["log_rho"] <= -AMP]
+    out: dict = {"n_amplified": len(amp), "n_marginal": len(marg), "n_decaying": len(dec)}
+    if amp:
+        grew = np.array([r["traj"][s]["grew"] for r in amp], dtype=float)
+        err = np.array([abs(float(np.median(r["traj"][s]["slope"])) - r["log_rho"]) for r in amp])
+        tol = np.array([max(G2_REL * abs(r["log_rho"]), G2_ABS) for r in amp])
+        out["amplified"] = {
+            "divergence_fraction_seeds": float(grew.mean()),
+            "cells_all_seeds_grew": int((grew.min(axis=1) == 1).sum()),
+            "slope_abs_err_median": float(np.median(err)),
+            "slope_abs_err_max": float(err.max()),
+            "share_within_G2_tol": float(np.mean(err <= tol)),
+        }
+    if marg:
+        out["marginal_grew_fraction_seeds"] = float(
+            np.mean([r["traj"][s]["grew"] for r in marg], dtype=float)
+        )
+    stat, fin = [], []
+    for r in dec:
+        floor = None if r["stationary_rms_unit"] is None else sigma * r["stationary_rms_unit"]
+        if floor is not None and r["transient_end"] <= STATIONARY_TRANSIENT * floor:
+            rms = math.sqrt(float(np.mean(np.exp(2.0 * np.array(r["traj"][s]["final_log"])))))
+            stat.append(math.log10(rms / floor))
+        else:
+            fin.append(float(np.median(r["traj"][s]["final_log"])) / math.log(10))
+    if stat:
+        st = np.array(stat)
+        out["stationary_floor"] = {
+            "n_cells": len(st),
+            "log10_rms_over_pred_median": float(np.median(st)),
+            "log10_rms_over_pred_p10_p90": [
+                float(np.percentile(st, 10)),
+                float(np.percentile(st, 90)),
+            ],
+            "share_within_factor_1.5": float(np.mean(np.abs(st) <= math.log10(1.5))),
+        }
+    out["finite_horizon_decaying"] = {
+        "n_cells": len(fin),
+        "median_final_log10_norm": float(np.median(fin)) if fin else None,
+    }
+    return out
+
+
+def pbal_report(p_rows: list[dict], j_rows: list[dict]) -> dict:
+    """S6 (descriptive, not G3): where P and J flip classification as in G3, does the balanced-dwell periodic
+    schedule Pbal side with P (periodicity) or with J (dwell balance)? Closer per-step growth rate decides."""
+    jmap = {grid_index(r): r for r in j_rows}
+    flips = side_p = 0
+    for r in p_rows:
+        j = jmap[grid_index(r)]
+        k = r["K"]
+        n_amp_j = int(sum(j["amplified_J"]))
+        flip = (r["amplified"] and N_SEEDS - n_amp_j >= G3_FLIP_SEEDS) or (
+            (not r["amplified"]) and n_amp_j >= G3_FLIP_SEEDS
+        )
+        if flip:
+            flips += 1
+            g_p, g_j, g_b = r["log_rho"] / (2 * k), float(np.median(j["gamma_J"])), j["gamma_Pbal"]
+            side_p += int(abs(g_b - g_p) < abs(g_b - g_j))
+    dwell = {str(r["K"]): r["J_A_dwell_per_window"] for r in j_rows}
+    return {
+        "n_flip_cells": flips,
+        "pbal_closer_to_P": side_p,
+        "pbal_closer_to_J": flips - side_p,
+        "amplified_P": sum(r["amplified"] for r in p_rows),
+        "amplified_Pbal": sum(r["gamma_Pbal"] * 2 * r["K"] >= AMP for r in j_rows),
+        "J_A_dwell_per_window_by_K": dwell,
+    }
+
+
 def secondary(
     f_rows: list[dict], p_rows: list[dict], j_rows: list[dict], modes: list[dict]
 ) -> dict:
@@ -607,38 +765,10 @@ def secondary(
             )
     out["S2_band_shape"] = bands
     out["S1_peaks"] = peaks
-    noisy = {}
-    for sig in SIGMAS[1:]:
-        s = str(sig)
-        agree = [
-            (r["amplified"] == (float(np.median(r["traj"][s]["slope"])) >= AMP))
-            for r in f_rows
-            if abs(r["log_rho"]) >= AMP
-        ]
-        noisy[s] = {
-            "F_classification_agreement": float(np.mean(agree)),
-            "F_amplified_median_final_log10": float(
-                np.median(
-                    [
-                        np.median(r["traj"][s]["final_log"]) / math.log(10)
-                        for r in f_rows
-                        if r["amplified"]
-                    ]
-                )
-            )
-            if any(r["amplified"] for r in f_rows)
-            else None,
-            "F_stable_median_final_log10": float(
-                np.median(
-                    [
-                        np.median(r["traj"][s]["final_log"]) / math.log(10)
-                        for r in f_rows
-                        if not r["amplified"]
-                    ]
-                )
-            ),
-        }
-    out["S3_noise"] = noisy
+    out["S3_noise"] = {
+        arm: {str(sig): noise_report(rows, sig) for sig in SIGMAS[1:]}
+        for arm, rows in (("F", f_rows), ("P", p_rows))
+    }
     jrep_vs_fresh = [
         abs(float(np.median(r["gamma_Jrep"])) - float(np.median(r["gamma_J"]))) * 2 * r["K"]
         for r in j_rows
@@ -667,6 +797,7 @@ def secondary(
             sum(bool(np.median([float(a) for a in r["amplified_J"]]) >= 0.5) for r in j_rows)
         ),
     }
+    out["S6_balanced_dwell_control"] = pbal_report(p_rows, j_rows)
     out["eta_star_max_rel_err_vs_bisect"] = float(
         max(abs(r["eta_star"] - r["eta_bisect"]) / r["eta_star"] for r in f_rows)
     )
@@ -717,8 +848,10 @@ def write_tables(out: Path, res: dict) -> None:
         rows = res[arm]["rows"]
         if arm == "J":
             cols = keys + ["gamma_J_med", "gamma_J_min", "gamma_J_max", "gamma_Jrep_med", "n_amp_J"]
+            cols += ["gamma_Pbal"]
         else:
             cols = keys + ["log_rho", "norm_M", "reliable", "amplified"]
+            cols += ["stationary_rms_unit", "transient_end"]
         cols += [f"slope_med_s{s}" for s in SIGMAS] + [f"n_grew_s{s}" for s in SIGMAS]
         lines = [",".join(cols)]
         for r in rows:
@@ -726,9 +859,10 @@ def write_tables(out: Path, res: dict) -> None:
             if arm == "J":
                 gj = r["gamma_J"]
                 vals += [float(np.median(gj)), min(gj), max(gj), float(np.median(r["gamma_Jrep"]))]
-                vals += [int(sum(r["amplified_J"]))]
+                vals += [int(sum(r["amplified_J"])), r["gamma_Pbal"]]
             else:
                 vals += [r["log_rho"], r["norm_M"], int(r["reliable"]), int(r["amplified"])]
+                vals += [r["stationary_rms_unit"], r["transient_end"]]
             vals += [float(np.median(r["traj"][str(s)]["slope"])) for s in SIGMAS]
             vals += [int(sum(r["traj"][str(s)]["grew"])) for s in SIGMAS]
             lines.append(",".join(f"{v:.6g}" if isinstance(v, float) else str(v) for v in vals))

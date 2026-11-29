@@ -403,3 +403,115 @@ def test_run_and_summarize_end_to_end(tmp_path, monkeypatch):
     assert (
         len(h.json.loads((tmp_path / "F" / "result.json").read_text())["rows"]) == 1 * 1 * 2 * 2 * 3
     )
+
+
+# ------------------------------------------------------------------ review RV-0008 fixes
+def test_scaled_product_logs_equal_unscaled_where_finite():
+    bs = h.base_systems()
+    for gaps in (h.gaps_f(8), h.gaps_p(16), h.gaps_pbal(8)):
+        lr, lnm = h.scaled_product_logs(bs["ja"], bs["jb"], gaps)
+        m = h.schedule_product(bs["ja"], bs["jb"], gaps)
+        np.testing.assert_allclose(lr, h.log_spectral_radius(m), rtol=1e-8, atol=1e-8)
+        np.testing.assert_allclose(lnm, np.log(np.linalg.norm(m, 2, axis=(-2, -1))), rtol=1e-10)
+
+
+def test_jrep_window_product_does_not_underflow():
+    """RV-0008 F1: (kappa, phi, beta, f, K) = (10, 10, 0, 0.5, 4), schedule seed 10000, first window: the unscaled
+    1024-step product underflows to log rho = -inf; the scaled one gives -0.778051 per step."""
+    hh = h.hessian(10.0)
+    pa, pb = h.preconditioners(10.0, 10.0)
+    eta = 0.5 * h.stability_bound(pa, hh, 0.0)
+    ja, jb = h.step_matrix(pa, hh, eta, 0.0), h.step_matrix(pb, hh, eta, 0.0)
+    w = h.schedule_j(4, h.SCHEDULE_SEED_BASE, 1)[0]
+    lr, _ = h.scaled_product_logs(ja[None], jb[None], w)
+    assert np.isfinite(lr[0]) and abs(lr[0] / h.WINDOW - (-0.778051)) < 1e-6
+
+
+def test_floquet_rows_j_are_finite():
+    bs = h.base_systems()
+    k = 4
+    lr_all = []
+    for sd in range(2):
+        w = h.schedule_j(k, h.SCHEDULE_SEED_BASE + sd, 1)[0]
+        lr_all.append(h.scaled_product_logs(bs["ja"], bs["jb"], w)[0])
+    assert np.all(np.isfinite(lr_all))
+
+
+def test_pbal_balances_dwell():
+    for k in h.KS_PJ:
+        g = h.gaps_pbal(k)
+        assert sum(g) == 4 * k and sum(g[0::2]) == sum(g[1::2]) == 2 * k
+        assert Counter(g) == Counter(h.gaps_p(k) * 2)
+
+
+def test_stationary_noise_against_monte_carlo():
+    """One-period noise covariance Q (trace = E||x||^2 after a period from x = 0, sigma = 1) against a Monte-Carlo
+    run of the recurrence, and the stationary S against iterating S <- M S M^T + Q."""
+    bs = h.base_systems()
+    ci = bs["keys"].index((100.0, 30.0, 0.9, 0.5))
+    sub = {k: (v[[ci]] if isinstance(v, np.ndarray) else v) for k, v in bs.items()}
+    k = 4
+    gaps = h.gaps_f(k)
+    m = h.schedule_product(sub["ja"], sub["jb"], gaps)
+    lr = h.log_spectral_radius(m)
+    assert lr[0] < 0
+    rms, trans = h.stationary_noise(sub, gaps, m, lr)
+    # Q by Monte-Carlo
+    rng = np.random.default_rng(0)
+    n = 40_000
+    th, mm = np.zeros((n, 2)), np.zeros((n, 2))
+    hd, eta, beta = sub["hdiag"][0], sub["eta"][0], sub["beta"][0]
+    idx = h.expand(gaps)[0]
+    for t in idx:
+        p = sub["pa"][0] if t == 0 else sub["pb"][0]
+        mm = beta * mm + (1 - beta) * (hd * th + rng.standard_normal((n, 2)))
+        th = th - eta * mm @ p.T
+    e_q = float(np.mean(np.sum(th**2, 1) + np.sum(mm**2, 1)))
+    # trace Q from the recursion used inside stationary_noise: S after one period from 0 equals Q
+    q = np.zeros((4, 4))
+    for t in idx:
+        j = sub["ja"][0] if t == 0 else sub["jb"][0]
+        nn = h.noise_matrix(sub["pa"][0] if t == 0 else sub["pb"][0], eta, beta, 1.0)
+        q = j @ q @ j.T + nn @ nn.T
+    assert abs(e_q - np.trace(q)) / np.trace(q) < 0.03
+    s = np.zeros((4, 4))
+    for _ in range(5000):
+        s = m[0] @ s @ m[0].T + q
+    assert abs(math.sqrt(np.trace(s)) - rms[0]) / rms[0] < 1e-6
+    assert trans[0] == pytest.approx(np.linalg.norm(np.linalg.matrix_power(m[0], h.PERIODS), 2))
+
+
+def _noise_row(log_rho, rms_unit, transient, final_log, slope, grew):
+    return {
+        "log_rho": log_rho,
+        "stationary_rms_unit": rms_unit,
+        "transient_end": transient,
+        "traj": {"0.1": {"final_log": [final_log] * 4, "slope": [slope] * 4, "grew": [grew] * 4}},
+    }
+
+
+def test_noise_report_classes():
+    rows = [
+        _noise_row(0.5, None, 1e9, 100.0, 0.5, True),  # amplified, slope matches
+        _noise_row(0.005, None, 1.0, 0.0, 0.0, False),  # marginal: never a floor
+        _noise_row(
+            -0.5, 2.0, 1e-30, math.log(0.2), 0.0, False
+        ),  # stationary floor = 0.1 * 2.0 = 0.2
+        _noise_row(
+            -0.02, 2.0, 0.5, math.log(0.3), -0.02, False
+        ),  # decaying but transient too large
+    ]
+    r = h.noise_report(rows, 0.1)
+    assert r["n_amplified"] == 1 and r["n_marginal"] == 1 and r["n_decaying"] == 2
+    assert r["amplified"]["divergence_fraction_seeds"] == 1.0
+    assert r["amplified"]["share_within_G2_tol"] == 1.0
+    assert r["stationary_floor"]["n_cells"] == 1
+    assert abs(r["stationary_floor"]["log10_rms_over_pred_median"]) < 1e-12
+    assert r["finite_horizon_decaying"]["n_cells"] == 1
+
+
+def test_run_arm_refuses_existing_result(tmp_path):
+    (tmp_path / "F").mkdir()
+    (tmp_path / "F" / "result.json").write_text("{}")
+    with pytest.raises(FileExistsError):
+        h.run_arm("F", tmp_path)
