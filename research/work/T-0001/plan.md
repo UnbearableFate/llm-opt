@@ -67,3 +67,4 @@ T-A 环境与包骨架 (prep)
 - 2026-11-29 T-0002（环境）、T-0003（数据 v1）、T-0004（运行时核心）已合入。
 - 2026-11-29 E-1（T-0007，设计 5aaa1fe，RV-0004 通过）全部通过 → EV-0001：CPU W=1/2 的 100 vs 50+50 逐位一致（含绝对游标/下一批 ID）；L4 确定性模式逐位一致；L4 默认模式恢复差（模型 max_abs 0.0165）在重复运行噪声（0.0229）之内；证据包与 provenance 齐全；L4 Dense 42M 约 51.3–52.0k tok/s，峰值 allocated 6.36 GB。M1 本地部分完成。
 - 进行中：T-0005（优化器层）、T-0006（MoE）→ 之后 E-2（M2 + L4 计时）。
+- 2026-11-29 T-0006（MoE recipes）已合入。新增 T-0008（驱动层接入 MoE recipe 与优化器注册表、Runner step_tokens/evaluate 绑定 microbatch、E-2 示例配置），依赖 T-0005；E-2 在 T-0008 合入后设计（M2 验收 + L4 计时：Dense 42M/110M、M67 hash/learned × AdamW/Muon/SOAP）。
