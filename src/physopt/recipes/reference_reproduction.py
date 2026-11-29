@@ -22,6 +22,7 @@ from physopt.models.reference_moe import (
     ClipUnit,
     ReferenceAdapter,
     ReferenceClipHook,
+    ReferenceClipModule,
     clip_units,
     reference_param_groups,
     tfg,
@@ -132,6 +133,7 @@ def build_reference_runner(
     optimizer: torch.optim.Optimizer | None = None,
     adamw_clip: float = 1.0,
     muon_clip: float = 1.0,
+    muon_lr: float | None = None,
     router_lr_multiplier: float = 1.0,
     balanced: bool = True,
     balancer_multiplier: float = 1.0,
@@ -144,6 +146,10 @@ def build_reference_runner(
 
     With ``optimizer=None`` the Runner's AdamW is built over tfg's parameter groups (valid for the ``adamw``
     partition; a partition with Muon / momentum groups needs the optimizer layer's optimizer, passed in).
+    ``config.lr`` is the AdamW peak rate; ``muon_lr`` (default: the same) is the peak rate of the Muon / momentum
+    kinds (tfg tunes it separately), applied as ``lr_scale = muon_lr / config.lr`` on those groups. The clip runs
+    as the **last** module's ``after_backward`` (``ReferenceClipModule``), so ``extra_modules`` see pre-clip
+    gradients as in the common recipe.
     """
     if optimizer is None and partition != "adamw":
         raise NotImplementedError(
@@ -154,7 +160,7 @@ def build_reference_runner(
         partition,
         weight_decay=config.weight_decay,
         adamw_lr=config.lr,
-        muon_lr=config.lr,
+        muon_lr=config.lr if muon_lr is None else muon_lr,
         router_lr_multiplier=router_lr_multiplier,
         adamw_clip=adamw_clip,
         muon_clip=muon_clip,
@@ -179,11 +185,10 @@ def build_reference_runner(
         env,
         optimizer=optimizer,
         group_specs=groups,
-        modules=[module, *extra_modules],
+        modules=[module, *extra_modules, ReferenceClipModule(clip_hook)],
         event_sink=event_sink,
     )
     adapter.bind(RunnerRecorder(runner, telemetry=telemetry))
-    runner.add_post_backward_hook(clip_hook)
     return runner, module, clip_hook
 
 

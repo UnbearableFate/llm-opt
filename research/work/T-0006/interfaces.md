@@ -23,16 +23,16 @@
 ## 2. 公共 API
 
 - `physopt.models.moe`：`MoEConfig`、`MoEForCausalLM`（HF，`save_pretrained/from_pretrained` 逐位往返，含 `hash_weights/hash_seed/routing_policy`）、`build_moe(name, seed, dtype, device, **config_overrides) -> MoEAdapter`、`MOE_SPECS`、`count_moe_params`、`measure_forward_flops`、`describe_moe`、`routing_keys(keys)`（评估 / 探针用的显式文档键）、`balance_and_z`。
-- `physopt.recipes.common_hypotheses`：`common_runner_config()`（global clip 1.0、`find_unused_parameters=True`）、`build_common_runner(adapter, source, config, env, telemetry=, telemetry_every=, doc_key_fn=, event_sink=) -> (runner, RoutingStatsModule)`、`document_keys / make_doc_key_fn / dataset_spans`。
+- `physopt.recipes.common_hypotheses`：`common_runner_config()`（global clip 1.0、`find_unused_parameters=True`）、`build_common_runner(adapter, source, config, env, telemetry=, telemetry_every=, doc_key_fn=, expect_aux_microbatch_size=, event_sink=) -> (runner, RoutingStatsModule)`（hash 路由**必须**给 `doc_key_fn`；`runner.recipe_identity` 与 `recipe_identity` 事件含 `aux_microbatch_size`）、`make_doc_key_fn(eos_id=, spanned=)`（精确按文档，对不上就 `DocumentKeyError`，无回退）/ `dataset_spans` / `sequence_group_key_fn()`（仅合成或不跨文档的数据）、`evaluate(runner, sample_ids)`（hash 路由可用的评估：同 `Runner.evaluate` 的切分与归约，按 microbatch 设文档键；与 W=1 单批评估一致）。
 - `physopt.recipes.routing`：`RoutingStatsModule`（`ResearchModule`：计数断言、已提交暴露量 `exposure[layers, E]`、遥测 `metrics()`、`moe_routing` 事件）、`RunnerRecorder`、`RoutingCountError`。
-- `physopt.models.reference_moe`：`build_reference(tier, vocab_size, seed, recompute)`、`ReferenceAdapter`（角色 router/experts/shared/attention/dense/tables/norms，`logits_module()`、路由计数钩子）、`reference_param_groups(adapter, partition, ...) -> list[ParamGroupSpec]`、`clip_units`、`ReferenceClipHook`。
-- `physopt.recipes.reference_reproduction`：`reference_runner_config()`、`build_reference_runner(adapter, source, config, env, partition=, optimizer=, ...) -> (runner, LossFreeBiasModule, ReferenceClipHook)`；`physopt.recipes.reference_data.TfgShardSource`（bb-muon 分片，只读，与 `tfg.data.Batches` 逐位一致）。
+- `physopt.models.reference_moe`：`build_reference(tier, vocab_size, seed, recompute)`、`ReferenceAdapter`（角色 router/experts/shared/attention/dense/tables/norms，`logits_module()`、路由计数钩子）、`reference_param_groups(adapter, partition, ...) -> list[ParamGroupSpec]`、`clip_units`、`ReferenceClipHook` / `ReferenceClipModule`（裁剪作为**最后一个** module 的 `after_backward`，其它 module 看到的是裁剪前梯度，与 common 一致）。
+- `physopt.recipes.reference_reproduction`：`reference_runner_config()`、`build_reference_runner(adapter, source, config, env, partition=, optimizer=, muon_lr=, ...) -> (runner, LossFreeBiasModule, ReferenceClipHook)`；`physopt.recipes.reference_data.TfgShardSource`（bb-muon 分片，只读，与 `tfg.data.Batches` 逐位一致）。
 
 ## 3. 计数、模式、遥测（定义）
 
 - 每个 MoE 层在 TRAIN 前向里 `runner.stats.add("moe/L<layer>/n_e", ·)`；Runner 跨 microbatch、跨 rank 求和。**只计 `loss_mask == 1` 的位置**（padding、被遮蔽前缀、预定空批贡献 0；被遮蔽位置照常被路由）。每步每层断言 `Σ_e n_e = k·N`（`N = ctx.n_tokens`）。
-- `probe/eval/recompute` 不提交计数、不更新 bias：common 模型的激活重算在 `RECOMPUTE` 模式运行；tfg 自带 `recompute` 用“每次前向的 epoch”去重；层前向不写任何普通 Python 属性，tfg 的缓存属性靠在 vendor 前向期间压低 `MixtureOfExperts/DecoderBlock.training` 保持不被写（输出逐位相同）。
-- 提交：`after_commit` 把计数加进暴露量表（只记成功步；影子步随模块状态回滚；`exposure` 与 `consumed_prev` 进 checkpoint）。
+- `probe/eval/recompute` 不提交计数、不更新 bias：common 模型的激活重算在 `RECOMPUTE` 模式运行；tfg 自带 `recompute` 用“每次前向的 epoch”去重；层前向不写任何普通 Python 属性，tfg 的缓存属性靠前向 pre-hook 在每次调用（含 tfg 自带 recompute 的反向重算）时清掉 `MixtureOfExperts/DecoderBlock.training` 保持不被写（输出逐位相同；`recompute=2` 一步后断言缓存均为 None）。
+- 提交：`after_commit` 把计数加进暴露量表（只记成功步；影子步随模块状态回滚且不发事件；`exposure`、`consumed_prev` 进 checkpoint，上一已提交步的遥测 `last_metrics` 在 rank 私有状态里，影子退出 / 恢复后与已提交步一致）。
 - 遥测（可关，`telemetry=False`）：每层 load max/mean、min/mean、max/min、活跃专家数、load perplexity、router 熵（reference 另有 `bias_span`），以 `module.metrics()` 与 `moe_routing` 事件给出。
 
 ## 4. 裁剪规则（两种都写进 recipe 配置并标注）
@@ -43,12 +43,12 @@
 
 ## 5. 辅助损失（`learned_top2`）的分母定义
 
-`J = Σ_mb S_mb/N + Σ_mb (n_mb/N)·aux_mb`，`aux_mb = Σ_layers (0.01·balance + 0.001·z)`；`balance = E·Σ_e f_e P_e`（f 为槽位占比、无梯度，P 为 softmax 概率均值），`z = mean_t logsumexp²`，均在该 microbatch 的有效 token 上算。分母是与 CE 相同的全局有效 token 数 `N`；对 rank 数 W 不变，对 `microbatch_size` 不变性**不成立**（定义如此，测试确认）。记录的 loss 只含 CE。
+`J = Σ_mb S_mb/N + Σ_mb (n_mb/N)·aux_mb`，`aux_mb = Σ_layers (0.01·balance + 0.001·z)`；`balance = E·Σ_e f_e P_e`（f 为槽位占比、无梯度，P 为 softmax 概率均值），`z = mean_t logsumexp²`，均在该 microbatch 的有效 token 上算。分母是与 CE 相同的全局有效 token 数 `N`；对 rank 数 W 不变，对 `microbatch_size` 不变性**不成立**（定义如此，测试确认）。记录的 loss 只含 CE。`aux_microbatch_size` 是 recipe 身份的一部分（`runner.recipe_identity`），`expect_aux_microbatch_size` 不符即拒绝，保证 learned_top2 各臂可比。
 
 ## 6. 边界与需要 runtime 提供的东西（如实报告，均未绕过）
 
 1. Runner 没把 `N` 交给模型：辅助损失的缩放用 `clock.consumed_tokens` 的差推出 `N`，每步与 `ctx.n_tokens` 核对（不符即报错）。若 runtime 暴露 `runner.step_tokens` 可换掉推导。
-2. `Runner.evaluate` 不设 `current_microbatch`：**hash 路由**的模型在评估 / 探针时需 `with routing_keys(keys)`（学习路由和 reference 不受影响）。
+2. `Runner.evaluate` 不设 `current_microbatch`：hash 路由的模型不能用它（会报错）；用 recipe 的 `evaluate(runner, sample_ids)`（镜像其切分，用到 Runner 的 `_local_slots/_load_microbatches/_raw_fwd` 私有方法）。Runner 若在 evaluate 里绑定 microbatch，这个 helper 就不需要了。runner 循环之外的探针仍需 `with routing_keys(keys)`。
 3. `RunSpec.model.name` 与 `driver.run_training` 只认 Dense：把 MoE recipe 接进 `run_training` 需要驱动层加模型构造与 recipe 钩子（E-2 的接线工作）。
 4. reference 的 Muon / momentum partition 需要优化器层（T-D）给出优化器（`optimizer=`）；只有 `adamw` partition 能用 Runner 内置 AdamW 直接建。
 5. reference 不支持 tfg 的 `balance_loss`（Runner 无第二个 loss 的接口；tfg 默认 0）。tfg 只支持 FP32 参数。reference 的 LR 日程沿用 Runner 的 token 时钟（tfg 为按步线性 warmup），不模拟。

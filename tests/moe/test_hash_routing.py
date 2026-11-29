@@ -1,6 +1,7 @@
 """Test 5: hash routing sends every token of a document to the same expert pair, whatever the batch."""
 
 import moe_helpers as h
+import pytest
 import torch
 
 from physopt.models.moe import (
@@ -15,7 +16,15 @@ from physopt.models.moe import (
     splitmix64,
 )
 from physopt.models.spec import ModelMode
-from physopt.recipes.common_hypotheses import dataset_spans, document_keys, make_doc_key_fn
+from physopt.recipes.common_hypotheses import (
+    DocumentKeyError,
+    build_common_runner,
+    common_runner_config,
+    dataset_spans,
+    document_keys,
+    make_doc_key_fn,
+    sequence_group_keys,
+)
 
 
 def test_splitmix64_reference_values():
@@ -88,13 +97,11 @@ def test_missing_keys_raise():
 # ---------------------------------------------------------------------------------------------
 # keys from document boundaries
 # ---------------------------------------------------------------------------------------------
-def test_document_keys_default_is_sequence_group():
+def test_sequence_group_keys_are_sequence_level_only():
     ids = torch.zeros(3, 5, dtype=torch.long)
-    keys = document_keys(ids, [11, 22, 33])
-    assert keys.tolist() == [[11] * 5, [22] * 5, [33] * 5]
-    assert document_keys(torch.zeros(1, 4, dtype=torch.long), []).tolist() == [
-        [0] * 4
-    ]  # scheduled empty batch
+    assert sequence_group_keys(ids, [11, 22, 33]).tolist() == [[11] * 5, [22] * 5, [33] * 5]
+    empty = sequence_group_keys(torch.zeros(1, 4, dtype=torch.long), [])
+    assert empty.tolist() == [[0] * 4]  # scheduled empty batch
 
 
 def test_document_keys_split_at_eos_and_use_spanned_groups():
@@ -106,11 +113,35 @@ def test_document_keys_split_at_eos_and_use_spanned_groups():
     assert keys.tolist() == [
         [101, 101, 101, 202, 202, 202, 202, 303, 303]
     ]  # EOS stays with its document
-    # without the lookup: first document keeps the sequence group, later ones are hashed from (group, ordinal)
-    fallback = document_keys(ids, [101], eos_id=EOS)
-    assert fallback[0, :3].tolist() == [101] * 3
-    assert len({int(fallback[0, 3]), int(fallback[0, 7]), 101}) == 3
-    assert fallback[0, 3] == fallback[0, 6] and fallback[0, 7] == fallback[0, 8]
+    empty = document_keys(
+        torch.zeros(1, 4, dtype=torch.long), [], eos_id=EOS, sample_ids=[], spanned=spanned
+    )
+    assert empty.tolist() == [[0] * 4]
+
+
+def test_document_keys_refuse_to_guess():
+    EOS = 2
+    ids = torch.tensor([[7, 7, EOS, 8, 8, 8, EOS, 9, 9]])  # three documents
+    with pytest.raises(DocumentKeyError, match="refusing to guess"):
+        document_keys(ids, [101], eos_id=EOS, sample_ids=[5], spanned=lambda sid: [101, 202])
+    with pytest.raises(DocumentKeyError, match="group_id"):
+        document_keys(ids, [999], eos_id=EOS, sample_ids=[5], spanned=lambda sid: [101, 202, 303])
+    with pytest.raises(TypeError):  # the lookup is required: no keyword defaults to a fallback
+        document_keys(ids, [101], eos_id=EOS)
+
+
+def test_hash_routing_requires_a_document_key_function():
+    adapter = build_moe("tiny", routing_policy="hash", dtype=torch.float64)
+    cfg = common_runner_config(microbatch_size=2, target_tokens=10_000)
+    with pytest.raises(ValueError, match="needs doc_key_fn"):
+        build_common_runner(adapter, h.make_source(G=4), cfg, h.DistEnv())
+    # learned routing does not need keys
+    build_common_runner(
+        build_moe("tiny", routing_policy="learned_top2", dtype=torch.float64),
+        h.make_source(G=4),
+        cfg,
+        h.DistEnv(),
+    )
 
 
 def test_dataset_spans_give_exact_per_document_keys_whatever_the_sequence_cut():

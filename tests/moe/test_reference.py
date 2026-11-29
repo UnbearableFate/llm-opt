@@ -32,6 +32,17 @@ PARTITIONS = [
 ]
 
 
+def vendor_twin(adapter, seed):
+    """A pristine vendor ``LanguageModel`` with the adapter's weights: no pre-hooks (a ``deepcopy`` of the adapter's
+    model would copy them, and tfg's own ``train_step`` relies on its ``training`` flags)."""
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(seed)
+        twin = tfg().model.LanguageModel(h.VOCAB, adapter.tier, recompute=0, balance_loss=False)
+    twin.load_state_dict(adapter.model.state_dict())
+    assert not any(m._forward_pre_hooks for m in twin.modules())
+    return twin
+
+
 def batch_from(source, n=8):
     ids = source.next_global_batch()[:n]
     xs = [source.get(i) for i in ids]
@@ -219,7 +230,7 @@ def test_end_to_end_one_step_matches_tfg_train_step_for_adamw_partition():
     t = tfg()
     seed = 5
     a = build_reference(ref_tiny_tier(), vocab_size=h.VOCAB, seed=seed)
-    twin = copy.deepcopy(a.model)
+    twin = vendor_twin(a, seed)
     src = h.make_source(G=8)
     ids, targets = batch_from(h.make_source(G=8), 8)
     # padded positions are masked in the Runner; compare on a batch without padding for an exact match
@@ -255,7 +266,7 @@ def test_end_to_end_pre_clip_norms_match_tfg_for_a_muon_partition():
     train, _ = h.import_tfg_train()
     t = tfg()
     a = build_reference(ref_tiny_tier(), vocab_size=h.VOCAB, seed=7)
-    twin = copy.deepcopy(a.model)
+    twin = vendor_twin(a, 7)
     src = h.make_source(G=8, min_valid_fraction=1.0)
     ids, targets = batch_from(h.make_source(G=8, min_valid_fraction=1.0), 8)
     optimizers = t.optim.build(twin, "muon", adamw_lr=1e-3, muon_lr=1e-3)
@@ -371,3 +382,107 @@ def test_telemetry_definitions_equal_tfg_telemetry():
         assert metrics[f"moe/L{layer}/load_perplexity"] == pytest.approx(
             tele.usage_perplexity(fractions), rel=1e-5
         )
+
+
+def test_muon_lr_is_its_own_knob():
+    """tfg tunes Muon's rate apart from AdamW's (its RQ3 arms change Muon alone): ``muon_lr`` reaches ``lr_scale``."""
+    a = build_reference(ref_tiny_tier(), vocab_size=h.VOCAB, seed=0)
+    cfg = reference_runner_config(
+        microbatch_size=2, lr=1e-3, target_tokens=10_000, nonfinite_policy="reject"
+    )
+    groups = reference_param_groups(a, "muon")
+    stand_in = torch.optim.AdamW(
+        [
+            {
+                "params": [a.parameter(n) for n in g.params],
+                "weight_decay": g.weight_decay,
+                "lr_scale": g.lr_scale,
+                "group_name": g.name,
+            }
+            for g in groups
+        ]
+    )
+    runner, _, _ = build_reference_runner(
+        a,
+        h.make_source(G=8),
+        cfg,
+        DistEnv(),
+        partition="muon",
+        optimizer=stand_in,
+        muon_lr=4e-3,
+        router_lr_multiplier=2.0,
+    )
+    scales = {g.name: g.lr_scale for g in runner.group_specs}
+    assert scales["adamw/matrices"] == scales["adamw/vectors"] == 1.0
+    assert scales["muon/matrices"] == pytest.approx(4.0)
+    assert scales["muon/router"] == pytest.approx(8.0)  # router multiplier on top of Muon's rate
+
+
+class _SeeGrads:
+    """An extra module that records the gradient norm it sees in ``after_backward``."""
+
+    name = "see_grads"
+
+    def __init__(self):
+        self.seen = []
+
+    def state_dict(self):
+        return {}
+
+    def load_state_dict(self, state):
+        pass
+
+    def rank_state_dict(self):
+        return {}
+
+    def load_rank_state_dict(self, state):
+        pass
+
+    def after_backward(self, runner, ctx):
+        grads = [p.grad for p in runner.adapter.params if p.grad is not None]
+        self.seen.append(float(torch.nn.utils.get_total_norm(grads, 2.0)))
+
+    def after_commit(self, runner, ctx):
+        pass
+
+
+def test_extra_modules_see_pre_clip_gradients_in_the_reference_recipe():
+    a = build_reference(ref_tiny_tier(), vocab_size=h.VOCAB, seed=0)
+    cfg = reference_runner_config(
+        microbatch_size=2, lr=1e-3, target_tokens=10_000, nonfinite_policy="reject"
+    )
+    spy = _SeeGrads()
+    runner, _module, hook = build_reference_runner(
+        a, h.make_source(G=8), cfg, DistEnv(), adamw_clip=0.01, extra_modules=[spy]
+    )
+    assert [m.name for m in runner.modules] == ["moe_routing", "see_grads", "reference_clip"]
+    res = runner.train_step()
+    assert spy.seen[0] > 0.01 and spy.seen[0] == pytest.approx(hook.last_norms["adamw"], rel=1e-5)
+    assert res.grad_norm == pytest.approx(0.01, rel=1e-3)  # what the Runner measures after the clip
+
+
+def test_shadow_step_restores_reference_metrics_and_emits_nothing():
+    events = []
+    a = build_reference(ref_tiny_tier(), vocab_size=h.VOCAB, seed=0)
+    cfg = reference_runner_config(
+        microbatch_size=2, lr=3e-3, target_tokens=10_000, nonfinite_policy="reject"
+    )
+    runner, module, _ = build_reference_runner(
+        a,
+        h.make_source(G=8),
+        cfg,
+        DistEnv(),
+        adamw_clip=0.05,
+        event_sink=lambda n, p: events.append((n, p)),
+    )
+    runner.train_step()
+    kept = module.metrics()
+    n_events = len([n for n, _ in events if n == "moe_routing"])
+    assert "moe/L1/bias_span" in kept and "clip/adamw/grad_norm" in kept
+    with runner.shadow():
+        runner.train_step()
+        runner.train_step()
+    assert module.metrics() == kept  # the rolled-back steps are not reported
+    assert len([n for n, _ in events if n == "moe_routing"]) == n_events
+    runner.train_step()
+    assert [p["step"] for n, p in events if n == "moe_routing"] == [1, 2]

@@ -36,8 +36,8 @@ empty microbatch contribute zero); masked positions are still routed. Hence
 in `RoutingStatsModule.after_backward` (`RoutingCountError`). `probe` / `eval` / `recompute` forwards never add;
 activation-checkpoint re-forwards run in `RECOMPUTE` mode (common model) or are skipped by a per-forward epoch
 (tfg's own `recompute`). No layer writes an ordinary Python attribute in a forward; tfg's cache attributes are kept
-unwritten by holding `training` down on `MixtureOfExperts` / `DecoderBlock` during the vendor forward (outputs
-are bit-identical, tested). Committed exposure (`module.exposure`, `[layers, E]`) grows only on accepted steps and
+unwritten by a forward pre-hook that clears `training` on every `MixtureOfExperts` / `DecoderBlock` call, including
+tfg's own recompute inside backward (outputs are bit-identical; asserted after a `recompute=2` step). Committed exposure (`module.exposure`, `[layers, E]`) grows only on accepted steps and
 is part of the checkpoint / shadow snapshot.
 
 **Loss-free bias update.** After each *successful* step: for every mixture `expert_load := n_e` (global sum) and
@@ -52,26 +52,37 @@ the checkpoint with the buffers and is replicated.
 (an empty microbatch contributes nothing); the statistics inside each term are microbatch-local, so `J` is
 invariant to the number of ranks `W` but **not** to `microbatch_size`. Implemented by `MoELogitsModule`
 (identity on the logits, gradient `W·n_mb/N` into `aux_mb`); the logged loss is the CE alone. `N` is derived from
-`clock.consumed_tokens` (see limits) and checked against `ctx.n_tokens` every step.
+`clock.consumed_tokens` (see limits) and checked against `ctx.n_tokens` every step. Because the objective is
+microbatch-local, `aux_microbatch_size` is part of the recipe identity (`runner.recipe_identity`, emitted as a
+`recipe_identity` event); `build_common_runner(..., expect_aux_microbatch_size=...)` refuses a different
+`microbatch_size`, so `learned_top2` arms stay comparable.
 
 **Hash routing.** `key → pair`: `splitmix64(key ⊕ splitmix64(seed·2²⁰ ⊕ (layer+1))) mod C(E,k)` indexes the
 lexicographic list of expert subsets; the weight of the j-th smallest chosen expert is `hash_weights[j]` (default
-1/k). The key of a token is its **document** key (`document_keys`): with `eos_id` the document of position t is
-the number of EOS tokens before t, keyed by `spanned(sample_id)[j]` (`dataset_spans(ds)` = the int63 hashes of
-`SequenceDataset.spanned_groups`, exact whatever the sequence cut); without `spanned`, document 0 uses the
-sequence's `group_id` and later ones a hash of `(group_id, ordinal)` (stable inside a sequence only). Inside a Runner
-training microbatch the recorder supplies the keys; elsewhere use `with routing_keys(keys): ...`.
+1/k). The key of a token is its **document** key, and `build_common_runner` **refuses** a hash model without a
+`doc_key_fn`: `make_doc_key_fn(eos_id=..., spanned=dataset_spans(ds))` for packed data (the document of position t is
+the number of EOS tokens before t, keyed by `spanned(sample_id)[j]` = the int63 hashes of
+`SequenceDataset.spanned_groups`, exact whatever the sequence cut; a span / token mismatch raises
+`DocumentKeyError`, there is no fallback), or `sequence_group_key_fn()` only where no sequence can span documents
+(synthetic data). Inside a Runner training microbatch the recorder supplies the keys. **Evaluation**: `Runner.evaluate`
+binds no microbatch, so use `physopt.recipes.common_hypotheses.evaluate(runner, sample_ids)`: the same rank /
+microbatch split and reduction as `Runner.evaluate`, with each microbatch's keys set around its forward (equals a
+W=1 single-batch evaluation and is layout independent, tested; for `learned_top2` it equals `Runner.evaluate`).
+Probes outside the Runner loop: `with routing_keys(keys): ...`.
 
 **Clipping.** *common*: `RunnerConfig(clip_policy="global", clip_norm=1.0)`. *reference*: tfg clips each
 optimizer's whole parameter set at its own threshold, and every optimizer holds both decayed and non-decayed
 groups (AdamW: tables vs norm gains), so the Runner's `per_group` (one clip per optimizer parameter group) cannot
 express it; `ReferenceClipHook` calls `torch.nn.utils.clip_grad_norm_` per `ClipUnit` in tfg's parameter order (bit-
-identical to tfg, tested for six partitions). With it the Runner's `grad_norm` metric is post-clip; pre-clip unit
-norms and coefficients are in `module.metrics()` (`clip/<kind>/grad_norm`, `clip/<kind>/coef`).
+identical to tfg, tested for six partitions). The hook runs as the **last** module's `after_backward`
+(`ReferenceClipModule`), so every other module (`extra_modules`) sees pre-clip gradients, as in the common recipe where
+the Runner clips after all modules. The Runner's `grad_norm` metric is post-clip here; pre-clip unit norms and
+coefficients are in `module.metrics()` (`clip/<kind>/grad_norm`, `clip/<kind>/coef`).
 
 **Telemetry** (`module.metrics()`, and a `moe_routing` event every `telemetry_every` committed steps; off with
 `telemetry=False`, counts stay on): per layer load max/mean, min/mean, max/min, experts active, load perplexity,
-router entropy (`bias_span` for the reference).
+router entropy (`bias_span` for the reference). The last committed step's metrics are module state: a shadow exit or a
+resume restores them, and a shadow step emits no event.
 
 ## Use
 
@@ -79,17 +90,24 @@ router entropy (`bias_span` for the reference).
 from physopt.models.moe import build_moe, describe_moe
 from physopt.recipes.common_hypotheses import build_common_runner, common_runner_config
 
+from physopt.recipes.common_hypotheses import dataset_spans, evaluate, make_doc_key_fn
+
 adapter = build_moe("moe_m67", routing_policy="hash", device="cuda")
 runner, routing = build_common_runner(
-    adapter, source, common_runner_config(microbatch_size=4, lr=3e-4, target_tokens=T), env
+    adapter,
+    source,
+    common_runner_config(microbatch_size=4, lr=3e-4, target_tokens=T),
+    env,
+    doc_key_fn=make_doc_key_fn(eos_id=2, spanned=dataset_spans(train_ds)),  # required for hash
 )
+dev = evaluate(runner, dev_ids)  # not runner.evaluate: it has no document keys
 
 from physopt.models.reference_moe import build_reference, tfg
 from physopt.recipes.reference_reproduction import build_reference_runner, reference_runner_config
 
 adapter = build_reference("mechanism", device="cuda")  # tfg tier name or a tfg.tier.Tier
 runner, bias_module, clip = build_reference_runner(
-    adapter, source, reference_runner_config(...), env, partition="adamw"
+    adapter, source, reference_runner_config(...), env, partition="adamw", muon_lr=None  # muon_lr: Muon's own peak rate
 )
 ```
 
@@ -97,8 +115,10 @@ runner, bias_module, clip = build_reference_runner(
 
 1. `Runner` does not hand `N` to the model: the aux-loss scale derives it from `clock.consumed_tokens` (checked each
    step). `runner.step_tokens` would replace the derivation.
-2. `Runner.evaluate` leaves `current_microbatch` unset: a **hash**-routed model needs `routing_keys(...)` around
-   evaluation / probes (learned routing and the reference recipe are unaffected).
+2. `Runner.evaluate` leaves `current_microbatch` unset, so a **hash**-routed model cannot use it (it raises); the
+   recipe's `evaluate` helper replaces it and mirrors its split with the Runner's private `_local_slots` /
+   `_load_microbatches` / `_raw_fwd` (a runtime that bound the microbatch in `evaluate` would make the helper
+   unnecessary). Probes outside the Runner loop need `routing_keys(...)`.
 3. `RunSpec.model.name` / `driver.run_training` only know Dense models: running a MoE recipe through `run_training`
    needs a model builder and a recipe hook (module, hooks, clip) in the driver (experiment E-2).
 4. Muon / momentum partitions of the reference recipe need the optimizer layer's optimizer (`optimizer=`); only the

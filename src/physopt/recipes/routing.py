@@ -104,10 +104,12 @@ class RoutingStatsModule:
         self._pending = None
 
     def rank_state_dict(self) -> dict[str, Any]:
-        return {}
+        # the last committed step's telemetry (derived from reduced stats, so identical on every rank): kept
+        # with the module so that a shadow exit or a resume brings back the metrics of the step that stands
+        return {"last_metrics": dict(self.last_metrics)}
 
     def load_rank_state_dict(self, state: dict[str, Any]) -> None:
-        return None
+        self.last_metrics = dict(state.get("last_metrics", {}))
 
     # ---- the global valid-token count of the step in flight -----------------------------------
     def step_tokens(self, runner: Runner) -> int:
@@ -164,7 +166,11 @@ class RoutingStatsModule:
         self.exposure += counts
         self.last_metrics = dict(metrics)  # type: ignore[arg-type]
         self.on_commit(runner, ctx, counts)
-        if self.telemetry and runner.clock.successful_steps % self.telemetry_every == 0:
+        if (
+            self.telemetry
+            and not ctx.shadow  # a shadow step is rolled back: its step number is the next real step's
+            and runner.clock.successful_steps % self.telemetry_every == 0
+        ):
             runner.emit(
                 "moe_routing", step=runner.clock.successful_steps, metrics=self.last_metrics
             )

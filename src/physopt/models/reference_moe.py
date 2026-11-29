@@ -16,24 +16,24 @@ What the adapter adds around the unchanged ``tfg.model.LanguageModel``:
   **valid** positions through ``runner.stats.add`` (TRAIN mode only; tfg's own recompute is skipped by a
   per-forward epoch, see ``_ReferenceLogits``). Nothing is copied or monkey-patched in the vendor code.
 * Vendor Python-attribute caches (``router_logits``, ``expert_outputs``, ``residual`` ...) are never written:
-  while the model runs, the ``training`` flag of every ``MixtureOfExperts`` / ``DecoderBlock`` is cleared (the
-  only thing those flags gate is the cache writes, the balance loss and the ``expert_load`` buffer) and
-  restored afterwards. The numbers are bit-identical (tested).
+  a forward pre-hook clears the ``training`` flag of every ``MixtureOfExperts`` / ``DecoderBlock`` on each call
+  (the only thing those flags gate is the cache writes, the balance loss and the ``expert_load`` buffer),
+  including tfg's own recompute inside backward. The numbers are bit-identical (tested).
 * :func:`clip_units` / :class:`ReferenceClipHook`: tfg clips each **optimizer's** parameters at its own
   threshold (``train.py`` ``clip_norms[kind]``); a clip unit therefore spans several weight-decay groups,
   which the Runner's ``per_group`` policy (one clip per optimizer parameter group) cannot express, so the
-  hook reproduces it exactly with ``torch.nn.utils.clip_grad_norm_`` per unit.
+  hook reproduces it exactly with ``torch.nn.utils.clip_grad_norm_`` per unit; :class:`ReferenceClipModule`
+  runs it as the last module so that all other modules still see pre-clip gradients.
 * :func:`reference_param_groups`: tfg's optimizer parameter groups (decay split, router group, LR ratios)
   as ``ParamGroupSpec`` s.
 """
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import re
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -119,12 +119,9 @@ class _ReferenceLogits(nn.Module):
         self._adapter = [adapter]  # list: keep the adapter out of the module tree
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
-        adapter = self._adapter[0]
-        adapter.forward_epoch += (
-            1  # one per outermost forward; tfg's recompute re-runs inside backward
-        )
-        with adapter.vendor_stores_off():
-            return self.model(input_ids)
+        # one epoch per outermost forward; tfg's recompute re-runs inside backward, within the same epoch
+        self._adapter[0].forward_epoch += 1
+        return self.model(input_ids)
 
 
 class ReferenceAdapter(ModelAdapter):
@@ -136,6 +133,7 @@ class ReferenceAdapter(ModelAdapter):
         self._recorder: Any = None
         self._hooks: list[Any] = []
         self._logits = _ReferenceLogits(self)
+        self._hold_vendor_stores_off()
 
     # ---- structure ------------------------------------------------------------------------
     def mixtures(self) -> list[tuple[int, Any]]:
@@ -150,29 +148,25 @@ class ReferenceAdapter(ModelAdapter):
     def logits_module(self) -> nn.Module:
         return self._logits
 
-    @contextlib.contextmanager
-    def vendor_stores_off(self) -> Iterator[None]:
-        """Clear ``training`` on every ``MixtureOfExperts`` / ``DecoderBlock`` for the duration of a forward.
+    def _hold_vendor_stores_off(self) -> None:
+        """Keep ``training`` cleared on every ``MixtureOfExperts`` / ``DecoderBlock`` whenever it runs.
 
         tfg writes ``expert_load``, ``router_logits``, ``expert_outputs``, ``router_input_units``, ``balance`` and
-        ``residual`` only when ``self.training`` is set; those are plain Python attributes / buffers that a
-        probe or an evaluation forward must not touch (H00 section 6.2), and the counts this recipe needs come
-        from the hooks below, so the flags are simply held down. The outputs do not depend on the flags.
+        ``residual`` only when ``self.training`` is set; those are plain Python attributes / buffers that a probe,
+        an evaluation or a recompute forward must not touch (H00 section 6.2), and the counts this recipe needs
+        come from the router hooks. ``model.train()`` (the Runner calls it every step) sets the flags again, so a
+        forward pre-hook clears them on each call, including tfg's own activation re-forward inside backward.
+        Nothing else in the vendor code reads these flags (``Decoder.training`` alone gates its recompute);
+        outputs are bit-identical (tested).
         """
         mod = tfg().model
-        touched = [
-            m
-            for m in self.model.modules()
-            if isinstance(m, (mod.MixtureOfExperts, mod.DecoderBlock))
-        ]
-        saved = [m.training for m in touched]
-        for m in touched:
-            m.training = False
-        try:
-            yield
-        finally:
-            for m, s in zip(touched, saved, strict=True):
-                m.training = s
+
+        def clear(module: nn.Module, _args: tuple) -> None:
+            module.training = False
+
+        for m in self.model.modules():
+            if isinstance(m, (mod.MixtureOfExperts, mod.DecoderBlock)):
+                m.register_forward_pre_hook(clear)
 
     # ---- counting hooks ---------------------------------------------------------------------
     def bind(self, recorder: Any) -> None:
@@ -387,7 +381,7 @@ class ReferenceClipHook:
     """tfg's clipping: every optimizer's parameters are clipped at that optimizer's own threshold.
 
     ``torch.nn.utils.clip_grad_norm_`` per :class:`ClipUnit`, i.e. the very call ``tfg.train.train_step`` makes.
-    Register with ``runner.add_post_backward_hook`` and run the Runner with its own clipping off
+    Registered by ``build_reference_runner`` (as :class:`ReferenceClipModule`, last) with the Runner's own clipping off
     (``clip_norm=None``). ``last_norms`` holds the pre-clip norm of every unit of the last step.
     """
 
@@ -401,3 +395,37 @@ class ReferenceClipHook:
         for unit, params in zip(self.units, self._params, strict=True):
             norms[unit.name] = float(torch.nn.utils.clip_grad_norm_(params, unit.clip_norm))
         self.last_norms = norms
+
+
+class ReferenceClipModule:
+    """Runs :class:`ReferenceClipHook` as a ``ResearchModule`` registered **last**.
+
+    ``Runner`` calls post-backward hooks, then every module's ``after_backward`` in order, then checks
+    finiteness and clips itself. Registering the clip as the last module's ``after_backward`` means that every
+    other module (``extra_modules`` included) sees the **pre-clip** gradients, exactly as in the common recipe
+    where the Runner clips after all modules; and the clip still precedes the optimizer step. No state.
+    """
+
+    name = "reference_clip"
+
+    def __init__(self, hook: ReferenceClipHook) -> None:
+        self.hook = hook
+
+    def state_dict(self) -> dict[str, torch.Tensor]:
+        return {}
+
+    def load_state_dict(self, state: dict[str, torch.Tensor]) -> None:
+        if state:
+            raise ValueError("ReferenceClipModule has no state to load")
+
+    def rank_state_dict(self) -> dict[str, Any]:
+        return {}
+
+    def load_rank_state_dict(self, state: dict[str, Any]) -> None:
+        return None
+
+    def after_backward(self, runner: Any, ctx: Any) -> None:
+        self.hook(runner, ctx)
+
+    def after_commit(self, runner: Any, ctx: Any) -> None:
+        return None

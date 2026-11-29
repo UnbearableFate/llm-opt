@@ -21,7 +21,11 @@ import torch
 import torch.multiprocessing as mp
 
 from physopt.models.moe import build_moe
-from physopt.recipes.common_hypotheses import build_common_runner, common_runner_config
+from physopt.recipes.common_hypotheses import (
+    build_common_runner,
+    common_runner_config,
+    sequence_group_key_fn,
+)
 from physopt.runtime.checkpoint import tensor_digest
 from physopt.runtime.data import SyntheticSource
 from physopt.runtime.dist import DistEnv, init_dist
@@ -72,7 +76,10 @@ def make_common_runner(
         **cfg_kwargs,
     )
     src = source or make_source(G=G, empty_ids=empty_ids)
-    runner, module = build_common_runner(adapter, src, cfg, env, telemetry=telemetry)
+    # synthetic sequences never span documents: sequence-level keys are exact here (explicit, not a default)
+    runner, module = build_common_runner(
+        adapter, src, cfg, env, telemetry=telemetry, doc_key_fn=sequence_group_key_fn()
+    )
     return runner, module
 
 

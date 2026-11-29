@@ -7,7 +7,12 @@ import pytest
 import torch
 
 from physopt.models.moe import AuxCollector, aux_collection, build_moe
-from physopt.recipes.common_hypotheses import build_common_runner, common_runner_config
+from physopt.recipes.common_hypotheses import (
+    build_common_runner,
+    common_runner_config,
+    evaluate,
+    sequence_group_key_fn,
+)
 from physopt.recipes.routing import RoutingCountError
 from physopt.runtime.checkpoint import load_checkpoint, save_checkpoint
 from physopt.runtime.dist import DistEnv
@@ -233,3 +238,137 @@ def test_telemetry_metrics_events_and_switch_off():
     runner2.train_step()
     assert module2.metrics() == {} and module2.exposure.sum() > 0
     assert "moe/L1/entropy_sum" not in runner2.stats.reduce(runner2.env)
+
+
+def test_shadow_step_restores_common_metrics_and_emits_nothing():
+    events = []
+    adapter = build_moe("tiny", routing_policy="learned_top2", dtype=torch.float64)
+    cfg = common_runner_config(microbatch_size=4, target_tokens=10_000)
+    runner, module = build_common_runner(
+        adapter, h.make_source(G=8), cfg, DistEnv(), event_sink=lambda n, p: events.append((n, p))
+    )
+    runner.train_step()
+    kept = module.metrics()
+    n_events = len([n for n, _ in events if n == "moe_routing"])
+    with runner.shadow():
+        runner.train_step()
+    assert module.metrics() == kept
+    assert (
+        len([n for n, _ in events if n == "moe_routing"]) == n_events
+    )  # no event for a rolled-back step
+    runner.train_step()
+    assert [p["step"] for n, p in events if n == "moe_routing"] == [1, 2]
+
+
+def test_checkpoint_roundtrip_restores_metrics(tmp_path):
+    runner, module = h.make_common_runner(DistEnv(), policy="learned_top2", mb=2)
+    runner.train_step()
+    ckpt = save_checkpoint(runner, tmp_path / "ck")
+    runner2, module2 = h.make_common_runner(DistEnv(), policy="learned_top2", mb=2)
+    load_checkpoint(runner2, ckpt)
+    assert module2.metrics() == module.metrics() != {}
+
+
+def test_recipe_identity_records_microbatch_size_and_checks_it():
+    events = []
+    cfg4 = common_runner_config(microbatch_size=4, target_tokens=10_000)
+    learned = build_moe("tiny", routing_policy="learned_top2", dtype=torch.float64)
+    runner, _ = build_common_runner(
+        learned,
+        h.make_source(G=8),
+        cfg4,
+        DistEnv(),
+        expect_aux_microbatch_size=4,
+        event_sink=lambda n, p: events.append((n, p)),
+    )
+    ident = runner.recipe_identity
+    assert ident["aux_microbatch_size"] == 4 and ident["routing_policy"] == "learned_top2"
+    assert ident["aux_loss_coef"] == 0.01 and ident["clip"]["policy"] == "global"
+    assert ("recipe_identity", ident) in [(n, dict(p)) for n, p in events]
+    with pytest.raises(ValueError, match="microbatch-local"):
+        build_common_runner(
+            build_moe("tiny", routing_policy="learned_top2", dtype=torch.float64),
+            h.make_source(G=8),
+            common_runner_config(microbatch_size=2, target_tokens=10_000),
+            DistEnv(),
+            expect_aux_microbatch_size=4,
+        )
+    # without an auxiliary term, or under hash routing, microbatch_size is not part of the identity
+    hashed = build_moe("tiny", routing_policy="hash", dtype=torch.float64)
+    runner_h, _ = build_common_runner(
+        hashed, h.make_source(G=8), cfg4, DistEnv(), doc_key_fn=sequence_group_key_fn()
+    )
+    assert "aux_microbatch_size" not in runner_h.recipe_identity
+    assert runner_h.recipe_identity["hash_seed"] == 0
+
+
+# ---------------------------------------------------------------------------------------------
+# evaluation with hash routing (Runner.evaluate has no document keys)
+# ---------------------------------------------------------------------------------------------
+EVAL_IDS = list(range(13))  # ragged on purpose: 13 sequences over W * mb slots
+
+
+def job_eval(env, *, policy, mb):
+    runner, _ = h.make_common_runner(env, policy=policy, mb=mb)
+    res = evaluate(runner, EVAL_IDS)
+    out = {"mean_nll": res.mean_nll, "n": res.n_tokens, "sum": res.loss_sum}
+    if policy == "learned_top2":
+        ref = runner.evaluate(EVAL_IDS)
+        out["runner_mean_nll"] = ref.mean_nll
+    return out
+
+
+def single_batch_eval(policy):
+    """W=1, one batch, keys set by hand: the definition the helper must reproduce."""
+    from physopt.models.moe import routing_keys
+    from physopt.runtime.runner import masked_sum, token_nll
+
+    runner, _ = h.make_common_runner(DistEnv(), policy=policy, mb=64)
+    src = h.make_source(G=8)
+    samples = [src.get(i) for i in EVAL_IDS]
+    ids = torch.stack([x.input_ids for x in samples])
+    targets = torch.stack([x.targets for x in samples])
+    mask = torch.stack([x.loss_mask for x in samples]).to(torch.float64)
+    keys = torch.tensor([x.group_id for x in samples]).repeat_interleave(ids.shape[1])
+    runner.adapter.model.eval()
+    with torch.no_grad(), routing_keys(keys):
+        logits = runner.adapter.model(ids).logits
+    total = float(masked_sum(token_nll(logits, targets), mask))
+    return total / float(mask.sum()), int(mask.sum())
+
+
+def test_runner_evaluate_cannot_run_hash_but_the_helper_can():
+    runner, _ = h.make_common_runner(DistEnv(), policy="hash", mb=2)
+    with pytest.raises(ValueError, match="document keys"):
+        runner.evaluate(EVAL_IDS)
+    mean, n = single_batch_eval("hash")
+    got = evaluate(runner, EVAL_IDS)
+    assert got.n_tokens == n and got.mean_nll == pytest.approx(mean, abs=1e-12)
+
+
+@pytest.mark.parametrize("policy", ["hash", "learned_top2"])
+def test_eval_helper_is_layout_independent_and_matches_a_single_batch(policy):
+    mean, n = single_batch_eval(policy)
+    for world, mb in ((1, 2), (1, 5), (2, 2), (2, 3)):
+        for r in h.run_ranks(job_eval, world, policy=policy, mb=mb):
+            assert r["n"] == n
+            assert r["mean_nll"] == pytest.approx(mean, abs=1e-12), (world, mb)
+            if policy == "learned_top2":
+                assert r["runner_mean_nll"] == pytest.approx(r["mean_nll"], abs=1e-14)
+
+
+def test_eval_helper_changes_no_training_state():
+    runner, module = h.make_common_runner(DistEnv(), policy="hash", mb=2)
+    runner.train_step()
+    before = (runner.clock.as_dict(), module.exposure.clone(), h.flat_params(runner).clone())
+    cursor = runner.source.state_dict()
+    stats_before = runner.stats.reduce(
+        runner.env
+    )  # the finished step's statistics: eval must add nothing
+    evaluate(runner, EVAL_IDS)
+    assert runner.clock.as_dict() == before[0] and runner.source.state_dict() == cursor
+    assert torch.equal(module.exposure, before[1]) and torch.equal(h.flat_params(runner), before[2])
+    after = runner.stats.reduce(runner.env)
+    assert set(after) == set(stats_before) and all(
+        torch.equal(after[k], stats_before[k]) for k in after
+    )

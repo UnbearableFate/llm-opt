@@ -120,14 +120,21 @@ def test_reference_train_forward_counts_without_writing_vendor_caches():
     assert all(blk.residual is None for blk in a.model.decoder.blocks) and a.model.training
 
 
-def test_reference_vendor_recompute_counts_once():
-    """tfg's own activation recompute (Decoder(recompute=K)) re-runs the mixtures inside backward in TRAIN mode."""
+def test_reference_vendor_recompute_counts_once_and_writes_no_vendor_state():
+    """tfg's own activation recompute (Decoder(recompute=K)) re-runs the mixtures inside backward, where the
+    flags used to be back to ``training=True``: nothing may be counted twice and no vendor cache written."""
     exposures = {}
     for recompute in (0, 2):
-        _a, runner, module = reference_runner(recompute=recompute)
+        a, runner, module = reference_runner(recompute=recompute)
         res = runner.train_step()
         assert res.accepted
         exposures[recompute] = (module.exposure.clone(), res.loss, h.flat_params(runner))
+        for i, (_, m) in enumerate(a.mixtures()):
+            assert m.router_logits is None and m.expert_outputs is None
+            assert m.router_input_units is None and m.balance is None
+            # expert_load is the committed global count (written by the module), not a rank-local forward count
+            assert torch.equal(m.expert_load, module.exposure[i].to(torch.long))
+        assert all(blk.residual is None for blk in a.model.decoder.blocks)
     assert torch.equal(exposures[0][0], exposures[2][0])
     assert exposures[0][1] == exposures[2][1]
     assert torch.equal(
