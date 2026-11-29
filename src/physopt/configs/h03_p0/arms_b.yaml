@@ -10,7 +10,7 @@ problem: >-
   noise rotate by `rot` rad/step (random skew generator, fastest plane = rot). Kronecker noise
   sigma * S_L^1/2 Z S_R^1/2 unless the family says otherwise. 4,096 steps.
 families:
-  doc4x4: {W: 4x4, soap: two-sided, H_R and S_R spectra: (30, 10, 3, 1)/30, noise: Kronecker}   # the source's B
+  doc4x4: {W: 4x4, soap: two-sided, H_R and S_R spectra: "(30, 10, 3, 1)/30", noise: Kronecker}   # the source's B
   rep4x256: {W: 4x256, soap: one-sided (right identity), H_R: I, S_R: I, noise: Kronecker}      # gap rule can engage
   rep4x256_het16: {W: 4x256, soap: one-sided, noise: pair rows alternate 16:1 / 1:16 per column, equal row sums}
 why_rep4x256: >-
