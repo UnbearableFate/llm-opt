@@ -1,0 +1,55 @@
+# E-2 · H03-P0 generator A — basis-change sensitivity in a fixed physical state (FP64, CPU)
+# Source: docs/start/H03_degenerate_subspace_soap.md § 4 P0 (生成器 A), § 5 (S_basis), § 6 items 1-2.
+# Code: src/physopt/p0/h03/{core,gen_a}.py · brief: src/physopt/configs/h03_p0/BRIEF_E2.md
+experiment: E-0002
+hypothesis: H-0010
+command: OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h03.gen_a --out $OUT --seeds 50
+precision: FP64 numpy on CPU (no GPU, no TF32)
+grid:
+  size: [4, 8]          # 4x4: left spectrum (100, 10, 1+d, 1), cluster k=2; 8x8: (300,100,30,10,1+3d,1+2d,1+d,1), k=4
+  delta: [0.0, 1.0e-4, 1.0e-2, 1.0e-1]   # relative gap ~delta; 0.1 is the no-cluster control (> tau_out)
+  ratio: [1, 4, 16]     # in-cluster second-moment ratio (max/min) at the smallest right column
+  rho: [0.0, 0.5]       # in-cluster correlation at that column, cancelled in L (diag-transport error)
+  theta_deg: [0, 15, 45, 90]  # rotation angle of the refreshed basis inside the near-degenerate subspace
+# seeds: 50 physical states per config (0..49); every variant and angle of a seed uses the same state
+state: >-
+  Factors L, R are exactly the partial traces of the full second moment C (original coordinates);
+  M ~ N(0, C); the stored V is the exact diagonal of C in the canonical eigenbasis (U_L, U_R); the
+  refresh returns Q_theta = U_L with the cluster columns rotated by theta; right basis fixed.
+  Clusters/alignment groups: relative gap < 0.03 on the factor spectrum (steady state, hysteresis
+  already satisfied); at most 8 per axis.
+arms:   # one run covers the whole grid and every update variant (paired on the same states)
+  - name: gen_a_grid
+    seeds: [0]   # run index; the run itself draws physical-state seeds 0..49 (config.n_seeds)
+    split: synthetic
+    config:
+      command: OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h03.gen_a --out $OUT --seeds 50
+      n_seeds: 50
+      variants:  # gen_a.ARMS
+        - {name: plain,          transport: none,  align: false,      omega: 0}
+        - {name: transport,      transport: diag,  align: false,      omega: 0}     # B1
+        - {name: full_ref,       transport: exact, align: false,      omega: 0}     # full-C reference
+        - {name: align,          transport: diag,  align: procrustes, omega: 0}     # B2
+        - {name: share_w0.25,    transport: diag,  align: false,      omega: 0.25}
+        - {name: share_w0.5,     transport: diag,  align: false,      omega: 0.5}
+        - {name: share_w1,       transport: diag,  align: false,      omega: 1}     # full sharing
+        - {name: align_share,    transport: diag,  align: procrustes, omega: 1}     # B3
+        - {name: plain_share,    transport: none,  align: false,      omega: 1}
+        - {name: full_ref_share, transport: exact, align: false,      omega: 1}
+metrics:
+  - S_basis(theta) = ||U(theta) - U(0)||_F / (||U(0)||_F + 1e-12) per arm, seed (median, p90, max over seeds)
+  - transport_err = diag-approx vs exact V on the cluster rows
+  - align_recon = ||L' - Q diag(Q^T L' Q) Q^T|| / ||L'|| of the aligned basis (L' has eigenbasis Q_theta)
+  - eps_phys = ||L' - L|| / ||L|| (size of the factor perturbation that produces the rotation)
+  - share_bias = ||U_share_w1(0) - U_transport(0)|| / ||U_transport(0)|| (information given up by sharing)
+  - scale_err = max block |sum V_use - sum V| / sum V (group mean keeps block totals)
+criteria:   # gen_a.criteria; pre-registered in research/work/T-0010/plan.md
+  A0_all_finite: every S value of every config is finite (H03 § 2.2 step 11); offending configs listed
+  A1_sharing_invariant: clustered delta (0, 1e-4, 1e-2), all sizes/ratios/rho/angles, arms share_w1, align_share, plain_share, full_ref_share — max S <= 1e-10
+  A2_sensitivity_without_sharing: ratio 16, theta 45, clustered delta, every size and rho — median S(transport) >= 0.05 and median S(full_ref) >= 0.05
+  A3_control_no_cluster: delta 0.1 — no left cluster and S(share_w1) == S(transport) (max |diff| <= 1e-12)
+  pass: A0 and A1 and A2 and A3 (ratio 4 is reported, descriptive only, not a gate)
+stop_when: the full grid ran once (50 seeds); no retries other than for an infrastructure failure
+output: >-
+  $OUT outside the repository while running; then copy summary.csv, extras.csv, criteria.json,
+  provenance.json, summary.md, raw.npz to research/work/T-0011/e2/ and commit.

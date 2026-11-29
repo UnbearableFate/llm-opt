@@ -1,0 +1,21 @@
+# Shampoo (EO stock) on the matrices, AdamW on the rest; tiny model on CPU.
+extends: base/synthetic_adamw.yaml
+experiment:
+  tag: smoke-tiny-shampoo-cpu
+  matched_baseline: smoke-tiny-shampoo-cpu
+optimizer:
+  name: shampoo_eo_stock
+  owner_rule: greedy_numel
+  matrix:
+    lr: 0.01
+    momentum: 0.9
+    shampoo_beta: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.1
+    p_root_inv: 4
+    scale_mode: spectral
+runtime:
+  device: cpu
+protocol:
+  steps: 8
+  target_main_tokens: 2000
