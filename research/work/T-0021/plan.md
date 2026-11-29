@@ -50,23 +50,27 @@ which excitation identifies the closure) but cannot carry the verdict. The confi
 - Statistics: per-seed median over launches; cell = gm over 20 seeds; paired gm ratio with a Student-t 95 %
   interval on the mean log-ratio (df 19).
 
-## 3. Decision rule (pre-registered; tested model = Kx mem4; ε 1)
+## 3. Decision rule (pre-registered; tested model = Kx mem4; ε 1; revised after design review RV-0021)
 
 SEP = κ ∈ {10, 100} × g ∈ {0.5, 1} × σ ∈ {0, 0.01}. PRED = x_first at κ 10, g 1, σ ∈ {0, 0.01} (the parent's G3
 cells, where the analytics put the memory transient: Mori-Markov R5 0.046 / 0.050 vs plain-4 ≈ 0 / 0.023).
 
 - G1 accuracy kept: Kx mem4 test D5 ≤ 0.1 in all 8 SEP cells.
-- G2 responses: Kx mem4 R5 ≤ 0.2 for x_first, x_delayed, y_delayed in all 8 SEP cells (the parent's G2 set; y_first
-  reported — no x-only closure sees a hidden kick one step after it at κ 10).
+- G2 responses: Kx mem4 R5 ≤ 0.2 for x_first, x_delayed, y_delayed in all 8 SEP cells (the parent's G2 set).
+  Scope (RV-0021 F2): hidden kicks are gated only after h = 4 post-kick observations (y_delayed); y_first is
+  reported, not gated. At κ 10 no x-only closure can predict a hidden kick one step after it (E-0006: the analytic
+  closures with the true dynamics give R5 0.92–1.03), so a supported verdict covers the immediate x-kick and the
+  delayed hidden-kick responses only, not the immediate hidden-kick response the H-0034 wording could suggest.
 - G3 gain over Markov DMD: Kx mem4 / Kx nomem (same data) on PRED ≤ 0.8 with upper bound < 1 in both cells.
   G3_excluded: lower bound > 0.8 in both. (The Markov set {nomem, linext, rf} ratio with the parent's Bonferroni
   bound, and the ratio to the parent's U DMD, are reported.)
-- C contrast: the U mem4 closure (same fitting as Kx) fails G2 in ≥ 4 SEP cells or does not pass G3 (ratio to U
-  nomem). no_contrast = U mem4 passes G2 in all 8 SEP cells and G3.
+- C contrast (affirmative, RV-0021 F1): the U mem4 closure (same fitting as Kx) fails G2 in ≥ 4 SEP cells, or its
+  gain over U nomem is excluded (lower bound > 0.8 in both PRED cells). no_contrast = U mem4 passes G2 in all 8 SEP
+  cells and G3. Neither = contrast_unresolved: cannot support.
 - Verdict: check_code if any gated series (SEP cells, U and Kx, nomem and mem4, test and the G2/PRED evals) has a
   non-finite value. supported = G1 ∧ G2 ∧ G3 ∧ C. challenged = response_fail (Kx: ≥ 4 SEP cells pass G1 and fail
   G2) ∨ accuracy_loss (Kx fails G1 in ≥ 4 SEP cells) ∨ G3_excluded ∨ no_contrast (each named). Otherwise
-  inconclusive.
+  inconclusive (including contrast_unresolved).
 
 ## 4. Secondary (reported, not gated)
 
