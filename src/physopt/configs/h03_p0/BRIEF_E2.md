@@ -11,7 +11,8 @@ has a near-degenerate cluster. A refresh may return any basis inside that cluste
 theta of that basis changes. Each arm maps (state, refreshed basis) to a SOAP update; S_basis
 measures how much the update moves with the angle. Expected: full sharing gives S at FP64 rounding;
 diagonal transport and the exact full-C reference keep a clear sensitivity when the in-cluster
-second moments differ (1:4, 1:16); at delta = 0.1 no cluster forms (control).
+second moments differ by 1:16 (the gate; 1:4 is reported, descriptive only); at delta = 0.1 no
+cluster forms (control). Any non-finite S fails the run (A0).
 
 The 90 deg column separates the two defects: at 90 deg (k = 2) the new basis is a permutation of the
 old one, so `transport` must be exact (S ~ 1e-16) while `plain` (no transport) is not.
@@ -25,6 +26,6 @@ old one, so `transport` must be exact (S ~ 1e-16) while `plain` (no transport) i
 3. Check provenance.json: commit = dispatched commit, dirty = false.
 4. `mkdir -p research/work/T-0011/e2 && cp $OUT/{summary.csv,extras.csv,criteria.json,provenance.json,summary.md,raw.npz} research/work/T-0011/e2/`,
    commit, deliver. No code or config changes; one retry only for an infrastructure failure.
-5. In the delivery: pass/fail of A1, A2, A3 with their numbers; the theta = 45 and 90 deg medians of
+5. In the delivery: pass/fail of A0, A1, A2, A3 with their numbers; the theta = 45 and 90 deg medians of
    `plain`, `transport`, `full_ref`, `align`, `share_w0.5`, `share_w1` for ratio 16 (both sizes, rho 0);
    the median transport_err at rho 0.5; median share_bias at ratio 16.

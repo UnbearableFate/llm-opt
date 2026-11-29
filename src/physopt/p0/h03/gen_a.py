@@ -237,8 +237,11 @@ def criteria(stats: dict) -> dict:
         of `full_ref` >= MIN_SENSITIVITY.
     A3: at delta = CONTROL_DELTA no left cluster forms and S(share_w1) equals S(transport)
         (max |diff| <= 1e-12).
-    pass = A1 and A2 and A3.
+    A0: every S value of every config is finite (H03 § 2.2 step 11: a non-finite value is a
+        failure, never skipped); the offending configs are listed.
+    pass = A0 and A1 and A2 and A3. Ratio 4 is descriptive only (summary.md), not a gate.
     """
+    nonfinite = [list(k) for k, st in stats.items() if not np.all(np.isfinite(st["S"]))]
     a1_worst = 0.0
     a2_min = np.inf
     a3_ok = True
@@ -246,6 +249,8 @@ def criteria(stats: dict) -> dict:
     for key, st in stats.items():
         _, delta, ratio, _ = key
         S = st["S"]  # seeds x arms x thetas
+        if not np.all(np.isfinite(S)):
+            continue  # counted by A0; finite reductions below stay meaningful
         if delta in CLUSTERED_DELTAS:
             for arm in SHARE_ARMS_FULL:
                 a1_worst = max(a1_worst, float(S[:, ARMS.index(arm), :].max()))
@@ -258,10 +263,12 @@ def criteria(stats: dict) -> dict:
             a3_diff = max(a3_diff, float(diff))
             if max(max(x) for x in st["left_cluster_sizes"]) > 1:
                 a3_ok = False
+    A0 = not nonfinite
     A1 = a1_worst <= TOL_INVARIANT
-    A2 = a2_min >= MIN_SENSITIVITY
+    A2 = bool(np.isfinite(a2_min)) and a2_min >= MIN_SENSITIVITY
     A3 = a3_ok and a3_diff <= 1e-12
     return {
+        "A0_all_finite": {"pass": bool(A0), "nonfinite_configs": nonfinite},
         "A1_sharing_invariant": {
             "pass": bool(A1),
             "max_S_full_sharing_clustered": a1_worst,
@@ -273,7 +280,7 @@ def criteria(stats: dict) -> dict:
             "threshold": MIN_SENSITIVITY,
         },
         "A3_control_no_cluster": {"pass": bool(A3), "max_abs_diff_share_vs_transport": a3_diff},
-        "pass": bool(A1 and A2 and A3),
+        "pass": bool(A0 and A1 and A2 and A3),
     }
 
 

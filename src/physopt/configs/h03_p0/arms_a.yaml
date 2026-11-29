@@ -44,10 +44,11 @@ metrics:
   - share_bias = ||U_share_w1(0) - U_transport(0)|| / ||U_transport(0)|| (information given up by sharing)
   - scale_err = max block |sum V_use - sum V| / sum V (group mean keeps block totals)
 criteria:   # gen_a.criteria; pre-registered in research/work/T-0010/plan.md
+  A0_all_finite: every S value of every config is finite (H03 § 2.2 step 11); offending configs listed
   A1_sharing_invariant: clustered delta (0, 1e-4, 1e-2), all sizes/ratios/rho/angles, arms share_w1, align_share, plain_share, full_ref_share — max S <= 1e-10
   A2_sensitivity_without_sharing: ratio 16, theta 45, clustered delta, every size and rho — median S(transport) >= 0.05 and median S(full_ref) >= 0.05
   A3_control_no_cluster: delta 0.1 — no left cluster and S(share_w1) == S(transport) (max |diff| <= 1e-12)
-  pass: A1 and A2 and A3
+  pass: A0 and A1 and A2 and A3 (ratio 4 is reported, descriptive only, not a gate)
 stop_when: the full grid ran once (50 seeds); no retries other than for an infrastructure failure
 output: >-
   $OUT outside the repository while running; then copy summary.csv, extras.csv, criteria.json,
