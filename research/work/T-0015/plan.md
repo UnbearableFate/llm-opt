@@ -107,9 +107,10 @@ probe noise), same 24 cells:
 | c_max 20 | 0 | 19 | 0.45-0.93 (0-5) | 1.29-2.06 (20) | 19 | 3.5 |
 
 est = exact in every cell (S 1.00), so the estimate is not the problem; exact fails against rms_x the same way.
-No c_max gives a pass cell: an update of the same norm along -m reaches the target faster than the rotation. In this
-eta range (eta lambda_max <= 1, far below the EMA-momentum stability limit 2(1+beta)/(1-beta) = 38 at beta 0.9) a
-longer step along -m speeds every mode, and the source fixes the eta range. Frozen: c_max 5 (tie on pass cells
+No c_max gives a pass cell: an update of the same norm along -m reaches the target faster than the rotation. The
+eta range (eta lambda_max <= 1, far below the EMA-momentum stability limit 2(1+beta)/(1-beta) = 38 at beta 0.9) is
+fixed by the source. (Corrected after RV-0024#F4: an earlier sentence here said a longer step speeds every mode in
+this range; that is false for modes with complex characteristic roots, whose modulus is sqrt(beta) at any eta.) Frozen: c_max 5 (tie on pass cells
 broken by the cells meeting every other pass condition; the value of the first design), horizon W, no relative cap;
 est_doc keeps the section-2 values. A ratio-matched check (c_max 2, 4 cells) gave est over rms_ratio S 1.05-1.12
 (17-20 wins), hence the secondary arm rms_ratio (D8): the status depends on which reading of "matched update RMS"
