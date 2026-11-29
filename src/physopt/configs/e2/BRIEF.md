@@ -25,8 +25,8 @@ mkdir -p research/work/T-0023 && cp -r "$OUT" research/work/T-0023/e2
   any comparison (infrastructure), retry it once and say so; any other failure is a result. A `run-arm`
   that exits non-zero stops the loop: report which arm and why before doing anything else.
 - Expected cost: `cpu_contracts` ~20 min (includes the GPU smoke of tests/driver); other CPU arms
-  ~25 min together; `stock_adapter_l4` ~5 min; the two L4 resume arms ~20 min (each: 4 deterministic + 2 default runs of 100 or 50 steps and a 10-step in-process check); `l4_runs` 14 x 200 steps
-  ~35 min. About 1 L4·h and 1.5 CPU·h in total.
+  ~25 min together; `stock_adapter_l4` ~5 min; the two L4 resume arms ~25 min (each: 4 deterministic + 2 default-kernel runs of 100 or 50 steps and a 10-step in-process check); `l4_runs` 14 x 200 steps
+  ~35 min. About 1.2 L4·h and 1.5 CPU·h in total.
 - Register the runs; commit `research/work/T-0023/e2/` (results, summaries, doctor; not the runs
   directory). Report the summary as evidence, pass or fail, with per-criterion numbers: for C2 whether
   every step was bitwise (CPU and L4); for C5 the largest rel-L2 per case; for C9 whether the deterministic repeats
