@@ -491,9 +491,8 @@ def test_a_nan_from_the_last_update_is_caught(tmp_path):
     fb = E.checkpoint_finite(b)
     assert not fb["finite"] and "model/model.norm.weight" in fb["nonfinite"]
     assert E._model_rel_l2(compare_states(a, b)["items"]) == float("inf")
-    assert not E.checkpoint_finite(b)[
-        "finite"
-    ]  # the same NaN on both sides (digest-equal) is caught too
+    # the same NaN on both sides is bitwise equal for compare_states; the finiteness check still fails
+    assert compare_states(b, b)["identical"]
 
 
 def test_resume_structure_sees_cleared_module_counters(tmp_path):
