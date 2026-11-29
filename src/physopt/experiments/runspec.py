@@ -122,7 +122,7 @@ class RuntimeSpec:
 @dataclass(frozen=True)
 class ProtocolSpec:
     steps: int | None = None  # stop after this many successful steps
-    target_main_tokens: int | None = None  # LR horizon and stop; default resources.max_main_tokens
+    target_main_tokens: int | None = None  # LR horizon and end point; REQUIRED (never derived)
     checkpoint_every: int | None = None
     final_checkpoint: bool = True
     log_every: int = 1
@@ -200,7 +200,9 @@ class RunSpec:
 
     @property
     def target_main_tokens(self) -> int:
-        return self.protocol.target_main_tokens or self.resources.max_main_tokens
+        """The LR-schedule horizon (and the ``target_reached`` end point), always explicit."""
+        assert self.protocol.target_main_tokens is not None  # enforced by validate()
+        return self.protocol.target_main_tokens
 
     @property
     def data_seed(self) -> int:
@@ -284,8 +286,13 @@ class RunSpec:
             e.append("runtime.resume_mode must be resume|branch|weights_only")
         if rt.microbatch_size < 1:
             e.append("runtime.microbatch_size must be >= 1")
-        if p.steps is None and p.target_main_tokens is None:
-            e.append("protocol needs steps and/or target_main_tokens to define the end point")
+        if p.target_main_tokens is None:
+            e.append(
+                "protocol.target_main_tokens is required: it is the LR-schedule horizon and is "
+                "never derived from the budget cap resources.max_main_tokens"
+            )
+        elif p.target_main_tokens < 1:
+            e.append("protocol.target_main_tokens must be >= 1")
         if p.steps is not None and p.steps < 1:
             e.append("protocol.steps must be >= 1")
         for name, cfg in self.methods.items():

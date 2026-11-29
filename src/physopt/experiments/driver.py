@@ -28,6 +28,7 @@ from physopt.runtime.checkpoint import (
     find_latest,
     is_complete,
     load_checkpoint,
+    read_manifest,
     save_checkpoint,
 )
 from physopt.runtime.clock import cpu_peak_rss_bytes, cuda_peaks
@@ -216,6 +217,13 @@ def run_training(
         },
         "started_utc": utc_now(),
         "max_trials_note": "recorded, not enforced by the runtime",
+        "lr_horizon": {
+            "target_main_tokens": spec.target_main_tokens,
+            "source": "protocol.target_main_tokens",
+            "max_main_tokens": res.max_main_tokens,
+            # a cap below the horizon ends the run before the LR schedule does
+            "truncated_by_cap": spec.target_main_tokens > res.max_main_tokens,
+        },
         "stop_after_steps": stop_after_steps,
         "resumed_from": None,
     }
@@ -223,13 +231,20 @@ def run_training(
     ok = False
     last_ckpt: Path | None = None
     ckpt_steps: set[int] = set()
-    t_loop = time.perf_counter()
+    # Budgets are cumulative over the logical run: what earlier invocations (up to the checkpoint
+    # we resume from) already spent counts, and this invocation is measured from entry, so model
+    # build, DDP construction and checkpoint loading are charged too.
+    prior_wall, prior_gpu = 0.0, 0.0
     try:
         if resume is not None:
             ckpt = _resolve_resume(resume)
             resumed_from = str(ckpt)
             manifest["resumed_from"] = resumed_from
             load_checkpoint(runner, ckpt, mode=rt.resume_mode, expected_runspec_digest=digest)
+            if rt.resume_mode == "resume":
+                usage = read_manifest(ckpt).get("extra", {}).get("usage") or {}
+                prior_wall = float(usage.get("wall_seconds", 0.0))
+                prior_gpu = float(usage.get("gpu_seconds", 0.0))
         run.write_json("manifest.json", manifest)
         if env.is_main:
             ledger.start(
@@ -247,15 +262,25 @@ def run_training(
                 resumed_from=resumed_from,
             )
 
+        def spent() -> tuple[float, float]:
+            """Cumulative (wall seconds, GPU seconds) of the logical run so far."""
+            dt = time.perf_counter() - t_begin
+            return prior_wall + dt, prior_gpu + n_gpus * dt
+
         def checkpoint(tag: str) -> Path:
             step = runner.clock.successful_steps
+            wall_total, gpu_total = spent()
             path = save_checkpoint(
                 runner,
                 run.checkpoints / f"step-{step:06d}",
                 runspec=spec.to_dict(),
                 runspec_digest=digest,
                 provenance=provenance,
-                extra={"tag": tag, "run_id": run_id},
+                extra={
+                    "tag": tag,
+                    "run_id": run_id,
+                    "usage": {"wall_seconds": wall_total, "gpu_seconds": gpu_total},
+                },
             )
             ckpt_steps.add(step)
             return path
@@ -265,11 +290,10 @@ def run_training(
         gpu_limit = res.max_gpu_hours * 3600.0
         clock = runner.clock
         consecutive_rejects = 0
-        t_loop = time.perf_counter()
         exit_reason = ""
         while not exit_reason:
             # ---- stop conditions: every rank decides identically ------------------------------
-            elapsed = time.perf_counter() - t_loop
+            wall_total, gpu_total = spent()
             if p.steps is not None and clock.successful_steps >= p.steps:
                 exit_reason = "steps_reached"
             elif clock.committed_main_tokens >= spec.target_main_tokens:
@@ -278,9 +302,9 @@ def run_training(
                 exit_reason = "max_main_tokens"
             elif stop_after_steps is not None and clock.successful_steps >= stop_after_steps:
                 exit_reason = "stop_after_steps"
-            elif env.any_flag(elapsed >= wall_limit):
+            elif env.any_flag(wall_total >= wall_limit):
                 exit_reason = "max_wall_hours"
-            elif env.any_flag(elapsed * n_gpus >= gpu_limit):
+            elif env.any_flag(gpu_total >= gpu_limit):
                 exit_reason = "max_gpu_hours"
             elif consecutive_rejects >= p.max_consecutive_rejections:
                 exit_reason = "too_many_rejections"
@@ -309,7 +333,7 @@ def run_training(
                         "times": result.times,
                         "tokens_per_s": (result.n_tokens / step_time) if step_time > 0 else None,
                         "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
-                        "wall_s": time.perf_counter() - t_loop,
+                        "wall_s": time.perf_counter() - t_begin,
                     }
                 )
             if (
@@ -330,7 +354,7 @@ def run_training(
         raise
     finally:
         wall = time.perf_counter() - t_begin
-        gpu_seconds = n_gpus * (time.perf_counter() - t_loop)
+        gpu_seconds = n_gpus * wall  # cards x actual seconds of this invocation, setup included
         peaks = (
             env.all_gather_object(
                 {"rank": env.rank, **cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()}
@@ -341,6 +365,10 @@ def run_training(
         cost = {
             "wall_seconds": wall,
             "gpu_seconds": gpu_seconds,
+            "prior_wall_seconds": prior_wall,
+            "prior_gpu_seconds": prior_gpu,
+            "cumulative_wall_seconds": prior_wall + wall,
+            "cumulative_gpu_seconds": prior_gpu + gpu_seconds,
             "n_gpus": n_gpus,
             "platform": platform,
             "tokens": runner.clock.as_dict(),
@@ -373,6 +401,8 @@ def run_training(
                 exit_reason=exit_reason,
                 wall_seconds=wall,
                 gpu_seconds=gpu_seconds,
+                cumulative_wall_seconds=prior_wall + wall,
+                cumulative_gpu_seconds=prior_gpu + gpu_seconds,
                 n_gpus=n_gpus,
                 successful_steps=runner.clock.successful_steps,
                 committed_main_tokens=runner.clock.committed_main_tokens,

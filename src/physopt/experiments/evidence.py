@@ -111,6 +111,14 @@ def write_summary(run: RunDir, manifest: dict[str, Any], cost: dict[str, Any]) -
         f"- platform: {manifest.get('platform')}, world size {manifest.get('world_size')}",
         f"- exit reason: **{manifest.get('exit_reason')}**",
         f"- resumed from: {manifest.get('resumed_from')}",
+        f"- LR horizon: {(manifest.get('lr_horizon') or {}).get('target_main_tokens')} committed "
+        f"tokens (budget cap {(manifest.get('lr_horizon') or {}).get('max_main_tokens')}"
+        + (
+            ", cap ends the run before the schedule does"
+            if (manifest.get("lr_horizon") or {}).get("truncated_by_cap")
+            else ""
+        )
+        + ")",
         "",
         "## Progress",
         "",

@@ -341,11 +341,7 @@ def save_checkpoint(
                     {"name": n, "shape": list(b.shape), "dtype": _dtype_name(b.dtype)}
                     for n, b in runner.adapter.named_buffers()
                 ],
-                "model_config": (
-                    runner.adapter.model.config.to_dict()
-                    if hasattr(getattr(runner.adapter.model, "config", None), "to_dict")
-                    else None
-                ),
+                "model_config": _model_config(runner),
                 "optimizer": col.opt_meta,
                 "tensors": table,
                 "parts": col.parts,
@@ -462,6 +458,16 @@ def load_rank_state(directory: str | os.PathLike[str], rank: int) -> dict[str, A
 # ---------------------------------------------------------------------------------------------
 # load
 # ---------------------------------------------------------------------------------------------
+def _model_config(runner: Runner) -> dict[str, Any] | None:
+    cfg = getattr(runner.adapter.model, "config", None)
+    return json.loads(json.dumps(cfg.to_dict(), default=str)) if hasattr(cfg, "to_dict") else None
+
+
+def _identity_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """The part of a model config that defines the architecture (a library upgrade is not one)."""
+    return {k: v for k, v in (cfg or {}).items() if k != "transformers_version"}
+
+
 def _identity_check(runner: Runner, manifest: dict[str, Any], parts: set[str]) -> None:
     saved = manifest["params"]
     cur = runner.adapter.schema()
@@ -484,6 +490,22 @@ def _identity_check(runner: Runner, manifest: dict[str, Any], parts: set[str]) -
         if s["dtype"] != _dtype_name(p.dtype):
             raise CheckpointMismatchError(
                 f"dtype of {s['name']} is {p.dtype}, checkpoint has {s['dtype']}"
+            )
+    saved_cfg, cur_cfg = manifest.get("model_config"), _model_config(runner)
+    if _identity_config(saved_cfg) != _identity_config(cur_cfg):
+        a, b = _identity_config(cur_cfg), _identity_config(saved_cfg)
+        keys = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+        raise CheckpointMismatchError(
+            f"model config differs from the checkpoint in {keys[:8]} "
+            f"(this run {[a.get(k) for k in keys[:4]]}, checkpoint {[b.get(k) for k in keys[:4]]})"
+        )
+    if "data_cursor" in parts:
+        src = runner.source
+        current_fp = src.fingerprint() if hasattr(src, "fingerprint") else None
+        if manifest.get("data_fingerprint") != current_fp:
+            raise CheckpointMismatchError(
+                f"data fingerprint {current_fp!r} differs from the checkpoint's "
+                f"{manifest.get('data_fingerprint')!r}: the cursor would point into other data"
             )
     if "buffers" in parts:
         sb = [(b["name"], b["shape"]) for b in manifest["buffers"]]

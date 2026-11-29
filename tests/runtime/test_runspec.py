@@ -135,10 +135,25 @@ def test_unlisted_methods_are_off_and_active_ones_must_exist(doc):
     assert "no method module 'h03'" in errors_of(active)
 
 
-def test_the_end_point_must_be_defined(doc):
+def test_the_lr_horizon_must_be_explicit_and_is_never_derived_from_the_cap(doc):
     bad = copy.deepcopy(doc)
-    bad["protocol"] = {"final_checkpoint": True}
-    assert "end point" in errors_of(bad)
+    del bad["protocol"]["target_main_tokens"]
+    text = errors_of(bad)
+    assert "protocol.target_main_tokens is required" in text and "never derived" in text
+    bad["protocol"]["target_main_tokens"] = "REQUIRED"
+    assert "protocol.target_main_tokens is REQUIRED" in errors_of(bad)
+    bad["protocol"]["target_main_tokens"] = 0
+    assert "must be >= 1" in errors_of(bad)
+    # two arms with the same horizon but different budget caps share one schedule
+    a = RunSpec.from_dict(doc)
+    capped = copy.deepcopy(doc)
+    capped["resources"]["max_main_tokens"] = 5_000
+    assert RunSpec.from_dict(capped).target_main_tokens == a.target_main_tokens == 2000
+    # steps alone is not an end point definition any more: the horizon is still required
+    steps_only = copy.deepcopy(doc)
+    del steps_only["protocol"]["target_main_tokens"]
+    steps_only["protocol"]["steps"] = 5
+    assert "target_main_tokens" in errors_of(steps_only)
 
 
 def test_layers_extend_in_order_and_the_file_wins(tmp_path):

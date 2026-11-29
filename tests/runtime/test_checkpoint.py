@@ -108,6 +108,53 @@ def test_renamed_reshaped_or_reordered_parameters_refuse_to_load(trained):
     assert DENSE_SPECS["tiny"].layers == 2  # the tests above rely on this base shape
 
 
+def test_a_different_model_config_refuses_even_with_identical_shapes(trained, tmp_path):
+    _, path = trained
+    other = fresh()
+    other.adapter.model.config.rms_norm_eps = 1e-3  # same parameters, different function
+    with pytest.raises(CheckpointMismatchError, match=r"model config differs.*rms_norm_eps"):
+        load_checkpoint(other, path)
+    with pytest.raises(CheckpointMismatchError, match="model config differs"):
+        load_checkpoint(other, path, mode="weights_only")
+    # a library upgrade alone is not an architecture change
+    upgraded = tmp_path / "upgraded"
+    shutil.copytree(path, upgraded)
+    m = json.loads((upgraded / "manifest.json").read_text())
+    m["model_config"]["transformers_version"] = "0.0.1"
+    (upgraded / "manifest.json").write_text(json.dumps(m))
+    assert load_checkpoint(fresh(), upgraded)["ok"]
+
+
+def test_a_different_data_source_refuses_full_resume_but_not_weights_only(trained):
+    _, path = trained
+    other_data = make_runner(DistEnv(), mb=2, model_seed=7, source=make_source(seed=99))
+    with pytest.raises(CheckpointMismatchError, match="data fingerprint"):
+        load_checkpoint(other_data, path)
+
+    # a source that cannot say what it is cannot be matched to the checkpoint either
+    class Anonymous:
+        sequence_length = 16
+
+        def __init__(self):
+            self.inner = make_source()
+
+        def next_global_batch(self):
+            return self.inner.next_global_batch()
+
+        def get(self, i):
+            return self.inner.get(i)
+
+        def state_dict(self):
+            return self.inner.state_dict()
+
+        def load_state_dict(self, s):
+            self.inner.load_state_dict(s)
+
+    with pytest.raises(CheckpointMismatchError, match="data fingerprint"):
+        load_checkpoint(make_runner(DistEnv(), mb=2, source=Anonymous()), path)
+    assert load_checkpoint(other_data, path, mode="weights_only")["ok"]
+
+
 def test_a_changed_runspec_digest_refuses_full_resume(trained):
     _, path = trained
     with pytest.raises(CheckpointMismatchError, match="RunSpec digest"):

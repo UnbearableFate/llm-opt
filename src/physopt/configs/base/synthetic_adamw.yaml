@@ -32,6 +32,7 @@ runtime:
   resume_mode: resume
 protocol:
   steps: 8
+  target_main_tokens: 2000  # LR horizon: always explicit, never derived from resources.*
   final_checkpoint: true
   log_every: 1
 resources:

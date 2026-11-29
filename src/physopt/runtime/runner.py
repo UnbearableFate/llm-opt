@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import torch
+import torch.distributed as dist
 import torch.nn.functional as F
 from torch import nn
 from torch.nn.parallel import DistributedDataParallel as DDP
@@ -645,18 +646,33 @@ class Runner:
     def commit_macro_step(self, delta: Mapping[str, torch.Tensor]) -> bool:
         """Add a displacement to the parameters. No batch, no backward, no optimizer step; the LR
         clock, ``committed_main_tokens``, ``m``/``v`` and decay are untouched. Increases
-        ``macro_steps`` and ``param_version``. A non-finite or malformed ``delta`` is refused on
-        every rank (returns ``False``) and changes nothing."""
+        ``macro_steps`` and ``param_version``.
+
+        ``delta`` must be the same on every rank (parameters are replicated). That is checked: the
+        key sets are compared, then a checksum of every tensor (sum, position-weighted sum, sum of
+        squares in FP64; not a cryptographic hash) is compared across ranks. A non-finite,
+        malformed or rank-inconsistent ``delta`` is refused on every rank (returns ``False``) and
+        changes nothing.
+        """
         names = set(self.adapter.names())
-        bad = any(k not in names for k in delta)
+        keys = sorted(delta)
+        bad = any(k not in names for k in keys)
         if not bad:
             for k, d in delta.items():
                 p = self.adapter.parameter(k)
                 if tuple(d.shape) != tuple(p.shape) or not bool(torch.isfinite(d).all()):
                     bad = True
                     break
+        reason = "malformed_or_nonfinite"
+        if self.env.is_distributed:
+            gathered = self.env.all_gather_object(keys)  # same on all ranks afterwards
+            if any(g != gathered[0] for g in gathered):
+                bad, reason = True, "keys_differ_between_ranks"
         if self.env.any_flag(bad):
-            self.emit("macro_rejected")
+            self.emit("macro_rejected", reason=reason)
+            return False
+        if self.env.is_distributed and not self._delta_consistent(delta, keys):
+            self.emit("macro_rejected", reason="delta_differs_between_ranks")
             return False
         with torch.no_grad():
             for k, d in delta.items():
@@ -665,6 +681,23 @@ class Runner:
         self.clock.macro_steps += 1
         self.clock.param_version += 1
         return True
+
+    def _delta_consistent(self, delta: Mapping[str, torch.Tensor], keys: list[str]) -> bool:
+        """True on every rank iff every rank holds the same checksum for every tensor."""
+        rows = []
+        for k in keys:
+            flat = delta[k].detach().to(self.env.device, torch.float64).reshape(-1)
+            ramp = torch.arange(1, flat.numel() + 1, dtype=torch.float64, device=flat.device)
+            rows.append(torch.stack([flat.sum(), (flat * ramp).sum(), (flat * flat).sum()]))
+        mine = (
+            torch.stack(rows)
+            if rows
+            else torch.zeros(0, 3, dtype=torch.float64, device=self.env.device)
+        )
+        lo, hi = mine.clone(), mine.clone()
+        self.env.all_reduce(lo, dist.ReduceOp.MIN)
+        self.env.all_reduce(hi, dist.ReduceOp.MAX)
+        return bool(torch.equal(lo, hi))
 
     # ---- evaluation -----------------------------------------------------------------------
     @torch.no_grad()

@@ -93,3 +93,8 @@ def test_macro_step_only_adds_a_displacement(world):
         # refusals are collective and leave everything as it was
         assert out["bad_accepted"] is False and out["bad_changed"] == []
         assert out["unknown_name_accepted"] is False and out["wrong_shape_accepted"] is False
+        if world == 2:  # a displacement that differs between ranks never reaches the parameters
+            assert out["inconsistent_accepted"] is False
+            assert out["permuted_accepted"] is False
+            assert out["keys_differ_accepted"] is False
+            assert out["refusals_changed"] == []

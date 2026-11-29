@@ -1,6 +1,7 @@
 """run_training on CPU: evidence pack, ledger, stop rules, resume through the driver, compare-states."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -138,7 +139,13 @@ def test_loss_decreases_on_the_learnable_synthetic_data(tmp_path):
 def test_limits_stop_the_run_normally_and_are_recorded(tmp_path, overrides, reason):
     _, out = run(tmp_path, overrides)
     assert out.ok and out.exit_reason == reason
-    assert json.loads((out.run_dir / "manifest.json").read_text())["exit_reason"] == reason
+    manifest = json.loads((out.run_dir / "manifest.json").read_text())
+    assert manifest["exit_reason"] == reason
+    horizon = manifest["lr_horizon"]
+    assert horizon["source"] == "protocol.target_main_tokens"
+    assert horizon["truncated_by_cap"] is (
+        horizon["target_main_tokens"] > horizon["max_main_tokens"]
+    )
     assert RunLedger(tmp_path / "ledger.jsonl").read()[-1]["exit_reason"] == reason
     assert (out.run_dir / "summary.md").is_file() and out.checkpoint is not None
     if reason == "max_main_tokens":
@@ -173,6 +180,8 @@ def test_gpu_hours_limit_charges_cards_times_seconds(tmp_path, monkeypatch):
     assert out.ok and out.exit_reason == "max_gpu_hours"
     end = RunLedger(tmp_path / "l.jsonl").read()[-1]
     assert end["n_gpus"] == 2 and end["gpu_seconds"] > 0
+    # charged for the whole invocation (model build, DDP construction, ...), not just the step loop
+    assert end["gpu_seconds"] == pytest.approx(2 * end["wall_seconds"])
     cost = json.loads((out.run_dir / "cost.json").read_text())
     assert cost["n_gpus"] == 2 and cost["gpu_seconds"] == pytest.approx(end["gpu_seconds"])
     # asking for more cards than resources.max_gpus allows is refused before anything starts
@@ -183,6 +192,42 @@ def test_gpu_hours_limit_charges_cards_times_seconds(tmp_path, monkeypatch):
             root=tmp_path / "r2",
             ledger=RunLedger(tmp_path / "l2.jsonl"),
         )
+
+
+def _forge_usage(checkpoint: Path, dest: Path, wall: float, gpu: float) -> Path:
+    shutil.copytree(checkpoint, dest)
+    m = json.loads((dest / "manifest.json").read_text())
+    m["extra"]["usage"] = {"wall_seconds": wall, "gpu_seconds": gpu}
+    (dest / "manifest.json").write_text(json.dumps(m))
+    return dest
+
+
+def test_budgets_are_cumulative_over_resumes(tmp_path, monkeypatch):
+    _, first = run(tmp_path, stop_after_steps=3)
+    usage = read_manifest(first.checkpoint)["extra"]["usage"]
+    assert usage["wall_seconds"] > 0 and usage["gpu_seconds"] == 0  # CPU: no cards
+    _, second = run(tmp_path, resume=first.checkpoint)
+    cost = json.loads((second.run_dir / "cost.json").read_text())
+    assert cost["prior_wall_seconds"] == pytest.approx(usage["wall_seconds"])
+    assert cost["cumulative_wall_seconds"] == pytest.approx(
+        usage["wall_seconds"] + cost["wall_seconds"]
+    )
+    end = RunLedger(tmp_path / "ledger.jsonl").read()[-1]
+    assert end["cumulative_wall_seconds"] == pytest.approx(cost["cumulative_wall_seconds"])
+
+    # a resume does not get a fresh budget: what the earlier invocations spent counts
+    spent = _forge_usage(first.checkpoint, tmp_path / "spent", wall=0.25 * 3600 + 1, gpu=0.0)
+    _, out = run(tmp_path, resume=spent)
+    assert out.exit_reason == "max_wall_hours" and out.clock["successful_steps"] == 3
+
+    monkeypatch.setattr(driver, "gpu_cards", lambda env: 1)
+    spent_gpu = _forge_usage(
+        first.checkpoint, tmp_path / "spent_gpu", wall=1.0, gpu=0.25 * 3600 + 1
+    )
+    _, out = run(tmp_path, resume=spent_gpu)
+    assert out.exit_reason == "max_gpu_hours" and out.clock["successful_steps"] == 3
+    cost = json.loads((out.run_dir / "cost.json").read_text())
+    assert cost["cumulative_gpu_seconds"] > 0.25 * 3600 and cost["gpu_seconds"] < 60
 
 
 def test_backend_single_refuses_a_multi_rank_launch(tmp_path):

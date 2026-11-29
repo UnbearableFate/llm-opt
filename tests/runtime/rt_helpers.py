@@ -425,6 +425,19 @@ def job_macro(env: DistEnv) -> dict[str, Any]:
     snap = state_digests(runner)
     out["bad_accepted"] = runner.commit_macro_step(bad)
     out["bad_changed"] = _same_ignoring(snap, state_digests(runner))
+    # rank-inconsistent displacements would desynchronise the replicas: refused collectively
+    if env.is_distributed:
+        snap = state_digests(runner)
+        scaled = {n: d * (1 + env.rank) for n, d in delta.items()}  # rank-local delta
+        out["inconsistent_accepted"] = runner.commit_macro_step(scaled)
+        permuted = {n: d.clone() for n, d in delta.items()}
+        if env.rank == env.world_size - 1:  # same multiset of values, two elements swapped
+            flat = permuted[runner.adapter.names()[0]].view(-1)
+            flat[0], flat[1] = flat[1].clone(), flat[0].clone()
+        out["permuted_accepted"] = runner.commit_macro_step(permuted)
+        subset = dict(list(delta.items())[: 2 if env.rank == 0 else 3])  # key sets differ
+        out["keys_differ_accepted"] = runner.commit_macro_step(subset)
+        out["refusals_changed"] = _same_ignoring(snap, state_digests(runner))
     out["unknown_name_accepted"] = runner.commit_macro_step({"nope": torch.zeros(1)})
     out["wrong_shape_accepted"] = runner.commit_macro_step(
         {runner.adapter.names()[0]: torch.zeros(1)}
