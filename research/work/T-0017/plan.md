@@ -82,28 +82,39 @@ trials/calib_sqrtkappa.out, calib_kick.out, calib_kick_delayed.out (RUN-0020, RU
 
 ## 5. Decision rule (pre-registered; κ = 1, g = 0.1 and σ = 0.1 cells are reported, not gated)
 
-SEP = κ ∈ {10, 100} × g ∈ {0.5, 1} × σ ∈ {0, 0.01} (8 cells). Markov set = {nomem, linext, rf}; best Markov =
-the member with the lowest cell value in that cell and evaluation. All on mem_4, ε = 1.
+Revised after design review RV-0013 (F1–F4), before any fitted model was run.
+
+SEP = κ ∈ {10, 100} × g ∈ {0.5, 1} × σ ∈ {0, 0.01} (8 cells). Markov set = {nomem, linext, rf}. All on mem_4, ε = 1.
+Ratio against the Markov set (no comparator is selected on the evaluation seeds, RV-0013 F1): the ratio vs the
+best comparator is max_m (mem / m); each of the three paired log-ratios gets a percentile bootstrap interval at
+level 1 − 0.05/3 from one joint resample of the 10 seeds (Bonferroni), and [max_m lo_m, max_m hi_m] is a
+simultaneous 95 % bound for it.
 - G1 accurate on new initial states: test D5 ≤ 0.1 in all 8 SEP cells.
 - G2 predicts perturbation responses: R5 ≤ 0.2 for x-kick first, x-kick delayed and y-kick delayed in all 8
   SEP cells. (y-kick first is reported: no x-only closure can see a hidden kick one step after it.)
 - G3 memory gain over Markov (the narrowed claim) in the analytically predicted cells PRED = x-kick first at
-  κ = 10, g = 1, σ ∈ {0, 0.01}: ratio mem_4 / best Markov ≤ 0.8 with CI upper < 1 in both. G3 is excluded if
-  CI lower > 0.8 in both (a 20 % gain ruled out; 20 % is the doc's P1 screening margin).
-- G4 history does not grow with hidden size (dimension sweep, S1): at κ = 10, g = 1, for each of test D5,
-  x-kick-first R5, y-kick-delayed R5 and each σ ∈ {0, 0.01}: h_min(n_y) = smallest h ∈ {0,1,2,3,4,6,8,12,16}
-  with cell value ≤ 0.1 (D5) or ≤ 0.2 (R5). Balloon = for some (metric, σ) with h_min(32) finite:
-  h_min(128) infinite, or h_min(128) ≥ h_min(32) + 2 and ≥ 2·max(1, h_min(32)).
-- replay_only = mem_4 replay D5 ≤ 0.1 in all 8 SEP cells while G1 or G2 fails in ≥ 4 of the 8.
+  κ = 10, g = 1, σ ∈ {0, 0.01}: set ratio ≤ 0.8 with upper bound < 1 in both. G3 is excluded if the lower bound
+  is > 0.8 in both (a 20 % gain over every Markov comparator ruled out; 20 % is the doc's P1 screening margin).
+- G4 the history needed to keep the gain does not grow with hidden size (RV-0013 F2, F3): sweep at κ = 10,
+  g = 1, 192 fit transitions, for each σ ∈ {0, 0.01} and system draw (seeds 2026, 2027, 2028, each a fresh
+  (R, B0) per size): h_min(n_y) = smallest h ∈ {1,2,3,4,6,8,12,16} whose mem_h beats the Markov set
+  {mem_0, linext, rf} on x-kick-first R5 (set ratio ≤ 0.8, upper < 1). Per system: not evaluable if
+  h_min(32) is None; balloon if h_min(128) is None or h_min(128) ≥ h_min(32) + 2 and ≥ 2·h_min(32); else flat.
+  Balloon for a σ = balloon in ≥ 2 of the 3 systems; balloon = any σ. (The history needed for absolute accuracy
+  is reported only: at κ = 10 even h = 0 meets the 0.1/0.2 thresholds, so it cannot test growth.)
+- replay_gap = mem_4 replay D5 ≤ 0.1 in all 8 SEP cells and G1 fails in ≥ 4 of them (generalization from the
+  training trajectories to new initial states fails).
+- response_fail = ≥ 4 SEP cells pass G1 and fail G2 (accurate on held-out unperturbed trajectories, not on the
+  perturbation responses). RV-0013 F4: reported separately from replay_gap so the verdict names the failing part.
 
-Verdict: any numerical failure in a gated cell → check code (no verdict). supported = G1 ∧ G2 ∧ G3 ∧ ¬balloon.
-challenged = replay_only ∨ balloon ∨ G3 excluded. Otherwise inconclusive.
+Verdict: any numerical failure in a gated series → check code (no verdict). supported = G1 ∧ G2 ∧ G3 ∧ ¬balloon.
+challenged = replay_gap ∨ response_fail ∨ balloon ∨ G3 excluded (each named). Otherwise inconclusive.
 
 ## 6. Secondary (reported, not gated)
 
-- S1 dimension sweep: n_y ∈ {32, 64, 128} (system seed 2026 per size), κ ∈ {1, 10}, g = 1, σ ∈ {0, 0.01},
-  h ∈ {0,1,2,3,4,6,8,12,16}; 192 and 768 (32 trajectories) fit transitions. G4 uses κ = 10 at 192; κ = 1 and 768
-  show whether a growing need is memory or data.
+- S1 dimension sweep: n_y ∈ {32, 64, 128} × system seeds {2026, 2027, 2028}, κ ∈ {1, 10}, g = 1,
+  σ ∈ {0, 0.01}, h ∈ {0,1,2,3,4,6,8,12,16} plus linext and rf; 192 and 768 (32 trajectories) fit transitions.
+  G4 uses κ = 10 at 192; κ = 1 and 768 show whether a growing need is memory or data.
 - S2 literal normalization ‖B‖₂ = 1, all 27 cells.
 - S3 system replicate: all 27 cells at system seeds 2027, 2028; G1–G3 recomputed and shown beside the primary.
 - S4 process noise: z_{n+1} = Φz_n + ξ_n, ξ ~ N(0, T M⁻¹(I − Φ²)) (exact OU discretization), T set so the
