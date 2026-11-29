@@ -290,6 +290,26 @@ def test_rms_ratio_scales_its_own_base_step_by_the_reference_factor():
     assert np.abs(rr["upd_norm"][on] - est["upd_norm"][on]).max() > 1e-6  # not the absolute match
 
 
+def test_len_gain_counts_only_steps_before_the_endpoint():
+    """Mechanism (b) input: sum ||delta|| / sum ||plain momentum step|| over the steps up to the target."""
+    hh, th0, kw = _small_cell(kappa=1e4)
+    est = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
+    base = h.simulate(hh, th0, beta=h.BETA_BASE, mode="base", **kw)
+    np.testing.assert_allclose(base["len_gain"], 1.0, rtol=1e-12)
+    end = np.where(est["t_hit"] > 0, est["t_hit"], h.T_MAX)
+    for i in range(3):
+        u, b = est["upd_norm"][: end[i], i], est["base_norm"][: end[i], i]
+        np.testing.assert_allclose(est["len_gain"][i], u.sum() / b.sum(), rtol=1e-10)
+    assert np.median(est["len_gain"]) > h.NORM_GAIN_MIN
+    # kappa = 10: every instance reaches the target before the first control segment -> no enlargement
+    hh, th0, kw = _small_cell(kappa=10.0)
+    early = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
+    assert (early["t_hit"] > 0).all() and (
+        early["t_hit"] < h.cycle_starts(h.RANK)[0] + h.W_PER_RANK * h.RANK
+    ).all()
+    np.testing.assert_allclose(early["len_gain"], 1.0, rtol=1e-12)
+
+
 def test_exact_and_est_agree_without_noise_and_rand_matches_norms():
     hh, th0, kw = _small_cell(kappa=1e4)
     est = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
@@ -348,14 +368,16 @@ def _cell(
     rms=1.3,
     none=1.5,
     acc=1.0,
+    lg=1.5,
 ):
     def c(S):
         return {"S": S, "wins": 20 if S > 1 else 0}
 
     return {
         "kappa": kappa, "d": d, "eta": eta, "sigma": sigma, "est_pass": est_pass, "exact_pass": exact_pass,
-        "cmp": {"est:exact": c(s_ex), "est:rms": c(rms), "est:mom_b0.9": c(none)},
+        "cmp": {"est:exact": c(s_ex), "est:rms": c(rms), "rms:est": c(1.0 / rms), "est:mom_b0.9": c(none)},
         "accept": {"est": {"accept_rate": acc}},
+        "arms": {"est": {"len_gain_median": lg}},
     }  # fmt: skip
 
 
@@ -371,13 +393,34 @@ def test_gates_status_mapping():
     noise_both = [_cell(k, 16, sigma=1e-3, est_pass=False, exact_pass=False) for k in (1e3, 1e4)]
     g = h.gates(det + noise_both)
     assert g["status_by_rule"] == "inconclusive" and "noise-free only" in g["why"]
-    # (b): est rotates in both kappas but never beats matched RMS
-    det_b = [_cell(k, 16, est_pass=False, exact_pass=False, rms=1.02) for k in (1e3, 1e4)]
+    # (b) shown positively: the rotation lengthened est's updates and matched RMS was faster, in two kappas
+    det_b = [_cell(k, 16, est_pass=False, exact_pass=False, rms=0.8) for k in (1e3, 1e4)]
     g = h.gates(det_b + noise_both)
     assert g["status_by_rule"] == "challenged" and g["why"].startswith("(b)")
-    # beats matched RMS but fails another control (e.g. random C): inconclusive, not challenged
-    det_r = [_cell(k, 16, est_pass=False, exact_pass=False) for k in (1e3, 1e4)]
-    assert h.gates(det_r + noise_both)["status_by_rule"] == "inconclusive"
+    assert g["mechanism_b"]["kappas"] == [1e3, 1e4]
+    # matched RMS within the close margin also reproduces the acceleration
+    det_b2 = [_cell(k, 16, est_pass=False, exact_pass=False, rms=1.05) for k in (1e3, 1e4)]
+    assert h.gates(det_b2 + noise_both)["status_by_rule"] == "challenged"
+    # RV-0016#F2 recheck: est beats matched RMS decisively (1.30) but misses the base threshold (1.09):
+    # no (b); the base comparison is reported separately
+    det_r = [
+        _cell(k, 16, est_pass=False, exact_pass=False, rms=1.30, none=1.09) for k in (1e3, 1e4)
+    ]
+    noise_r = [
+        _cell(k, 16, sigma=1e-3, est_pass=False, exact_pass=False, none=1.09) for k in (1e3, 1e4)
+    ]
+    g = h.gates(det_r + noise_r)
+    assert g["status_by_rule"] == "inconclusive" and not g["mechanism_b"]["shown"]
+    assert g["mechanism_b"]["est_better_than_rms_kappas"] == [1e3, 1e4]
+    assert g["mechanism_b"]["est_better_than_base_kappas"] == []
+    # matched RMS faster, but the rotation did not lengthen the updates before the endpoint: no (b)
+    det_n = [_cell(k, 16, est_pass=False, exact_pass=False, rms=0.8, lg=1.05) for k in (1e3, 1e4)]
+    g = h.gates(det_n + noise_both)
+    assert g["status_by_rule"] == "inconclusive" and g["mechanism_b"]["kappas"] == []
+    # shown in one kappa only: no (b)
+    det_1 = [_cell(1e3, 16, est_pass=False, exact_pass=False, rms=0.8), _cell(1e4, 16, est_pass=False,
+             exact_pass=False, rms=1.3)]  # fmt: skip
+    assert h.gates(det_1 + noise_both)["status_by_rule"] == "inconclusive"
     # coverage rules of G1
     one_kappa = [_cell(1e4, 16), _cell(1e4, 64)]
     assert not h.gates(one_kappa + noise_ok)["G1"]["pass"]

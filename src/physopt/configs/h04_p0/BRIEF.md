@@ -27,7 +27,8 @@ echo "$OUT" > research/work/T-0018/e5/OUT.txt
 - Register one run per arm of the manifest (seeds = instances 0-19, split none). Commit research/work/T-0018/e5/
   (not the per-cell files under OUT).
 - Report status_by_rule and its reason with G1, G2, mechanism (a) and (b) as they come out (kappas, dims, cell
-  counts), pass or fail, and one line each for D1 (exact pass kappas by sigma), D2, D3, D4, D5 (the stress arm
+  counts; for (b) also the enlarged kappas and the kappas where est beats rms and where it beats the base), pass or
+  fail, and one line each for D1 (exact pass kappas by sigma), D2, D3, D4, D5 (the stress arm
   est_indep: its pass kappas against exact's, acceptance and rejection reasons), D6 (acceptance and main rejection
   reason of est in the noise cells; median rotation/base norm ratio; evaluation hit ratio and progress at a common
   budget against mom*), D7 and D8 (est against the ratio-matched rms_ratio next to est against rms).

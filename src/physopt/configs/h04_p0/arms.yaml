@@ -112,7 +112,8 @@ metrics:
     to target, executed (training + probes) and with the scheduled drift checks of the control segments (counted,
     not simulated: H is fixed); log10 L/L0 when executed + scheduled evaluations reach 5000; log10 L/L0 at step
     5000; noise floor (median log10 L/L0 over the last 500 steps); max update norm; divergence (L/L0 > 1e30);
-    rotation/base norm ratio; cap-hit fraction
+    rotation/base norm ratio; cap-hit fraction; len_gain = sum of ||delta|| over the steps up to the target (all
+    steps if never reached) / sum of the plain momentum step norms eta ||m|| over the same steps
   - per cycle (coupled arms) - accepted, rejection reason, ||C||_F, predicted gain, R held-out error, scale-check error
 criteria:
   speedup: >-
@@ -128,8 +129,11 @@ criteria:
     estimation error removes the advantage - in the G1 and G2 cells, exact_pass and not pass_cell and
     S(est over exact) < 1/1.10 in cells covering >= 2 kappa values
   mechanism_b: >-
-    rotation adds update norm without net acceleration - est accepts a C in G1 cells of >= 2 kappa values, but
-    est is better than both rms and the base in G1 cells of fewer than 2 kappa values
+    rotation adds update norm without net acceleration, shown positively (RV-0016#F2) - in the G1 and G2 cells, the
+    median over instances of len_gain(est) >= 1.10 (the rotation lengthened est's updates before its endpoint) and
+    S(rms over est) >= 1/1.10 (the control moving exactly est's update length along -m is at least as fast within
+    the close margin), in cells covering >= 2 kappa values; est against the base is reported separately and never
+    decides (b)
   status: >-
     G1 and G2 -> supported; else mechanism_a -> challenged (a); else mechanism_b and not G1 -> challenged (b);
     otherwise inconclusive with the failed comparison named (a failure that is neither source stop condition, e.g.

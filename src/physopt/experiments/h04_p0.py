@@ -108,6 +108,9 @@ ROT_CAP = 1e9  # no relative cap (the section-2 value 0.25 is the est_doc arm)
 BETTER_S = 1.10  # median paired speedup
 BETTER_WINS = 15  # of 20 instances
 CLOSE_S = 1.0 / 1.10  # est at most ~10 % slower than exact
+# mechanism (b): before its endpoint the rotation lengthened est's updates by >= 10 % (sum of ||delta|| over the
+# steps before the target is reached, or all steps if never, against the plain momentum steps of the same run)
+NORM_GAIN_MIN = 1.10
 GATE_MIN_ETA = 0.2
 GATE_MIN_KAPPAS = 2
 GATE_MIN_DIMS = 2
@@ -426,6 +429,8 @@ def simulate(
     rot_steps = np.zeros(n)
     rot_norm_sum = np.zeros(n)
     base_norm_sum = np.zeros(n)
+    len_pre = np.zeros(n)  # sum ||delta|| before the endpoint (target step included)
+    len_base_pre = np.zeros(n)  # sum of the plain momentum step norms over the same steps
 
     dd = None
     cyc = -1
@@ -552,6 +557,9 @@ def simulate(
         dn = np.where(live, np.linalg.norm(delta, axis=1), 0.0)
         upd_norm[t] = dn
         base_norm[t] = np.where(live, nb0, 0.0)
+        pre = live & (t_hit < 0)
+        len_pre += np.where(pre, dn, 0.0)
+        len_base_pre += np.where(pre, nb0, 0.0)
         max_upd = np.maximum(max_upd, dn)
         disp[t % DISP_WINDOW] = np.where(live[:, None], delta, 0.0)
         recent[t % PROBE_EVERY] = dn
@@ -598,6 +606,7 @@ def simulate(
             rot_steps > 0, rot_norm_sum / np.maximum(base_norm_sum, 1e-300), np.nan
         ),
         "cycles": cyc_log,
+        "len_gain": np.where(len_base_pre > 0, len_pre / np.maximum(len_base_pre, 1e-300), 1.0),
     }
     res["upd_norm"] = upd_norm
     res["base_norm"] = base_norm
@@ -744,6 +753,7 @@ PER_INSTANCE = (
     "cap_frac",
     "rot_rel",
     "diverged",
+    "len_gain",
 )
 
 
@@ -793,7 +803,7 @@ def constants() -> dict:
         "W_PER_RANK", "STATE_EVERY", "STATE_VAL_FRAC", "PERT_FRAC", "LIN_SCALES", "LIN_TOL", "VAL_ERR_MAX", "COND_MAX", "NEG_FRAC_MAX",
         "LAMBDA_R_FRAC", "MU_FRAC", "GAMMA_FRAC", "HORIZON", "PGD_ITERS", "N_RESTARTS", "IMPROVE_MIN", "AMP_MAX",
         "C_MAX", "ROT_CAP", "DOC_CONSTANTS", "BETTER_S", "BETTER_WINS", "CLOSE_S", "GATE_MIN_ETA",
-        "GATE_MIN_KAPPAS", "GATE_MIN_DIMS",
+        "GATE_MIN_KAPPAS", "GATE_MIN_DIMS", "NORM_GAIN_MIN",
     ]  # fmt: skip
     g = globals()
     return {k: (list(g[k]) if isinstance(g[k], tuple) else g[k]) for k in names}
@@ -884,7 +894,7 @@ COMPARISONS = (
     ("exact", "rand_x"), ("exact", "mom*"), ("exact", "rms_x"), ("exact", "mom_b0.9"),
     ("rand", "mom_b0.9"), ("rms", "mom_b0.9"), ("est_bstar", "mom*"), ("est_doc", "mom_b0.9"),
     ("est_indep", "exact"), ("est_indep", "rand_x"), ("est_indep", "mom*"), ("est_indep", "rms_x"),
-    ("est", "rms_ratio"), ("rms_ratio", "mom_b0.9"),
+    ("est", "rms_ratio"), ("rms_ratio", "mom_b0.9"), ("rms", "est"),
 )  # fmt: skip
 SUMMARY_ARMS = ("mom_b0.9", "mom*", "est", "exact", "rand", "rms", "rand_x", "rms_x", "est_bstar", "est_doc",
                 "est_indep", "rms_ratio")  # fmt: skip
@@ -958,6 +968,7 @@ def cell_summary(rec: dict) -> dict:
             "floor_median": float(np.median(a["floor"])),
             "max_update_median": float(np.median(a["max_update"])),
             "diverged": int(np.nansum(a["diverged"])),
+            "len_gain_median": float(np.nanmedian(a["len_gain"])),
             "rot_rel_median": float(np.nanmedian(a["rot_rel"]))
             if np.isfinite(a["rot_rel"]).any()
             else None,
@@ -991,8 +1002,10 @@ def _kappas(sel) -> list:
 def gates(cells: list[dict]) -> dict:
     """G1 / G2 decide 'supported'. A challenge needs one of the source's stop mechanisms to be shown:
     (a) the exact-response C passes in >= 2 kappa where the estimated one does not (estimation error removes the
-    advantage); (b) where the estimated C rotates, its gain is matched by the update-norm control (no net
-    acceleration beyond update size in >= 2 kappa). Anything else that is not supported is inconclusive."""
+    advantage); (b) in cells of >= 2 kappa the rotation lengthened est's updates by >= NORM_GAIN_MIN before its
+    endpoint and the control moving exactly est's update length along -m was at least as fast (rms:est S >=
+    CLOSE_S). Both are counted over the G1 and G2 cells. Anything else that is not supported is inconclusive;
+    est against the base is reported separately and never decides (b)."""
     gate_det = [c for c in cells if c["sigma"] == 0.0 and c["d"] >= 16 and c["eta"] >= GATE_MIN_ETA]
     n1 = [c for c in cells if c["sigma"] == 1e-3 and c["d"] >= 16]
     det_pass = [c for c in gate_det if c["est_pass"]]
@@ -1009,11 +1022,15 @@ def gates(cells: list[dict]) -> dict:
     ]
     a_k = _kappas(a_cells)
     mech_a = len(a_k) >= GATE_MIN_KAPPAS
-    rot_k = _kappas([c for c in gate_det if c["accept"]["est"].get("accept_rate", 0.0) > 0])
-    net_k = _kappas(
-        [c for c in gate_det if better(c["cmp"]["est:rms"]) and better(c["cmp"]["est:mom_b0.9"])]
-    )
-    mech_b = len(rot_k) >= GATE_MIN_KAPPAS and len(net_k) < GATE_MIN_KAPPAS
+    # (b), shown positively (RV-0016#F2): the rotation lengthened est's updates before its endpoint, and the
+    # control given exactly est's update length along -m reproduced or exceeded est's speed (within the close margin)
+    enl = [c for c in scope if c["arms"]["est"]["len_gain_median"] >= NORM_GAIN_MIN]
+    b_cells = [c for c in enl if c["cmp"]["rms:est"]["S"] >= CLOSE_S]
+    b_k = _kappas(b_cells)
+    mech_b = len(b_k) >= GATE_MIN_KAPPAS
+    enl_k = _kappas(enl)
+    net_k = _kappas([c for c in scope if better(c["cmp"]["est:rms"])])  # reported, not part of (b)
+    base_k = _kappas([c for c in scope if better(c["cmp"]["est:mom_b0.9"])])  # reported separately
 
     if g1 and g2:
         status, why = "supported", "G1 and G2"
@@ -1022,7 +1039,10 @@ def gates(cells: list[dict]) -> dict:
         why = f"(a) estimation error: exact passes and est does not, est:exact < 1/1.10, in kappas {a_k}"
     elif mech_b and not g1:
         status = "challenged"
-        why = f"(b) update norm only: est rotates in kappas {rot_k}; net gain over matched RMS only in {net_k}"
+        why = (
+            f"(b) update norm only: the rotation lengthened est's updates by >= {NORM_GAIN_MIN:.2f}x before its "
+            f"endpoint and the matched-RMS control was at least as fast within the close margin, in kappas {b_k}"
+        )
     else:
         status = "inconclusive"
         if not g1:
@@ -1049,7 +1069,14 @@ def gates(cells: list[dict]) -> dict:
             "exact_pass_kappas": _kappas([c for c in n1 if c["exact_pass"]]),
         },
         "mechanism_a": {"shown": mech_a, "kappas": a_k, "n_cells": len(a_cells)},
-        "mechanism_b": {"shown": mech_b, "rotating_kappas": rot_k, "net_over_rms_kappas": net_k},
+        "mechanism_b": {
+            "shown": mech_b,
+            "kappas": b_k,
+            "n_cells": len(b_cells),
+            "enlarged_kappas": enl_k,
+            "est_better_than_rms_kappas": net_k,
+            "est_better_than_base_kappas": base_k,
+        },
         "status_by_rule": status,
         "why": why,
     }
