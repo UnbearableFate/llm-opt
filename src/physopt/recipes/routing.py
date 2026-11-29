@@ -92,14 +92,25 @@ class RoutingStatsModule:
         # the sum_e n_e == k * N check of the last *committed* step: kept with last_metrics (rank-private state
         # that a shadow exit or a resume restores), so it never describes a trial or a rejected step
         self.last_check: dict[str, Any] | None = None
-        # the same check for the step in flight, set by ``after_backward`` whether or not the step ends up
-        # committed (a step rejected for a non-finite gradient has been counted and checked). Not state: a
-        # driver resets it before each step and reads it right after; it is None until the check has run.
-        self.attempt_check: dict[str, Any] | None = None
+        # the same check for the attempt in flight, set by ``after_backward`` whether or not the attempt ends up
+        # committed (a step rejected for a non-finite gradient has been counted and checked). Read it once with
+        # :meth:`pop_attempt_check` (a consume-once read: the next call returns ``None`` until another attempt
+        # has run its check, so a zero-token step, which never reaches the check, reads ``None``). Not state:
+        # restoring module state (shadow exit, checkpoint load) discards an unread one.
+        self._attempt_check: dict[str, Any] | None = None
 
     # ---- ResearchModule state ----------------------------------------------------------------
     def state_dict(self) -> dict[str, torch.Tensor]:
         return {"exposure": self.exposure.clone(), "consumed_prev": self.consumed_prev.clone()}
+
+    def pop_attempt_check(self) -> dict[str, Any] | None:
+        """The ``sum_e n_e == k * N`` check of the attempt that ran since the last call (``None`` if none did).
+
+        Consume-once: a reader that calls it after every ``train_step`` (and before the first one) gets exactly the
+        attempt it asked about, accepted or rejected for a non-finite gradient; an attempt that never reached the
+        check (no valid token) reads ``None``. The committed step's check stays in ``last_check``."""
+        check, self._attempt_check = self._attempt_check, None
+        return check
 
     def load_state_dict(self, state: dict[str, torch.Tensor]) -> None:
         if set(state) != {"exposure", "consumed_prev"}:
@@ -109,6 +120,9 @@ class RoutingStatsModule:
         self.exposure = state["exposure"].detach().clone().to(torch.float64).cpu()
         self.consumed_prev = state["consumed_prev"].detach().clone().to(torch.int64).cpu()
         self._pending = None
+        self._attempt_check = (
+            None  # a restore (shadow exit, checkpoint load) discards an unread attempt
+        )
 
     def rank_state_dict(self) -> dict[str, Any]:
         # the last committed step's telemetry (derived from reduced stats, so identical on every rank): kept
@@ -120,6 +134,7 @@ class RoutingStatsModule:
 
     def load_rank_state_dict(self, state: dict[str, Any]) -> None:
         self.last_metrics = dict(state.get("last_metrics", {}))
+        self._attempt_check = None
         check = state.get("last_check")  # absent in checkpoints written before T-0008
         self.last_check = None if check is None else dict(check)
 
@@ -177,7 +192,7 @@ class RoutingStatsModule:
                 f"sum_e n_e != k*N: layers {self.layers} sums {sums.tolist()} vs k*N = {want} "
                 f"(k={self.top_k}, N={ctx.n_tokens})"
             )
-        self.attempt_check = check
+        self._attempt_check = check
         self._pending = (counts, self._telemetry(counts, ctx) if self.telemetry else {}, check)
 
     def after_commit(self, runner: Runner, ctx: StepContext) -> None:

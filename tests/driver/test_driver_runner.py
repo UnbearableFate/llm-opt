@@ -284,3 +284,16 @@ def test_the_recipe_helper_still_refuses_a_hash_model_without_document_keys():
     runner = Runner(adapter, src, cfg, DistEnv())  # no recipe: no recorder, no keys
     with pytest.raises(ValueError, match="doc_key_fn"):
         ch.evaluate(runner, EVAL_IDS)
+
+
+def test_a_zero_token_step_does_not_read_the_previous_attempts_check():
+    """The check of an attempt that never reached it (no valid token) reads ``None``, not the last attempt's."""
+    probe = h.make_source(G=8)
+    probe.next_global_batch()
+    empty = probe.next_global_batch()  # the second global batch has no valid token
+    runner, module = h.make_common_runner(DistEnv(), policy="learned_top2", mb=2, empty_ids=empty)
+    first = runner.train_step()
+    assert first.accepted and module.pop_attempt_check()["n_tokens"] == first.n_tokens
+    zero = runner.train_step()
+    assert not zero.accepted and zero.reason == "no_valid_tokens"
+    assert module.pop_attempt_check() is None

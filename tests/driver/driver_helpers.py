@@ -131,3 +131,26 @@ def assert_bitwise_equal_states(a: Path, b: Path) -> dict[str, Any]:
         ra, rb = load_rank_state(ca, rank), load_rank_state(cb, rank)
         assert ra["modules"] == rb["modules"], f"rank {rank}: module private state differs"
     return rep
+
+
+def inject_nan_gradient(monkeypatch, step: int) -> None:
+    """Make the ``step``-th executed training step see a NaN gradient (after backward, before the finiteness
+    check) in every Runner that ``assemble.build_runner`` builds from now on."""
+    from physopt.experiments import assemble
+
+    original = assemble.build_runner
+
+    def wrapped(*args, **kwargs):
+        asm = original(*args, **kwargs)
+        seen = {"n": 0}
+
+        def inject(runner, ctx):
+            seen["n"] += 1
+            if seen["n"] == step:
+                grad = next(p for p in runner.adapter.params if p.grad is not None).grad
+                grad.view(-1)[0] = float("nan")
+
+        asm.runner.add_post_backward_hook(inject)
+        return asm
+
+    monkeypatch.setattr(assemble, "build_runner", wrapped)

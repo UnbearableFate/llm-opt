@@ -205,29 +205,11 @@ def test_the_bias_moves_only_on_successful_steps_through_the_driver(tmp_path, mo
 def test_a_step_rejected_for_a_nonfinite_gradient_keeps_its_own_count_check(tmp_path, monkeypatch):
     """RV-0022#F8: the check ran on the rejected attempt (it was counted); its row keeps it. The telemetry of a
     rejected step stays null."""
-    from physopt.experiments import assemble
-
     spec = load_runspec(
         dh.REPO / dh.cfg("cpu_ref_tiny_adamw"),
         ["runtime.nonfinite_policy=reject", "protocol.steps=3"],
     )
-    original = assemble.build_runner
-
-    def with_nan_on_step_two(*args, **kwargs):
-        asm = original(*args, **kwargs)
-        seen = {"n": 0}
-
-        def inject(runner, ctx):
-            seen["n"] += 1
-            if seen["n"] == 2:  # after backward, before the finiteness check
-                next(p for p in runner.adapter.params if p.grad is not None).grad.view(-1)[0] = (
-                    float("nan")
-                )
-
-        asm.runner.add_post_backward_hook(inject)
-        return asm
-
-    monkeypatch.setattr(assemble, "build_runner", with_nan_on_step_two)
+    dh.inject_nan_gradient(monkeypatch, 2)
     out = driver.run_training(
         spec, DistEnv(), root=tmp_path / "runs", ledger=RunLedger(tmp_path / "l.jsonl")
     )

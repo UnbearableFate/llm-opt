@@ -140,3 +140,37 @@ def test_the_routing_check_of_a_shadow_step_does_not_leak_out():
         out["trial_n"] == out["inside_n"] != out["before_n"]
     )  # the trial differs from the real step
     assert out["restored"] and out["sums_ok"]
+
+
+def job_attempt_scope(env, *, ckpt_dir):
+    """``pop_attempt_check``: consume-once, discarded by a shadow exit and by a checkpoint load."""
+    from physopt.runtime.checkpoint import load_checkpoint, save_checkpoint
+
+    asm = assembled(env, "cpu_moe_tiny32k_top2_adamw_torch", SYNTHETIC_TOP2)
+    runner, routing = asm.runner, asm.routing
+    out = {"fresh": routing.pop_attempt_check()}
+    real = runner.train_step()
+    first = routing.pop_attempt_check()
+    out["real"] = (first or {}).get("n_tokens") == real.n_tokens
+    out["consumed"] = routing.pop_attempt_check()
+    # a real step, left unread, then a shadow trial: the exit restores the state and drops the unread check
+    real2 = runner.train_step()
+    with runner.shadow():
+        trial = runner.train_step()
+    out["after_shadow"] = routing.pop_attempt_check()
+    out["last_is_real"] = routing.last_check["n_tokens"] == real2.n_tokens != trial.n_tokens
+    # a checkpoint load into the used Runner drops an unread attempt as well and restores the committed check
+    ckpt = save_checkpoint(runner, ckpt_dir)
+    saved = dict(routing.last_check)
+    runner.train_step()  # leaves an unread attempt (and moves last_check on)
+    load_checkpoint(runner, ckpt)
+    out["after_load"] = routing.pop_attempt_check()
+    out["load_restores_last_check"] = routing.last_check == saved
+    return out
+
+
+def test_the_attempt_check_is_scoped_to_its_attempt(tmp_path):
+    (out,) = h.run_ranks(job_attempt_scope, 1, ckpt_dir=str(tmp_path / "ck"))
+    assert out["fresh"] is None and out["real"] and out["consumed"] is None
+    assert out["after_shadow"] is None and out["last_is_real"]
+    assert out["after_load"] is None and out["load_restores_last_check"]

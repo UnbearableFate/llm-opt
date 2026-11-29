@@ -359,10 +359,26 @@ def run_training(
                 break
 
             if routing is not None:
-                routing.attempt_check = (
-                    None  # set by the step's own count check, if that step reaches it
-                )
-            result = runner.train_step()
+                routing.pop_attempt_check()  # nothing unread may be taken for this attempt's check
+            try:
+                result = runner.train_step()
+            except NonFiniteStepError:
+                # ``fail_run``: the attempt was counted and checked before it was found non-finite; its row is
+                # written before the run ends (the error is handled below, the run still fails)
+                if routing is not None and run.writer:
+                    check = routing.pop_attempt_check()
+                    run.metric(
+                        {
+                            "step": clock.successful_steps,
+                            "accepted": False,
+                            "reason": "nonfinite",
+                            "n_tokens": check["n_tokens"] if check else None,
+                            "sampled": False,
+                            "routing_check": check,
+                            **({"routing": None} if spec.runtime.routing_telemetry else {}),
+                        }
+                    )
+                raise
             consecutive_rejects = 0 if result.accepted else consecutive_rejects + 1
             index = clock.successful_steps + clock.rejected_steps
             if run.writer:
@@ -403,7 +419,7 @@ def run_training(
                             "n_tokens": result.n_tokens,
                         }
                     record["sampled"] = sampled
-                    record["routing_check"] = routing.attempt_check
+                    record["routing_check"] = routing.pop_attempt_check()
                     if spec.runtime.routing_telemetry:
                         record["routing"] = routing.metrics() if result.accepted else None
                 if record:

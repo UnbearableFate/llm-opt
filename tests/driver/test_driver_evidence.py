@@ -10,6 +10,7 @@ import torch
 from physopt.data.tokenizer import EOS_ID
 from physopt.experiments import assemble, driver
 from physopt.experiments import models as model_registry
+from physopt.experiments.ledger import RunLedger
 from physopt.experiments.runspec import load_runspec
 from physopt.recipes.common_hypotheses import dataset_spans, sequence_group_key_fn
 from physopt.runtime.checkpoint import load_rank_state
@@ -118,3 +119,44 @@ def test_hash_assembly_refuses_data_without_document_boundaries(name, monkeypatc
     assert hasattr(source, "dataset") and not hasattr(synthetic, "dataset")
     with pytest.raises(ValueError, match="no sequence-level fallback"):
         assemble._hash_doc_key_fn(synthetic)
+
+
+@pytest.mark.parametrize("config", ["cpu_ref_tiny_adamw", "cpu_moe_tiny32k_hash_adamw_torch"])
+def test_fail_run_writes_the_rejected_attempts_row_and_the_run_still_fails(
+    config, tmp_path, monkeypatch
+):
+    """RV-0025#F1: with the shipped ``nonfinite_policy: fail_run`` the error leaves ``train_step`` before any row is
+    written. The attempt was counted and checked, so its row (check kept, telemetry null) is written first; the
+    run ends as failed all the same."""
+    monkeypatch.chdir(dh.REPO)
+    spec = load_runspec(dh.REPO / dh.cfg(config), ["protocol.steps=3"])
+    assert spec.runtime.nonfinite_policy == "fail_run"
+    dh.inject_nan_gradient(monkeypatch, 2)
+    out = driver.run_training(
+        spec, DistEnv(), root=tmp_path / "runs", ledger=RunLedger(tmp_path / "l.jsonl")
+    )
+    assert not out.ok and out.exit_reason == "nonfinite_fail_run"
+    m = dh.manifest(out.run_dir)
+    assert m["status"] == "failed" and m["final_clock"]["rejected_steps"] == 1
+    assert any(e["event"] == "run_failed" for e in dh.events(out.run_dir))
+    rows = dh.metrics(out.run_dir)
+    assert [r["accepted"] for r in rows] == [True, False]
+    rejected = rows[1]
+    assert rejected["reason"] == "nonfinite" and rejected["n_tokens"] > 0
+    chk = rejected["routing_check"]
+    assert chk["ok"] and chk["n_tokens"] == rejected["n_tokens"]
+    assert chk["layer_sums"] == [2.0 * rejected["n_tokens"]] * len(chk["layer_sums"])
+    assert rejected["routing"] is None  # telemetry belongs to committed steps
+    assert rows[0]["routing"] and rows[0]["routing_check"]["ok"]
+
+
+def test_a_dense_fail_run_is_unchanged(tmp_path, monkeypatch):
+    """No routing module: a Dense run that fails on a non-finite gradient writes the same rows as before."""
+    monkeypatch.chdir(dh.REPO)
+    spec = load_runspec(dh.REPO / dh.cfg("cpu_dense_tiny32k_adamw_torch"), ["protocol.steps=3"])
+    dh.inject_nan_gradient(monkeypatch, 2)
+    out = driver.run_training(
+        spec, DistEnv(), root=tmp_path / "runs", ledger=RunLedger(tmp_path / "l.jsonl")
+    )
+    assert not out.ok and out.exit_reason == "nonfinite_fail_run"
+    assert [r["accepted"] for r in dh.metrics(out.run_dir)] == [True]
