@@ -144,6 +144,29 @@ def test_hash_routing_requires_a_document_key_function():
     )
 
 
+def test_dataset_spans_names_a_missing_dataset():
+    import numpy as np
+
+    from physopt.data import SequenceDataset
+    from physopt.data.splits import encode_sample_id
+
+    tokens = np.arange(40, dtype=np.uint16)
+    ds = SequenceDataset(
+        tokens,
+        np.array([0, 40]),
+        np.zeros(1, dtype=np.int32),
+        ["g"],
+        split="train",
+        domain_id=0,
+        seq_len=8,
+        fingerprint="fp",
+    )
+    spans = dataset_spans(ds)
+    assert len(spans(encode_sample_id("train", 0, 8, 1))) >= 1
+    with pytest.raises(KeyError, match="pass every dataset"):
+        spans(encode_sample_id("dev", 0, 8, 1))  # a dev id with only the train dataset registered
+
+
 def test_dataset_spans_give_exact_per_document_keys_whatever_the_sequence_cut():
     import numpy as np
 

@@ -121,14 +121,23 @@ def sequence_group_key_fn() -> DocKeyFn:
 
 def dataset_spans(*datasets: Any) -> SpanFn:
     """``spanned(sample_id)`` from ``physopt.data.SequenceDataset`` objects: the int63 group hashes of every
-    document the sequence touches, in order (what ``group_id`` already is for the first document)."""
+    document the sequence touches, in order (what ``group_id`` already is for the first document). Pass **every**
+    dataset whose sample ids will be looked up (train and dev for evaluation): ids are matched on
+    ``(split, domain, seq_len)`` and an unknown one raises ``KeyError`` naming the missing dataset."""
     from physopt.data.splits import decode_sample_id, hash63
 
     by_key = {(d.split, d.domain_id, d.seq_len): d for d in datasets}
 
     def spans(sample_id: int) -> list[int]:
         split, domain, seq_len, index = decode_sample_id(sample_id)
-        return [hash63(g) for g in by_key[(split, domain, seq_len)].spanned_groups(index)]
+        try:
+            ds = by_key[(split, domain, seq_len)]
+        except KeyError:
+            raise KeyError(
+                f"dataset_spans has no dataset for sample {sample_id} (split {split!r}, domain {domain}, "
+                f"seq_len {seq_len}): pass every dataset whose sample ids are used, e.g. train and dev"
+            ) from None
+        return [hash63(g) for g in ds.spanned_groups(index)]
 
     return spans
 

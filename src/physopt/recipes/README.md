@@ -98,7 +98,9 @@ runner, routing = build_common_runner(
     source,
     common_runner_config(microbatch_size=4, lr=3e-4, target_tokens=T),
     env,
-    doc_key_fn=make_doc_key_fn(eos_id=2, spanned=dataset_spans(train_ds)),  # required for hash
+    doc_key_fn=make_doc_key_fn(
+        eos_id=2, spanned=dataset_spans(train_ds, dev_ds)
+    ),  # required for hash; pass EVERY dataset whose sample ids are used (train and dev)
 )
 dev = evaluate(runner, dev_ids)  # not runner.evaluate: it has no document keys
 
@@ -107,7 +109,12 @@ from physopt.recipes.reference_reproduction import build_reference_runner, refer
 
 adapter = build_reference("mechanism", device="cuda")  # tfg tier name or a tfg.tier.Tier
 runner, bias_module, clip = build_reference_runner(
-    adapter, source, reference_runner_config(...), env, partition="adamw", muon_lr=None  # muon_lr: Muon's own peak rate
+    adapter,
+    source,
+    reference_runner_config(...),
+    env,
+    partition="adamw",
+    muon_lr=None,  # muon_lr: Muon's own peak rate
 )
 ```
 
