@@ -33,10 +33,13 @@ two spectra, σ 0 and 1e-2). Not evidence; they shaped the design:
 ## Step 2 (now): E-0007, momentum stage — task T-0020
 
 Design, readings and the pre-registered rule: src/physopt/configs/h05_p0/DESIGN.md (branch sr/T-0020).
-Exact and estimated groups × controller variants `doc` (PRIMARY: § 2.4 as written) and `open` (mechanism
-probe: lowest controllability check 0.05, no cap, no transient gate); baselines mzero, LR ×1.5/×2, Anderson,
-same-norm random pulses; sets main (432 cells), iso, n2 (noise re-excitation), n3 (near-orthogonal actuator);
-20 instances per cell; about 0.3 cpu·h.
+Exact and estimated groups × controller variants `doc` (PRIMARY: § 2.4 as written, cap 0.1·max(‖m‖, warm-up
+RMS)), `doc_cur` (cap on the current norm only, reported) and `open` (mechanism probe: lowest controllability
+check 0.05, no cap, no transient gate); baselines mzero, LR ×1.5/×2, Anderson, same-norm random pulses; sets
+main (432 cells), iso, n2 (noise re-excitation), n3 (near-orthogonal actuator); 20 instances per cell; about
+0.3 cpu·h. After RV-0014 the rule judges the policy over all open instances (censored time, prep charged to
+refusals), counts only resolved estimated modes, uses time-to-target only (fixed horizon descriptive), and
+qualifies each negative instance by ground truth (≥ 20 per set).
 
 Why `doc` is primary (route decision): the hypothesis tests the doc's algorithm, and P1 is planned with the same
 controller (cap 0.1, 0.05/0.2 only at its calibration point). Choosing a relaxed variant after the trials showed
