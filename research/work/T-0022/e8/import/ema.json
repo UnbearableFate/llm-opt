@@ -1,0 +1,48 @@
+{
+ "status": "complete",
+ "arm": "ema",
+ "seed": 100,
+ "commit": "619fd761203a9be99241b53bd369709103f04490",
+ "config": {
+  "cells": "SEP",
+  "fits": {
+   "U": {
+    "n": 8,
+    "cv": "free5",
+    "models": [
+     "nomem",
+     "ema"
+    ]
+   },
+   "Kx": {
+    "n": 8,
+    "cv": "free5",
+    "models": [
+     "nomem",
+     "ema"
+    ]
+   }
+  }
+ },
+ "split": "synthetic",
+ "metrics": {
+  "n_rows": 6080,
+  "n_seeds": 20,
+  "n_nonfinite_total": 0.0,
+  "n_numerical_failures_overall": 0
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0022/e8/runs.csv.gz"
+  },
+  {
+   "path": "research/work/T-0022/e8/result.json"
+  },
+  {
+   "path": "research/work/T-0022/e8/summary.md"
+  },
+  {
+   "path": "research/work/T-0022/e8/provenance.json"
+  }
+ ]
+}
