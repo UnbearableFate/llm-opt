@@ -1,0 +1,119 @@
+# H04-P0 (H-0014) learned antisymmetric cross-block coupling on two-block quadratics: experiment manifest.
+# Code: src/physopt/experiments/h04_p0.py. Plan and pre-registered rule: research/work/T-0015/plan.md (T-0015 branch).
+# Pure numpy float64 on CPU; no data split (synthetic instances).
+experiment: E-0005
+hypothesis: H-0014
+system: >-
+  L = theta^T H theta / 2, theta in R^d split into two blocks of d/2; H = O diag(lambda) O^T, lambda_k =
+  kappa^{-k/(d-1)} on random eigen-slots, O = blockdiag(O1, O2) G(phi) (G rotates slot i with slot h+i by phi);
+  theta0 = O lambda^{-1/2} z (equal expected loss per eigenmode); g = H theta + sigma xi (xi shared by the arms of a
+  cell; independent draws for every probe evaluation); m' = beta m + (1-beta) g; delta_base = -eta m'; P = I.
+  Coupled arms add delta_rot = -eta D A_C D^T g, A_C = [[0, C], [-C^T, 0]], in the control segments of the
+  section-2 identify-control cycle (warm-up 256; basis from the last 128 displacements, top-r per block; W = 256 r
+  identification steps with C = 0 and paired probes every 32 steps; R fit (6r) and held-out check (2r); C fitted
+  on the projected model over a horizon of W steps, ||C||_2 <= c_max, 4 restarts x 20 projected-gradient steps;
+  accepted if the held-out predicted objective improves >= 5 % and transient amplification <= 1.2x; C held for W
+  steps; next cycle only if it completes before step 5000).
+grid:
+  deterministic: {d: [2, 16, 64, 128], kappa: [10, 100, 1000, 10000], phi: [0, pi/8, pi/4],
+                  eta_lambda_max: [0.05, 0.2, 0.5, 1.0], sigma: [0]}          # 192 cells
+  noise: {d: [16, 64], kappa: [10, 100, 1000, 10000], phi: [0, pi/4], eta_lambda_max: [0.2, 1.0],
+          sigma: [0.001, 0.01]}                                                # 64 cells
+  instances: >-
+    20 per cell (index 0-19; the same index gives the same O1, O2, slot permutation and z for every kappa, phi,
+    eta, sigma); r = 2 (d = 2 has r = 1); T_max = 5000 steps; target L/L0 <= 1e-3
+calibrated_constants:   # chosen on dev instances 1000-1019 (T-0018 trials), frozen here
+  horizon: W (512 for r = 2, 256 for r = 1)
+  c_max: 5   # dev pass cells (sigma 0, d >= 16, eta >= 0.2; 24 cells): c_max 2 -> 9, 5 -> 15, 20 -> 11
+  rot_cap: none (1e9)
+  section_2_values_kept: {probe_every: 32, perturbation: 0.1 x mean update norm of the last 32 steps,
+                          val_err_max: 0.25, cond_max: 1e4, neg_frac_max: 0.1, lambda_R: 1e-3, mu: 1e-3,
+                          gamma: 1 %, improve_min: 0.05, amp_max: 1.2}
+arms:
+  - name: mom_b{beta}
+    what: >-
+      no coupling, EMA momentum beta in {0, 0.5, 0.8, 0.9, 0.95, 0.98, 0.99} at the same eta; mom_b0.9 is the
+      uncoupled base (none); mom* = per-cell best beta by median steps-to-target, then median final loss (chosen on
+      the evidence instances, which favours the control)
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: base}
+  - name: est
+    what: section-2 cycle with R fitted from the paired probes (the method)
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: est, beta: 0.9, probe_noise: independent}
+  - name: exact
+    what: the same cycle with R = D^T H D (exact response; no probes)
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: exact, beta: 0.9}
+  - name: rand
+    what: >-
+      the same cycle (own basis); C Gaussian with the Frobenius norm of est's C in that cycle, active exactly in
+      the cycles where est accepted
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: rand, beta: 0.9, matched_to: est}
+  - name: rms
+    what: >-
+      no coupling; step size eta x ||delta_base + delta_rot|| / ||delta_base|| of the est run, step by step
+      (matched total update RMS)
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: rms, beta: 0.9, matched_to: est}
+  - name: est_bstar
+    what: secondary - est on the base momentum beta* of mom*
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: est, beta: beta_star}
+  - name: est_doc
+    what: secondary - est with the section-2 first-version constants (horizon 8, c_max 0.2, rot_cap 0.25)
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: est, beta: 0.9, horizon: 8, c_max: 0.2, rot_cap: 0.25}
+  - name: est_common
+    what: >-
+      secondary - est whose +- probes share one noise draw (a fixed probe batch cancels additive noise);
+      identical to est when sigma = 0
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: est, beta: 0.9, probe_noise: common}
+metrics:
+  - >-
+    per run and instance - steps to L/L0 <= 1e-3 (not reached recorded, never extrapolated), gradient evaluations
+    to target (probes counted), log10 L/L0 at 5000, noise floor (median log10 L/L0 over the last 500 steps), max
+    update norm, divergence (L/L0 > 1e30), rotation/base norm ratio, cap-hit fraction
+  - per cycle (coupled arms) - accepted, rejection reason, ||C||_F, predicted gain, R held-out error
+criteria:
+  speedup: >-
+    per instance, X over Y: t_Y / t_X if both reach the target, else P_X / P_Y at step 5000 with
+    P = min(-ln(L/L0), ln 1000) (divergence: P <= 0); per cell S = median over the 20 instances, wins = count > 1
+  better: S >= 1.10 and wins >= 15 of 20
+  close: S(est over exact) >= 1/1.10
+  pass_cell: close(est, exact) and est better than rand, mom* and rms
+  G1: sigma = 0 pass cells with d >= 16 and eta lambda_max >= 0.2 cover >= 2 kappa values and >= 2 values of d
+  G2: sigma = 1e-3 pass cells cover >= 2 kappa values
+  status: >-
+    G1 and G2 -> supported; not G1 -> challenged (no learned advantage over random C / tuned momentum / matched
+    update RMS); G1 and not G2 -> challenged (the advantage does not survive probe estimation under noise; the
+    summary states whether exact still passes there)
+secondary:
+  - D1 exact-response pass cells by kappa (sigma 0 and 1e-3); est vs exact gap
+  - D2 sigma = 1e-2 pass cells
+  - D3 est_bstar vs mom* (rotation on top of the tuned momentum)
+  - D4 est_doc vs none (section-2 first-version constants)
+  - D5 est_common vs exact and mom* in the noise cells (probe noise cancelled within a pair)
+  - D6 acceptance and rejection reasons, ||C||, rotation/base norm ratio, R error; evaluation-count speedup of est
+    over mom* (probe cost counted)
+  - D7 d = 2 cells - 2-D mode decay; learned C equals random C there by symmetry (not gate cells)
+interpretation_limit: >-
+  P = I only (a varying preconditioner is a later step); the noise model draws independent noise for each probe
+  evaluation, the pessimistic case for the estimator (D5 shows the shared-draw case); constants were calibrated on
+  dev instances because the section-2 first-version values never accept a controller here (D4 records that).
+estimate: "1.2 cpu·h (pilot timing - d=128 cell ~45 s, d=64 ~17 s, d=16 ~7 s; 4 workers ~20 min wall)"
+run_order: [det, noise]
+stop_when: both parts ran once (one retry in a fresh OUT for an infrastructure failure); then summarize --out OUT
+output: >-
+  a fresh OUT per attempt outside the repository (BRIEF.md); per-cell JSON/npz stay under OUT; copy summary.json,
+  summary.md, runs.csv.gz and provenance_{det,noise}.json into research/work/T-0018/e5/
