@@ -18,7 +18,10 @@ then a control segment of W steps with C fixed; then a new basis):
     est    R fitted by ridge regression from paired probes +-eps D q_j every 32 steps (6r fit, 2r held out)
     exact  R = D^T H D (exact response; no probes)
     rand   C random with the Frobenius norm of the est arm's C, active in the cycles where est accepted C
-    rms    no coupling; step size eta * ||delta_base + delta_rot|| / ||delta_base|| of the est run, step by step
+    rms    no coupling; on the steps where est rotated, an update of exactly est's total update norm
+           ||delta_base + delta_rot|| along this run's own -m (matched total update RMS, per instance)
+    rms_ratio  secondary: on those steps this run's own base step times est's ratio ||delta_base + delta_rot|| /
+           ||delta_base|| (the same per-step norm factor, not the same norm)
     mom_b  no coupling, base momentum beta in BETAS (mom_b0.9 is the uncoupled base "none")
     est_bstar  est on the per-cell best momentum beta* (secondary)
 
@@ -79,6 +82,11 @@ W_PER_RANK = 256  # identification length W = 256 r, control segment the same le
 STATE_EVERY = 8  # calibration states (s, b) recorded every 8 steps of the identification segment
 STATE_VAL_FRAC = 0.25  # last quarter of the states validates the controller
 PERT_FRAC = 0.1  # probe eps = 0.1 x mean ||delta|| over the last 32 steps
+LIN_SCALES = (
+    0.5,
+    2.0,
+)  # section 2.2: confirm the linear range at 0.05 and 0.2 x update norm, once per cycle
+LIN_TOL = 0.25  # reject the cycle if a rescaled response differs from the 0.1x one by more than this (relative)
 VAL_ERR_MAX = 0.25
 COND_MAX = 1e4
 NEG_FRAC_MAX = 0.1
@@ -90,7 +98,9 @@ PGD_ITERS = 20
 N_RESTARTS = 4
 IMPROVE_MIN = 0.05
 AMP_MAX = 1.2
-# c_max calibrated on dev instances 1000-1019 (pass cells of 24: c_max 2 -> 9, 5 -> 15, 20 -> 11)
+# c_max calibrated on dev instances 1000-1019, 24 gate-type cells. First design: pass cells 2 -> 9, 5 -> 15,
+# 20 -> 11. After RV-0016 (rms matched to est's total update norm): 0 / 0 / 0, cells meeting every pass
+# condition except matched RMS 12 / 20 / 19, so c_max stays 5.
 C_MAX = 5.0
 ROT_CAP = 1e9  # no relative cap (the section-2 value 0.25 is the est_doc arm)
 
@@ -297,6 +307,9 @@ def fit_controller(s_fit, b_fit, s_val, b_val, rr, eta, beta, cmax, rng, horizon
     with np.errstate(over="ignore", invalid="ignore"):
         jv0, amp0 = model_rollout(zero, s_val, b_val, rs, mm, eta, beta, horizon)
         jv, amp = model_rollout(best_c, s_val, b_val, rs, mm, eta, beta, horizon)
+        jv = jv + gamma * (best_c**2).sum(
+            (1, 2)
+        )  # the fitted objective, penalty included (C = 0 has none)
         gain = np.where(jv0 > 0, 1.0 - jv / np.maximum(jv0, 1e-300), 0.0)
     gain = np.where(np.isfinite(gain), gain, -np.inf)
     amp_bad = ~np.isfinite(amp) | ~np.isfinite(amp0) | (amp > AMP_MAX * amp0)
@@ -340,6 +353,17 @@ def fit_response(u, y, r):
 
 
 # ---------------------------------------------------------------- one arm of one cell (all instances at once)
+def _probe_pair(hh, th, pert, dd, sigma, prng, probe_noise):
+    """y = D^T (g(theta + pert) - g(theta - pert)) / 2. 'common': the pair shares one noise draw, as two gradient
+    evaluations on the same fixed probe batch do (additive noise cancels); 'indep': independent draws (stress)."""
+    n, d = th.shape
+    xi_p = prng.standard_normal((n, d))
+    xi_m = xi_p if probe_noise == "common" else prng.standard_normal((n, d))
+    gp = np.einsum("nij,nj->ni", hh, th + pert) + sigma * xi_p
+    gm = np.einsum("nij,nj->ni", hh, th - pert) + sigma * xi_m
+    return 0.5 * np.einsum("ndk,nd->nk", dd, gp - gm)
+
+
 def simulate(
     hh,
     th0,
@@ -354,10 +378,12 @@ def simulate(
     horizon=None,
     ref=None,
     curve_every=50,
-    probe_noise="indep",
+    probe_noise="common",
 ):
-    """Run one arm. mode: 'base' (momentum only), 'exact', 'est', 'rand', 'rms'. ref: the est run's record
-    (needed by 'rand' and 'rms'). Returns per-instance results and, for est, the record used by rand / rms."""
+    """Run one arm. mode: 'base' (momentum only), 'exact', 'est', 'rand', 'rms', 'rms_ratio'. ref: the coupled
+    run the control is matched to ('rand': its accepted cycles and ||C||_F; 'rms': its per-step total update norm
+    on the steps where it rotated; 'rms_ratio': its per-step total/base norm factor on those steps). Runs return
+    'upd_norm' and 'base_norm' (T, n; base = the plain momentum step eta ||m||), coupled runs also 'rot_on'."""
     cmax = C_MAX if cmax is None else cmax
     rot_cap = ROT_CAP if rot_cap is None else rot_cap
     n, d = th0.shape
@@ -377,15 +403,24 @@ def simulate(
     recent = np.zeros((PROBE_EVERY, n))
     t_hit = np.full(n, -1)
     evals_hit = np.full(n, -1)
-    evals = np.zeros(n, dtype=np.int64)
+    evals_hit_sched = np.full(n, -1)
+    evals = np.zeros(n, dtype=np.int64)  # executed gradient evaluations (training + probes)
+    drift = np.zeros(
+        n, dtype=np.int64
+    )  # scheduled drift-check probes of the control segments (not simulated)
+    at_budget = np.full(
+        n, np.nan
+    )  # log10 L/L0 when executed + scheduled evaluations first reach T_MAX
     frozen = np.zeros(n, dtype=bool)
     diverged = np.zeros(n, dtype=bool)
     max_upd = np.zeros(n)
     tail = []
     n_curve = T_MAX // curve_every + 1
     curve = np.zeros((n, n_curve))
-    curve[:, 0] = 0.0
-    ratio = np.ones((T_MAX, n)) if mode == "est" else None
+    coupled = mode in ("est", "exact")
+    upd_norm = np.zeros((T_MAX, n))
+    base_norm = np.zeros((T_MAX, n))
+    rot_on = np.zeros((T_MAX, n), dtype=bool) if coupled else None
     cyc_log = []
     cap_steps = np.zeros(n)
     rot_steps = np.zeros(n)
@@ -401,6 +436,7 @@ def simulate(
             cyc = start_set[t]
             dd = basis(disp, d, r)
             st_s, st_b, pu, py = [], [], [], []
+            lin_err = np.zeros(n)
             c_act = np.zeros((n, r, r))
             active = np.zeros(n, dtype=bool)
             c0 = t
@@ -411,12 +447,8 @@ def simulate(
             s_all, b_all = np.stack(st_s, 1), np.stack(st_b, 1)
             nk = s_all.shape[1]
             nv = round(nk * STATE_VAL_FRAC)
-            sf, bf, sv_, bv = (
-                s_all[:, : nk - nv],
-                b_all[:, : nk - nv],
-                s_all[:, nk - nv :],
-                b_all[:, nk - nv :],
-            )
+            sf, bf = s_all[:, : nk - nv], b_all[:, : nk - nv]
+            sv_, bv = s_all[:, nk - nv :], b_all[:, nk - nv :]
             info = {"cycle": cyc, "start": c0}
             if mode == "exact":
                 rr = np.swapaxes(dd, 1, 2) @ hh @ dd
@@ -425,18 +457,22 @@ def simulate(
             elif mode == "est":
                 u, y = np.stack(pu, 2), np.stack(py, 2)
                 rr, ok_r, err, cond = fit_response(u, y, r)
-                info["r_err"], info["r_cond"] = err, cond
+                info["r_err"], info["r_cond"], info["lin_err"] = err, cond, lin_err
             if mode in ("exact", "est"):
                 hz = horizon if horizon is not None else (w if HORIZON is None else HORIZON)
                 c_fit, acc, reason, diag = fit_controller(
                     sf, bf, sv_, bv, rr, eta, beta, cmax, crng, hz
                 )
+                if mode == "est":
+                    reason = np.where(
+                        lin_err > LIN_TOL, 6, reason
+                    )  # perturbation-scale check (section 2.2)
                 reason = np.where(ok_r, reason, 1)
-                acc = acc & ok_r
+                acc = reason == 0
                 c_act = np.where(acc[:, None, None], c_fit, 0.0)
                 info.update(diag)
                 info["reason"] = reason
-            else:  # rand: the est run's acceptance and norm for this cycle
+            else:  # rand: the reference run's acceptance and norm for this cycle
                 ref_cyc = ref["cycles"][cyc]
                 g0 = rrng.standard_normal((n, r, r))
                 cn = ref_cyc["c_fro"]
@@ -457,26 +493,42 @@ def simulate(
         if in_id and (t - c0) % STATE_EVERY == 0:
             st_s.append(np.einsum("ndk,nd->nk", dd, g))
             st_b.append(np.einsum("ndk,nd->nk", dd, m))
-        if mode == "est" and dd is not None and (in_id or in_ctrl) and (t - c0) % PROBE_EVERY == 0:
-            live = ~frozen
-            evals += (
+        live = ~frozen
+        if mode == "est" and in_id and (t - c0) % PROBE_EVERY == 0:
+            q = prng.standard_normal((n, 2 * r))
+            q /= np.linalg.norm(q, axis=1, keepdims=True)
+            eps = PERT_FRAC * recent.mean(0)
+            dq = np.einsum("ndk,nk->nd", dd, q)
+            y1 = _probe_pair(hh, th, eps[:, None] * dq, dd, sigma, prng, probe_noise)
+            py.append(y1)
+            pu.append(eps[:, None] * q)
+            evals += 2 * live
+            if t == c0:  # confirm the linear range at 0.5x and 2x of the probe size, once per cycle
+                den = np.maximum(np.linalg.norm(y1, axis=1), 1e-300)
+                for f in LIN_SCALES:
+                    yf = _probe_pair(hh, th, f * eps[:, None] * dq, dd, sigma, prng, probe_noise)
+                    lin_err = np.maximum(lin_err, np.linalg.norm(yf / f - y1, axis=1) / den)
+                lin_err = np.where(np.linalg.norm(y1, axis=1) > 0, lin_err, np.inf)
+                evals += 2 * len(LIN_SCALES) * live
+        if mode == "est" and in_ctrl and (t - c0) % PROBE_EVERY == 0:
+            drift += (
                 2 * live
-            )  # a paired probe costs two gradient evaluations (drift probes in control too)
-            if in_id:
-                q = prng.standard_normal((n, 2 * r))
-                q /= np.linalg.norm(q, axis=1, keepdims=True)
-                eps = PERT_FRAC * recent.mean(0)
-                pert = eps[:, None] * np.einsum("ndk,nk->nd", dd, q)
-                xi_p = prng.standard_normal((n, d))
-                xi_m = xi_p if probe_noise == "common" else prng.standard_normal((n, d))
-                gp = np.einsum("nij,nj->ni", hh, th + pert) + sigma * xi_p
-                gm = np.einsum("nij,nj->ni", hh, th - pert) + sigma * xi_m
-                py.append(0.5 * np.einsum("ndk,nd->nk", dd, gp - gm))
-                pu.append(eps[:, None] * q)
+            )  # drift check only (H is fixed here): counted as scheduled cost, not executed
 
         m_new = beta * m + (1 - beta) * g
-        step_eta = eta * (ref["ratio"][t] if mode == "rms" else 1.0)
-        d_base = -step_eta * m_new if np.ndim(step_eta) == 0 else -step_eta[:, None] * m_new
+        d_base = -eta * m_new
+        nb0 = np.linalg.norm(d_base, axis=1)  # the plain momentum step (before any norm matching)
+        if (
+            mode == "rms"
+        ):  # on the reference's rotating steps: its total update norm along this run's -m
+            on_ref = ref["rot_on"][t]
+            mn = np.linalg.norm(m_new, axis=1)
+            unit = m_new / np.maximum(mn, 1e-300)[:, None]
+            d_base = np.where(on_ref[:, None], -ref["upd_norm"][t][:, None] * unit, d_base)
+        elif mode == "rms_ratio":  # on the reference's rotating steps: its total/base norm factor
+            on_ref = ref["rot_on"][t]
+            fac = ref["upd_norm"][t] / np.maximum(ref["base_norm"][t], 1e-300)
+            d_base = np.where(on_ref[:, None], fac[:, None] * d_base, d_base)
         delta = d_base
         nb = np.linalg.norm(d_base, axis=1)
         if in_ctrl and active.any():
@@ -486,21 +538,20 @@ def simulate(
             nr = np.linalg.norm(d_rot, axis=1)
             scale = np.where(nr > rot_cap * nb, rot_cap * nb / np.maximum(nr, 1e-300), 1.0)
             d_rot = d_rot * scale[:, None]
-            on = active & (nr > 0)
+            on = active & (nr > 0) & live
             cap_steps += on & (scale < 1.0)
             rot_steps += on
             rot_norm_sum += np.where(on, np.linalg.norm(d_rot, axis=1), 0.0)
             base_norm_sum += np.where(on, nb, 0.0)
             delta = d_base + d_rot
-            if mode == "est":
-                ratio[t] = np.where(
-                    nb > 0, np.linalg.norm(delta, axis=1) / np.maximum(nb, 1e-300), 1.0
-                )
+            if coupled:
+                rot_on[t] = on
 
-        live = ~frozen
         th = np.where(live[:, None], th + delta, th)
         m = np.where(live[:, None], m_new, m)
         dn = np.where(live, np.linalg.norm(delta, axis=1), 0.0)
+        upd_norm[t] = dn
+        base_norm[t] = np.where(live, nb0, 0.0)
         max_upd = np.maximum(max_upd, dn)
         disp[t % DISP_WINDOW] = np.where(live[:, None], delta, 0.0)
         recent[t % PROBE_EVERY] = dn
@@ -518,23 +569,29 @@ def simulate(
             m = np.where(blown[:, None], 0.0, m)
             disp[:] = np.where(blown[None, :, None], 0.0, disp)
         rel = np.where(diverged, DIVERGE, rel)
+        log_rel = np.log10(np.maximum(rel, FREEZE))
         new_hit = (t_hit < 0) & (rel <= TARGET)
         t_hit = np.where(new_hit, t + 1, t_hit)
         evals_hit = np.where(new_hit, evals, evals_hit)
+        evals_hit_sched = np.where(new_hit, evals + drift, evals_hit_sched)
+        at_budget = np.where(np.isnan(at_budget) & (evals + drift >= T_MAX), log_rel, at_budget)
         frozen |= rel <= FREEZE
         if (t + 1) % curve_every == 0:
-            curve[:, (t + 1) // curve_every] = np.log10(np.maximum(rel, FREEZE))
+            curve[:, (t + 1) // curve_every] = log_rel
         if t >= T_MAX - 500:
-            tail.append(np.log10(np.maximum(rel, FREEZE)))
+            tail.append(log_rel)
 
     res = {
         "t_hit": t_hit,
         "evals_hit": evals_hit,
-        "log10_final": np.log10(np.maximum(rel, FREEZE)),
+        "evals_hit_sched": evals_hit_sched,
+        "log10_final": log_rel,
+        "log10_at_budget": np.where(np.isnan(at_budget), log_rel, at_budget),
         "diverged": diverged.astype(float),
         "floor": np.median(np.array(tail), axis=0),
         "max_update": max_upd,
         "evals_total": evals,
+        "evals_sched_total": evals + drift,
         "curve": curve,
         "cap_frac": np.where(rot_steps > 0, cap_steps / np.maximum(rot_steps, 1), np.nan),
         "rot_rel": np.where(
@@ -542,8 +599,10 @@ def simulate(
         ),
         "cycles": cyc_log,
     }
-    if mode == "est":
-        res["ratio"] = ratio
+    res["upd_norm"] = upd_norm
+    res["base_norm"] = base_norm
+    if coupled:
+        res["rot_on"] = rot_on
     return res
 
 
@@ -564,7 +623,7 @@ DOC_CONSTANTS = {
     "rot_cap": 0.25,
 }  # section 2 first-version values (secondary arm)
 ARMS = tuple(f"mom_b{b}" for b in BETAS) + (
-    "est", "exact", "rand", "rms", "est_bstar", "est_doc", "est_common",
+    "est", "exact", "rand", "rms", "rand_x", "rms_x", "est_bstar", "est_doc", "est_indep", "rms_ratio",
 )  # fmt: skip
 
 
@@ -577,19 +636,24 @@ def run_cell(cell: dict, first: int = EVIDENCE_FIRST, cmax=None, rot_cap=None) -
     kw = {"eta": eta, "sigma": sigma, "seeds": seeds, "cmax": cmax, "rot_cap": rot_cap}
     for b in BETAS:
         out[f"mom_b{b}"] = simulate(hh, th0, beta=b, mode="base", **kw)
-    out["est"] = simulate(hh, th0, beta=BETA_BASE, mode="est", **kw)
+    out["est"] = simulate(
+        hh, th0, beta=BETA_BASE, mode="est", **kw
+    )  # source probes: a pair shares its draw
     out["exact"] = simulate(hh, th0, beta=BETA_BASE, mode="exact", **kw)
     out["rand"] = simulate(hh, th0, beta=BETA_BASE, mode="rand", ref=out["est"], **kw)
     out["rms"] = simulate(hh, th0, beta=BETA_BASE, mode="rms", ref=out["est"], **kw)
+    out["rand_x"] = simulate(hh, th0, beta=BETA_BASE, mode="rand", ref=out["exact"], **kw)
+    out["rms_x"] = simulate(hh, th0, beta=BETA_BASE, mode="rms", ref=out["exact"], **kw)
+    out["rms_ratio"] = simulate(hh, th0, beta=BETA_BASE, mode="rms_ratio", ref=out["est"], **kw)
     bstar = best_beta(out)
     out["est_bstar"] = (
         simulate(hh, th0, beta=bstar, mode="est", **kw) if bstar != BETA_BASE else out["est"]
     )
     kw_doc = dict(kw, **DOC_CONSTANTS)
     out["est_doc"] = simulate(hh, th0, beta=BETA_BASE, mode="est", **kw_doc)
-    # secondary: the +- probes of a pair share their noise draw (a fixed probe batch); identical to est when sigma = 0
-    out["est_common"] = (
-        simulate(hh, th0, beta=BETA_BASE, mode="est", probe_noise="common", **kw)
+    # stress: independent noise draws for the + and - evaluations of a pair; identical to est when sigma = 0
+    out["est_indep"] = (
+        simulate(hh, th0, beta=BETA_BASE, mode="est", probe_noise="indep", **kw)
         if sigma > 0
         else out["est"]
     )
@@ -597,9 +661,15 @@ def run_cell(cell: dict, first: int = EVIDENCE_FIRST, cmax=None, rot_cap=None) -
     return out
 
 
+def median_hit(t_hit) -> float:
+    """Median steps to target over the instances, unreached = +inf (n = 20: mean of the 10th and 11th order
+    statistics, so finite only if at least 11 instances reach the target)."""
+    t = np.where(np.asarray(t_hit) > 0, np.asarray(t_hit, float), np.inf)
+    return float(np.median(t))
+
+
 def rank_key(res: dict):
-    t = np.where(res["t_hit"] >= 0, res["t_hit"], np.inf)
-    return (float(np.sort(t)[N_INST // 2]), float(np.median(res["log10_final"])))
+    return (median_hit(res["t_hit"]), float(np.median(res["log10_final"])))
 
 
 def best_beta(out: dict) -> float:
@@ -664,7 +734,10 @@ def cell_id(cell: dict) -> str:
 PER_INSTANCE = (
     "t_hit",
     "evals_hit",
+    "evals_hit_sched",
     "log10_final",
+    "log10_at_budget",
+    "evals_sched_total",
     "floor",
     "max_update",
     "evals_total",
@@ -693,7 +766,7 @@ def arm_record(res: dict) -> dict:
             "reason": np.asarray(c["reason"]).astype(int).tolist(),
             "c_fro": _nan_list(c["c_fro"]),
         }
-        for k in ("pred_gain", "r_err", "neg_frac"):
+        for k in ("pred_gain", "r_err", "neg_frac", "lin_err"):
             if k in c:
                 item[k] = _nan_list(c[k])
         cyc.append(item)
@@ -717,7 +790,7 @@ def constants() -> dict:
     names = [
         "DIMS", "KAPPAS", "PHIS", "ETAS", "SIGMAS", "NOISE_DIMS", "NOISE_PHIS", "NOISE_ETAS", "N_INST", "T_MAX",
         "TARGET", "FREEZE", "DIVERGE", "BETAS", "BETA_BASE", "INIT", "RANK", "WARMUP", "DISP_WINDOW", "PROBE_EVERY",
-        "W_PER_RANK", "STATE_EVERY", "STATE_VAL_FRAC", "PERT_FRAC", "VAL_ERR_MAX", "COND_MAX", "NEG_FRAC_MAX",
+        "W_PER_RANK", "STATE_EVERY", "STATE_VAL_FRAC", "PERT_FRAC", "LIN_SCALES", "LIN_TOL", "VAL_ERR_MAX", "COND_MAX", "NEG_FRAC_MAX",
         "LAMBDA_R_FRAC", "MU_FRAC", "GAMMA_FRAC", "HORIZON", "PGD_ITERS", "N_RESTARTS", "IMPROVE_MIN", "AMP_MAX",
         "C_MAX", "ROT_CAP", "DOC_CONSTANTS", "BETTER_S", "BETTER_WINS", "CLOSE_S", "GATE_MIN_ETA",
         "GATE_MIN_KAPPAS", "GATE_MIN_DIMS",
@@ -801,23 +874,45 @@ def _res(rec: dict) -> dict:
 
 
 def _res_evals(rec: dict) -> dict:
+    """Hits counted in executed + scheduled gradient evaluations; progress at that same evaluation budget."""
     a = _arrays(rec)
-    return {"t_hit": a["evals_hit"], "log10_final": a["log10_final"]}
+    return {"t_hit": a["evals_hit_sched"], "log10_final": a["log10_at_budget"]}
 
 
 COMPARISONS = (
     ("est", "exact"), ("est", "rand"), ("est", "mom*"), ("est", "rms"), ("est", "mom_b0.9"),
-    ("exact", "rand"), ("exact", "mom*"), ("exact", "rms"), ("exact", "mom_b0.9"),
+    ("exact", "rand_x"), ("exact", "mom*"), ("exact", "rms_x"), ("exact", "mom_b0.9"),
     ("rand", "mom_b0.9"), ("rms", "mom_b0.9"), ("est_bstar", "mom*"), ("est_doc", "mom_b0.9"),
-    ("est_common", "exact"), ("est_common", "mom*"),
+    ("est_indep", "exact"), ("est_indep", "rand_x"), ("est_indep", "mom*"), ("est_indep", "rms_x"),
+    ("est", "rms_ratio"), ("rms_ratio", "mom_b0.9"),
 )  # fmt: skip
+SUMMARY_ARMS = ("mom_b0.9", "mom*", "est", "exact", "rand", "rms", "rand_x", "rms_x", "est_bstar", "est_doc",
+                "est_indep", "rms_ratio")  # fmt: skip
+
+
+def _num(x):
+    return np.array([np.nan if v is None else v for v in x], float)
 
 
 def cell_summary(rec: dict) -> dict:
     arms = dict(rec["arms"])
     arms["mom*"] = arms[f"mom_b{rec['beta_star']}"]
     cmp = {f"{x}:{y}": compare(_res(arms[x]), _res(arms[y])) for x, y in COMPARISONS}
-    cmp_evals = {"est:mom*": compare(_res_evals(arms["est"]), _res(arms["mom*"]))}
+    # D6: evaluation cost of est (executed + scheduled drift probes) against mom* (one evaluation per step)
+    ev_est, ev_mom = _arrays(arms["est"]), _arrays(arms["mom*"])
+    both = (ev_est["evals_hit_sched"] > 0) & (ev_mom["t_hit"] > 0)
+    cmp_evals = {
+        "hit_ratio_median": float(
+            np.median(ev_mom["t_hit"][both] / ev_est["evals_hit_sched"][both])
+        )
+        if both.any()
+        else None,
+        "n_both_hit": int(both.sum()),
+        "progress_at_budget": compare(
+            {"t_hit": np.full(N_INST, -1.0), "log10_final": ev_est["log10_at_budget"]},
+            {"t_hit": np.full(N_INST, -1.0), "log10_final": ev_mom["log10_final"]},
+        ),
+    }
     est_pass = (
         cmp["est:exact"]["S"] >= CLOSE_S
         and better(cmp["est:rand"])
@@ -825,46 +920,44 @@ def cell_summary(rec: dict) -> dict:
         and better(cmp["est:rms"])
     )
     exact_pass = (
-        better(cmp["exact:rand"]) and better(cmp["exact:mom*"]) and better(cmp["exact:rms"])
+        better(cmp["exact:rand_x"]) and better(cmp["exact:mom*"]) and better(cmp["exact:rms_x"])
+    )
+    indep_pass = (
+        cmp["est_indep:exact"]["S"] >= CLOSE_S
+        and better(cmp["est_indep:rand_x"])
+        and better(cmp["est_indep:mom*"])
+        and better(cmp["est_indep:rms_x"])
     )
 
     def acc_stats(arm):
         cyc = arms[arm]["cycles"]
         if not cyc:
-            return {"n_cycles": 0}
+            return {"n_cycles": 0, "accept_rate": 0.0}
         acc = np.array([c["accepted"] for c in cyc])
         reason = np.array([c["reason"] for c in cyc])
-        cf = np.array([[np.nan if x is None else x for x in c["c_fro"]] for c in cyc])
+        cf = np.array([_num(c["c_fro"]) for c in cyc])
         out = {
             "n_cycles": len(cyc),
             "accept_rate": float(acc.mean()),
-            "reasons": np.bincount(reason.ravel(), minlength=6).tolist(),
+            "reasons": np.bincount(reason.ravel(), minlength=7).tolist(),
             "c_fro_median_accepted": float(np.nanmedian(cf[acc == 1])) if (acc == 1).any() else 0.0,
         }
-        if "r_err" in cyc[0]:
-            re = np.array([[np.nan if x is None else x for x in c["r_err"]] for c in cyc], float)
-            out["r_err_median"] = float(np.nanmedian(re)) if np.isfinite(re).any() else None
-        if "pred_gain" in cyc[0]:
-            out["pred_gain_median"] = float(
-                np.nanmedian(
-                    np.array(
-                        [[np.nan if x is None else x for x in c["pred_gain"]] for c in cyc], float
-                    )
-                )
-            )
+        for k in ("r_err", "pred_gain", "lin_err"):
+            if k in cyc[0]:
+                v = np.array([_num(c[k]) for c in cyc])
+                out[f"{k}_median"] = float(np.nanmedian(v)) if np.isfinite(v).any() else None
         return out
 
     def med(arm):
         a = _arrays(arms[arm])
-        t = np.where(a["t_hit"] > 0, a["t_hit"], np.inf)
+        mt = median_hit(a["t_hit"])
         return {
-            "t_median": float(np.sort(t)[N_INST // 2])
-            if np.isfinite(np.sort(t)[N_INST // 2])
-            else None,
-            "reached": int(np.isfinite(t).sum()),
+            "t_median": mt if math.isfinite(mt) else None,
+            "reached": int((a["t_hit"] > 0).sum()),
             "log10_final_median": float(np.median(a["log10_final"])),
             "floor_median": float(np.median(a["floor"])),
             "max_update_median": float(np.median(a["max_update"])),
+            "diverged": int(np.nansum(a["diverged"])),
             "rot_rel_median": float(np.nanmedian(a["rot_rel"]))
             if np.isfinite(a["rot_rel"]).any()
             else None,
@@ -885,86 +978,100 @@ def cell_summary(rec: dict) -> dict:
         "cmp_evals": cmp_evals,
         "est_pass": bool(est_pass),
         "exact_pass": bool(exact_pass),
-        "arms": {
-            a: med(a)
-            for a in (
-                "mom_b0.9",
-                "mom*",
-                "est",
-                "exact",
-                "rand",
-                "rms",
-                "est_bstar",
-                "est_doc",
-                "est_common",
-            )
-        },
-        "accept": {a: acc_stats(a) for a in ("est", "exact", "est_doc", "est_bstar", "est_common")},
+        "indep_pass": bool(indep_pass),
+        "arms": {a: med(a) for a in SUMMARY_ARMS},
+        "accept": {a: acc_stats(a) for a in ("est", "exact", "est_doc", "est_bstar", "est_indep")},
     }
 
 
+def _kappas(sel) -> list:
+    return sorted({c["kappa"] for c in sel})
+
+
 def gates(cells: list[dict]) -> dict:
-    det = [c for c in cells if c["sigma"] == 0.0 and c["d"] >= 16 and c["eta"] >= GATE_MIN_ETA]
-    det_pass = [c for c in det if c["est_pass"]]
-    g1_k = sorted({c["kappa"] for c in det_pass})
-    g1_d = sorted({c["d"] for c in det_pass})
+    """G1 / G2 decide 'supported'. A challenge needs one of the source's stop mechanisms to be shown:
+    (a) the exact-response C passes in >= 2 kappa where the estimated one does not (estimation error removes the
+    advantage); (b) where the estimated C rotates, its gain is matched by the update-norm control (no net
+    acceleration beyond update size in >= 2 kappa). Anything else that is not supported is inconclusive."""
+    gate_det = [c for c in cells if c["sigma"] == 0.0 and c["d"] >= 16 and c["eta"] >= GATE_MIN_ETA]
+    n1 = [c for c in cells if c["sigma"] == 1e-3 and c["d"] >= 16]
+    det_pass = [c for c in gate_det if c["est_pass"]]
+    g1_k, g1_d = _kappas(det_pass), sorted({c["d"] for c in det_pass})
     g1 = len(g1_k) >= GATE_MIN_KAPPAS and len(g1_d) >= GATE_MIN_DIMS
-    n1 = [c for c in cells if c["sigma"] == 1e-3]
-    n1_pass = [c for c in n1 if c["est_pass"]]
-    n1_exact = [c for c in n1 if c["exact_pass"]]
-    g2_k = sorted({c["kappa"] for c in n1_pass})
+    g2_k = _kappas([c for c in n1 if c["est_pass"]])
     g2 = len(g2_k) >= GATE_MIN_KAPPAS
-    exact_det_k = sorted({c["kappa"] for c in det if c["exact_pass"]})
+
+    scope = gate_det + n1
+    a_cells = [
+        c
+        for c in scope
+        if c["exact_pass"] and not c["est_pass"] and c["cmp"]["est:exact"]["S"] < CLOSE_S
+    ]
+    a_k = _kappas(a_cells)
+    mech_a = len(a_k) >= GATE_MIN_KAPPAS
+    rot_k = _kappas([c for c in gate_det if c["accept"]["est"].get("accept_rate", 0.0) > 0])
+    net_k = _kappas(
+        [c for c in gate_det if better(c["cmp"]["est:rms"]) and better(c["cmp"]["est:mom_b0.9"])]
+    )
+    mech_b = len(rot_k) >= GATE_MIN_KAPPAS and len(net_k) < GATE_MIN_KAPPAS
+
     if g1 and g2:
         status, why = "supported", "G1 and G2"
-    elif not g1:
+    elif mech_a:
         status = "challenged"
-        why = "not G1: " + (
-            "the exact-response C passes in >= 2 kappa, the estimated one does not"
-            if len(exact_det_k) >= GATE_MIN_KAPPAS
-            else "even the exact-response C does not beat random C, mom* and matched RMS in >= 2 kappa"
-        )
+        why = f"(a) estimation error: exact passes and est does not, est:exact < 1/1.10, in kappas {a_k}"
+    elif mech_b and not g1:
+        status = "challenged"
+        why = f"(b) update norm only: est rotates in kappas {rot_k}; net gain over matched RMS only in {net_k}"
     else:
-        status = "challenged"
-        why = "G1 and not G2: " + (
-            "under noise 1e-3 the exact-response C still passes in >= 2 kappa, the estimated one does not "
-            "(estimation error removes the advantage)"
-            if len({c["kappa"] for c in n1_exact}) >= GATE_MIN_KAPPAS
-            else "under noise 1e-3 neither the estimated nor the exact-response C passes in >= 2 kappa"
-        )
+        status = "inconclusive"
+        if not g1:
+            why = "not G1, and neither stop mechanism (a) nor (b) is shown"
+        else:
+            why = "G1 but not G2: under noise 1e-3 " + (
+                "the exact-response C also fails in >= 2 kappa (the advantage is noise-free only)"
+                if len(_kappas([c for c in n1 if c["exact_pass"]])) < GATE_MIN_KAPPAS
+                else "the estimated C fails where the exact one passes, but in fewer than 2 kappa with est:exact gap"
+            )
     return {
         "G1": {
             "pass": g1,
             "kappas": g1_k,
             "dims": g1_d,
             "n_pass_cells": len(det_pass),
-            "n_cells": len(det),
+            "n_cells": len(gate_det),
         },
         "G2": {
             "pass": g2,
             "kappas": g2_k,
-            "n_pass_cells": len(n1_pass),
+            "n_pass_cells": sum(c["est_pass"] for c in n1),
             "n_cells": len(n1),
-            "exact_pass_kappas": sorted({c["kappa"] for c in n1_exact}),
+            "exact_pass_kappas": _kappas([c for c in n1 if c["exact_pass"]]),
         },
-        "exact_pass_kappas_det": exact_det_k,
+        "mechanism_a": {"shown": mech_a, "kappas": a_k, "n_cells": len(a_cells)},
+        "mechanism_b": {"shown": mech_b, "rotating_kappas": rot_k, "net_over_rms_kappas": net_k},
         "status_by_rule": status,
         "why": why,
     }
 
 
 def secondary(cells: list[dict]) -> dict:
-    """D1-D6 aggregates (descriptive; the status uses G1 and G2 only)."""
-
-    def kap(sel):
-        return sorted({c["kappa"] for c in sel})
-
+    """D1-D8 aggregates and the independent-probe-noise stress result (descriptive; not used by the status)."""
     gate_det = [c for c in cells if c["sigma"] == 0.0 and c["d"] >= 16 and c["eta"] >= GATE_MIN_ETA]
     noise = [c for c in cells if c["sigma"] > 0]
-    out = {
+    sigmas = sorted({c["sigma"] for c in cells})
+    nsig = sorted({c["sigma"] for c in noise})
+
+    def med_or_none(v):
+        v = [x for x in v if x is not None]
+        return float(np.median(v)) if v else None
+
+    return {
         "D1_exact_pass_kappas": {
-            "sigma0": kap([c for c in gate_det if c["exact_pass"]]),
-            "sigma1e-3": kap([c for c in cells if c["sigma"] == 1e-3 and c["exact_pass"]]),
+            str(s): _kappas(
+                [c for c in cells if c["sigma"] == s and c["d"] >= 16 and c["exact_pass"]]
+            )
+            for s in sigmas
         },
         "D1_est_vs_exact_median_S": {
             str(s): float(
@@ -974,7 +1081,9 @@ def secondary(cells: list[dict]) -> dict:
             )
             for s in sorted({c["sigma"] for c in cells if c["d"] >= 16})
         },
-        "D2_sigma1e-2_pass_kappas": kap([c for c in cells if c["sigma"] == 1e-2 and c["est_pass"]]),
+        "D2_sigma1e-2_pass_kappas": _kappas(
+            [c for c in cells if c["sigma"] == 1e-2 and c["est_pass"]]
+        ),
         "D3_est_bstar_better_than_mom*": {
             "cells": sum(better(c["cmp"]["est_bstar:mom*"]) for c in gate_det),
             "of": len(gate_det),
@@ -986,17 +1095,33 @@ def secondary(cells: list[dict]) -> dict:
                 np.median([c["accept"]["est_doc"].get("accept_rate", 0.0) for c in cells])
             ),
         },
-        "D5_est_common_close_and_better_than_mom*": {
+        "D5_stress_independent_probe_noise": {
             str(s): {
-                "cells": sum(
-                    c["cmp"]["est_common:exact"]["S"] >= CLOSE_S
-                    and better(c["cmp"]["est_common:mom*"])
-                    for c in noise
-                    if c["sigma"] == s
+                "indep_pass_kappas": _kappas(
+                    [c for c in noise if c["sigma"] == s and c["indep_pass"]]
                 ),
-                "of": sum(c["sigma"] == s for c in noise),
+                "exact_pass_kappas": _kappas(
+                    [c for c in noise if c["sigma"] == s and c["exact_pass"]]
+                ),
+                "indep_accept_rate_median": float(
+                    np.median(
+                        [
+                            c["accept"]["est_indep"].get("accept_rate", 0.0)
+                            for c in noise
+                            if c["sigma"] == s
+                        ]
+                    )
+                ),
+                "indep_reasons": np.sum(
+                    [
+                        c["accept"]["est_indep"].get("reasons", [0] * 7)
+                        for c in noise
+                        if c["sigma"] == s
+                    ],
+                    axis=0,
+                ).tolist(),
             }
-            for s in sorted({c["sigma"] for c in noise})
+            for s in nsig
         },
         "D6": {
             "est_accept_rate_median_by_sigma": {
@@ -1009,33 +1134,34 @@ def secondary(cells: list[dict]) -> dict:
                         ]
                     )
                 )
-                for s in sorted({c["sigma"] for c in cells})
+                for s in sigmas
             },
             "est_reasons_noise": np.sum(
-                [c["accept"]["est"].get("reasons", [0] * 6) for c in noise], axis=0
+                [c["accept"]["est"].get("reasons", [0] * 7) for c in noise], axis=0
             ).tolist()
             if noise
             else None,
-            "rot_rel_median_gate_cells": float(
-                np.nanmedian(
-                    [
-                        np.nan
-                        if c["arms"]["est"]["rot_rel_median"] is None
-                        else c["arms"]["est"]["rot_rel_median"]
-                        for c in gate_det
-                    ]
-                )
-            )
-            if gate_det
-            else None,
-            "evals_speedup_est_vs_mom*_median_gate_cells": float(
-                np.median([c["cmp_evals"]["est:mom*"]["S"] for c in gate_det])
-            )
-            if gate_det
-            else None,
+            "rot_rel_median_gate_cells": med_or_none(
+                [c["arms"]["est"]["rot_rel_median"] for c in gate_det]
+            ),
+            "eval_hit_ratio_est_vs_mom*_median_gate_cells": med_or_none(
+                [c["cmp_evals"]["hit_ratio_median"] for c in gate_det]
+            ),
+            "progress_at_common_budget_est_vs_mom*_median_S_gate_cells": med_or_none(
+                [c["cmp_evals"]["progress_at_budget"]["S"] for c in gate_det]
+            ),
+        },
+        "D7_d2_est_vs_rand_median_S": med_or_none(
+            [c["cmp"]["est:rand"]["S"] for c in cells if c["d"] == 2]
+        ),
+        "D8_est_vs_ratio_matched_rms": {
+            "better_cells": sum(better(c["cmp"]["est:rms_ratio"]) for c in gate_det),
+            "better_kappas": _kappas([c for c in gate_det if better(c["cmp"]["est:rms_ratio"])]),
+            "of": len(gate_det),
+            "median_S": med_or_none([c["cmp"]["est:rms_ratio"]["S"] for c in gate_det]),
+            "est_vs_rms_median_S": med_or_none([c["cmp"]["est:rms"]["S"] for c in gate_det]),
         },
     }
-    return out
 
 
 def cmd_summarize(out: Path) -> None:
@@ -1084,7 +1210,8 @@ def render_md(cells: list[dict], g: dict, sec: dict) -> str:
             f"- G2 (sigma 1e-3): pass={g['G2']['pass']} kappas={g['G2']['kappas']} pass cells "
             f"{g['G2']['n_pass_cells']}/{g['G2']['n_cells']}; exact passes in kappas {g['G2']['exact_pass_kappas']}"
         ),
-        f"- exact-response C passes (sigma 0, d >= 16, eta >= {GATE_MIN_ETA}) in kappas {g['exact_pass_kappas_det']}",
+        f"- mechanism (a) estimation error: {json.dumps(g['mechanism_a'])}",
+        f"- mechanism (b) update norm only: {json.dumps(g['mechanism_b'])}",
         "",
         "Secondary (descriptive):",
         "",
@@ -1093,10 +1220,11 @@ def render_md(cells: list[dict], g: dict, sec: dict) -> str:
         "S = median paired speedup over 20 instances (wins); pass = est close to exact and better than rand, mom*, rms.",
         "",
         (
-            "| cell | b* | est:exact | est:rand | est:mom* | est:rms | exact:mom* | estb*:mom* | doc:none | acc | "
-            "C_F | rot/base | med log10 L/L0 (none, mom*, est, exact, rms) | pass |"
+            "| cell | b* | est:exact | est:rand | est:mom* | est:rms | est:rms_ratio | exact:rand_x | exact:mom* | exact:rms_x | "
+            "indep:exact | estb*:mom* | doc:none | acc | C_F | rot/base | "
+            "med log10 L/L0 (none, mom*, est, exact, rms) | pass (est, exact, indep) |"
         ),
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
 
     def f(c):
@@ -1112,10 +1240,13 @@ def render_md(cells: list[dict], g: dict, sec: dict) -> str:
         rr = c["arms"]["est"]["rot_rel_median"]
         lines.append(
             f"| {c['cell_id']} | {c['beta_star']} | {f(c['cmp']['est:exact'])} | {f(c['cmp']['est:rand'])} | "
-            f"{f(c['cmp']['est:mom*'])} | {f(c['cmp']['est:rms'])} | {f(c['cmp']['exact:mom*'])} | "
+            f"{f(c['cmp']['est:mom*'])} | {f(c['cmp']['est:rms'])} | {f(c['cmp']['est:rms_ratio'])} | "
+            f"{f(c['cmp']['exact:rand_x'])} | "
+            f"{f(c['cmp']['exact:mom*'])} | {f(c['cmp']['exact:rms_x'])} | {f(c['cmp']['est_indep:exact'])} | "
             f"{f(c['cmp']['est_bstar:mom*'])} | {f(c['cmp']['est_doc:mom_b0.9'])} | "
             f"{a.get('accept_rate', 0):.2f} | {a.get('c_fro_median_accepted', 0):.2f} | "
-            f"{'-' if rr is None else f'{rr:.2f}'} | {lf} | {'PASS' if c['est_pass'] else ''} |"
+            f"{'-' if rr is None else f'{rr:.2f}'} | {lf} | "
+            f"{'P' if c['est_pass'] else '-'}{'P' if c['exact_pass'] else '-'}{'P' if c['indep_pass'] else '-'} |"
         )
     return "\n".join(lines) + "\n"
 

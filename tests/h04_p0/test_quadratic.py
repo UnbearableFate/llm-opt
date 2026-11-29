@@ -255,12 +255,39 @@ def test_probes_do_not_move_the_trajectory(sigma):
     assert (est["evals_total"] > base["evals_total"]).all()  # probes are counted
 
 
-def test_rms_with_unit_ratio_is_base():
+def test_rms_without_reference_rotation_is_base():
     hh, th0, kw = _small_cell(sigma=1e-3)
     base = h.simulate(hh, th0, beta=h.BETA_BASE, mode="base", **kw)
-    ref = {"ratio": np.ones((h.T_MAX, 3))}
+    ref = {"rot_on": np.zeros((h.T_MAX, 3), bool), "upd_norm": np.zeros((h.T_MAX, 3))}
     rms = h.simulate(hh, th0, beta=h.BETA_BASE, mode="rms", ref=ref, **kw)
     np.testing.assert_allclose(base["log10_final"], rms["log10_final"], rtol=0, atol=0)
+
+
+def test_rms_matches_the_reference_update_norm_on_rotating_steps():
+    """RV-0016#F1: on every step where the reference rotated, the control moves exactly as far as the reference
+    did (along its own -m direction), even after the two trajectories have separated."""
+    hh, th0, kw = _small_cell(kappa=1e4)
+    est = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
+    rms = h.simulate(hh, th0, beta=h.BETA_BASE, mode="rms", ref=est, **kw)
+    on = est["rot_on"]
+    assert on.sum() > 1000  # at least one active control segment
+    np.testing.assert_allclose(rms["upd_norm"][on], est["upd_norm"][on], rtol=1e-12)
+    assert np.abs(rms["log10_final"] - est["log10_final"]).max() > 1e-3  # trajectories differ
+
+
+def test_rms_ratio_scales_its_own_base_step_by_the_reference_factor():
+    """Secondary control: on the reference's rotating steps the update is this run's own momentum step times the
+    reference's total/base norm factor; elsewhere the plain momentum step."""
+    hh, th0, kw = _small_cell(kappa=1e4)
+    est = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
+    rr = h.simulate(hh, th0, beta=h.BETA_BASE, mode="rms_ratio", ref=est, **kw)
+    on = est["rot_on"]
+    assert on.sum() > 1000
+    fac = est["upd_norm"][on] / est["base_norm"][on]
+    assert (fac > 0).all() and np.median(fac) > 1.0  # the rotation may partly cancel the base step
+    np.testing.assert_allclose(rr["upd_norm"][on], fac * rr["base_norm"][on], rtol=1e-10)
+    np.testing.assert_allclose(rr["upd_norm"][~on], rr["base_norm"][~on], rtol=1e-12)
+    assert np.abs(rr["upd_norm"][on] - est["upd_norm"][on]).max() > 1e-6  # not the absolute match
 
 
 def test_exact_and_est_agree_without_noise_and_rand_matches_norms():
@@ -310,35 +337,64 @@ def test_paired_speedup_rules():
     assert s[5] == 0.0  # x diverged, y progressed
 
 
-def _cell(kappa, d, eta=1.0, sigma=0.0, est_pass=True, exact_pass=True):
+def _cell(
+    kappa,
+    d,
+    eta=1.0,
+    sigma=0.0,
+    est_pass=True,
+    exact_pass=True,
+    s_ex=1.0,
+    rms=1.3,
+    none=1.5,
+    acc=1.0,
+):
+    def c(S):
+        return {"S": S, "wins": 20 if S > 1 else 0}
+
     return {
-        "kappa": kappa,
-        "d": d,
-        "eta": eta,
-        "sigma": sigma,
-        "est_pass": est_pass,
-        "exact_pass": exact_pass,
-    }
+        "kappa": kappa, "d": d, "eta": eta, "sigma": sigma, "est_pass": est_pass, "exact_pass": exact_pass,
+        "cmp": {"est:exact": c(s_ex), "est:rms": c(rms), "est:mom_b0.9": c(none)},
+        "accept": {"est": {"accept_rate": acc}},
+    }  # fmt: skip
 
 
 def test_gates_status_mapping():
     det = [_cell(1e3, 16), _cell(1e4, 64)]
     noise_ok = [_cell(1e3, 16, sigma=1e-3), _cell(1e4, 16, sigma=1e-3)]
-    noise_bad = [
-        _cell(1e3, 16, sigma=1e-3, est_pass=False),
-        _cell(1e4, 16, sigma=1e-3, est_pass=False),
-    ]
     assert h.gates(det + noise_ok)["status_by_rule"] == "supported"
-    g = h.gates(det + noise_bad)
-    assert g["status_by_rule"] == "challenged" and "estimation error" in g["why"]
+    # (a): exact passes, est does not and trails exact, in two kappas
+    noise_a = [_cell(k, 16, sigma=1e-3, est_pass=False, s_ex=0.7) for k in (1e3, 1e4)]
+    g = h.gates(det + noise_a)
+    assert g["status_by_rule"] == "challenged" and g["why"].startswith("(a)")
+    # noise kills exact as well: not a stop mechanism -> inconclusive
+    noise_both = [_cell(k, 16, sigma=1e-3, est_pass=False, exact_pass=False) for k in (1e3, 1e4)]
+    g = h.gates(det + noise_both)
+    assert g["status_by_rule"] == "inconclusive" and "noise-free only" in g["why"]
+    # (b): est rotates in both kappas but never beats matched RMS
+    det_b = [_cell(k, 16, est_pass=False, exact_pass=False, rms=1.02) for k in (1e3, 1e4)]
+    g = h.gates(det_b + noise_both)
+    assert g["status_by_rule"] == "challenged" and g["why"].startswith("(b)")
+    # beats matched RMS but fails another control (e.g. random C): inconclusive, not challenged
+    det_r = [_cell(k, 16, est_pass=False, exact_pass=False) for k in (1e3, 1e4)]
+    assert h.gates(det_r + noise_both)["status_by_rule"] == "inconclusive"
+    # coverage rules of G1
     one_kappa = [_cell(1e4, 16), _cell(1e4, 64)]
-    assert h.gates(one_kappa + noise_ok)["status_by_rule"] == "challenged"
+    assert not h.gates(one_kappa + noise_ok)["G1"]["pass"]
     small_eta = [_cell(1e3, 16, eta=0.05), _cell(1e4, 64, eta=0.05)]
-    assert h.gates(small_eta + noise_ok)["status_by_rule"] == "challenged"
+    assert not h.gates(small_eta + noise_ok)["G1"]["pass"]
     one_dim = [_cell(1e3, 16), _cell(1e4, 16)]
-    assert h.gates(one_dim + noise_ok)["status_by_rule"] == "challenged"
-    two_d = [_cell(1e3, 2), _cell(1e4, 2)]
-    assert not h.gates(two_d + noise_ok)["G1"]["pass"]
+    assert not h.gates(one_dim + noise_ok)["G1"]["pass"]
+    assert not h.gates([_cell(1e3, 2), _cell(1e4, 2)] + noise_ok)["G1"]["pass"]
+
+
+def test_rank_key_uses_the_conventional_median():
+    """RV-0016#F7: ten 100s and ten 120s (median 110) beat twenty 115s."""
+    a = {"t_hit": np.array([100] * 10 + [120] * 10), "log10_final": np.zeros(20)}
+    b = {"t_hit": np.array([115] * 20), "log10_final": np.zeros(20)}
+    assert h.rank_key(a) < h.rank_key(b) and h.median_hit(a["t_hit"]) == 110.0
+    c = {"t_hit": np.array([100] * 10 + [-1] * 10), "log10_final": np.zeros(20)}
+    assert h.median_hit(c["t_hit"]) == np.inf  # fewer than 11 reached: censored median
 
 
 def test_better_requires_speedup_and_wins():
@@ -348,14 +404,52 @@ def test_better_requires_speedup_and_wins():
 
 
 def test_common_probe_noise_cancels_in_the_pair():
-    """A +- probe pair that shares its noise draw (fixed probe batch) measures R exactly; independent draws do not."""
+    """A +- probe pair that shares its noise draw (fixed probe batch, the default) measures R exactly and passes
+    the perturbation-scale check; independent draws (stress arm) fail both."""
     hh, th0, kw = _small_cell(sigma=1e-2, kappa=1e3)
-    est = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
-    com = h.simulate(
-        hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, probe_noise="common", **kw
+    com = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
+    ind = h.simulate(
+        hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, probe_noise="indep", **kw
     )
     assert all((c["r_err"] < 0.05).all() for c in com["cycles"])
-    assert np.median(np.concatenate([c["r_err"] for c in est["cycles"]])) > h.VAL_ERR_MAX
+    assert all((c["lin_err"] < 1e-6).all() for c in com["cycles"])
+    assert np.median(np.concatenate([c["r_err"] for c in ind["cycles"]])) > h.VAL_ERR_MAX
+    assert np.median(np.concatenate([c["lin_err"] for c in ind["cycles"]])) > h.LIN_TOL
+    assert all(set(np.unique(c["reason"])) <= {1, 6} for c in ind["cycles"])
+
+
+def test_evaluation_accounting():
+    """RV-0016#F6: executed evaluations = steps + executed probes (8r pairs + 2 scale pairs per cycle);
+    scheduled drift checks of the control segments are counted separately."""
+    hh, th0, kw = _small_cell(kappa=1e4)
+    est = h.simulate(hh, th0, beta=h.BETA_BASE, mode="est", cmax=5.0, rot_cap=1e9, **kw)
+    r = 2
+    n_cyc = len(h.cycle_starts(r))
+    per_cycle_exec = 2 * 8 * r + 2 * len(h.LIN_SCALES)
+    np.testing.assert_array_equal(est["evals_total"], h.T_MAX + n_cyc * per_cycle_exec)
+    np.testing.assert_array_equal(est["evals_sched_total"] - est["evals_total"], n_cyc * 2 * 8 * r)
+    base = h.simulate(hh, th0, beta=h.BETA_BASE, mode="base", **kw)
+    np.testing.assert_array_equal(base["evals_sched_total"], h.T_MAX)
+    np.testing.assert_allclose(base["log10_at_budget"], base["log10_final"])
+    assert (
+        est["log10_at_budget"] >= est["log10_final"] - 1e-12
+    ).all()  # budget reached before the last step
+
+
+def test_validation_gain_includes_the_fitted_penalty():
+    """RV-0016#F4: the reported held-out gain is that of the fitted objective (rollout energy + gamma ||C||^2)."""
+    rng = np.random.default_rng(7)
+    rr, s, b = _slow_fast_states(rng)
+    c, acc, _, diag = h.fit_controller(
+        s[:, :36], b[:, :36], s[:, 36:], b[:, 36:], rr, 1.0, 0.9, 5.0, rng, 512
+    )
+    assert acc.all()
+    w = np.linalg.eigvalsh(rr)
+    mm = np.linalg.inv(rr + (h.MU_FRAC * np.abs(w).mean(1))[:, None, None] * np.eye(4))
+    j0, _ = h.model_rollout(np.zeros_like(c), s[:, 36:], b[:, 36:], rr, mm, 1.0, 0.9, 512)
+    j1, _ = h.model_rollout(c, s[:, 36:], b[:, 36:], rr, mm, 1.0, 0.9, 512)
+    unpenalised = 1 - j1 / j0
+    assert (diag["pred_gain"] < unpenalised).all()
 
 
 def test_divergence_is_recorded_not_propagated():

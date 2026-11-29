@@ -7,12 +7,16 @@ system: >-
   L = theta^T H theta / 2, theta in R^d split into two blocks of d/2; H = O diag(lambda) O^T, lambda_k =
   kappa^{-k/(d-1)} on random eigen-slots, O = blockdiag(O1, O2) G(phi) (G rotates slot i with slot h+i by phi);
   theta0 = O lambda^{-1/2} z (equal expected loss per eigenmode); g = H theta + sigma xi (xi shared by the arms of a
-  cell; independent draws for every probe evaluation); m' = beta m + (1-beta) g; delta_base = -eta m'; P = I.
+  cell); m' = beta m + (1-beta) g; delta_base = -eta m'; P = I. Probes follow section 2.2's fixed probe batch: the
+  + and - evaluations of a pair share one noise draw (additive noise cancels); est_indep is the stress case.
   Coupled arms add delta_rot = -eta D A_C D^T g, A_C = [[0, C], [-C^T, 0]], in the control segments of the
   section-2 identify-control cycle (warm-up 256; basis from the last 128 displacements, top-r per block; W = 256 r
-  identification steps with C = 0 and paired probes every 32 steps; R fit (6r) and held-out check (2r); C fitted
+  identification steps with C = 0 and paired probes every 32 steps; the first pair of a cycle is repeated at 0.5x
+  and 2x the probe size and the cycle is rejected if a rescaled response differs by > 25 %; R fit (6r) and
+  held-out check (2r); C fitted
   on the projected model over a horizon of W steps, ||C||_2 <= c_max, 4 restarts x 20 projected-gradient steps;
-  accepted if the held-out predicted objective improves >= 5 % and transient amplification <= 1.2x; C held for W
+  accepted if the held-out fitted objective (rollout energy + gamma ||C||_F^2) improves >= 5 % on C = 0 and
+  transient amplification <= 1.2x; C held for W
   steps; next cycle only if it completes before step 5000).
 grid:
   deterministic: {d: [2, 16, 64, 128], kappa: [10, 100, 1000, 10000], phi: [0, pi/8, pi/4],
@@ -24,25 +28,30 @@ grid:
     eta, sigma); r = 2 (d = 2 has r = 1); T_max = 5000 steps; target L/L0 <= 1e-3
 calibrated_constants:   # chosen on dev instances 1000-1019 (T-0018 trials), frozen here
   horizon: W (512 for r = 2, 256 for r = 1)
-  c_max: 5   # dev pass cells (sigma 0, d >= 16, eta >= 0.2; 24 cells): c_max 2 -> 9, 5 -> 15, 20 -> 11
+  c_max: >-
+    5 (24 dev cells d 16/64/128 x kappa 1e3/1e4 x phi 0/pi/4 x eta 0.2/1; with the revised rms no c_max in
+    {2, 5, 20} gives a pass cell - rms beats est in every cell - and 5 meets every other pass condition in the
+    most cells: 12 / 20 / 19 of 24; plan.md section 5)
   rot_cap: none (1e9)
   section_2_values_kept: {probe_every: 32, perturbation: 0.1 x mean update norm of the last 32 steps,
+                          scale_check: 0.05 and 0.2 x update norm (tolerance 0.25),
                           val_err_max: 0.25, cond_max: 1e4, neg_frac_max: 0.1, lambda_R: 1e-3, mu: 1e-3,
                           gamma: 1 %, improve_min: 0.05, amp_max: 1.2}
 arms:
   - name: mom_b{beta}
     what: >-
       no coupling, EMA momentum beta in {0, 0.5, 0.8, 0.9, 0.95, 0.98, 0.99} at the same eta; mom_b0.9 is the
-      uncoupled base (none); mom* = per-cell best beta by median steps-to-target, then median final loss (chosen on
-      the evidence instances, which favours the control)
+      uncoupled base (none); mom* = per-cell best beta by the median steps-to-target (unreached = +inf; the mean of
+      the 10th and 11th of 20), then the median final loss (chosen on the evidence instances, which favours the
+      control)
     seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     split: none (synthetic)
     config: {mode: base}
   - name: est
-    what: section-2 cycle with R fitted from the paired probes (the method)
+    what: section-2 cycle with R fitted from the paired probes (the method; a pair shares its noise draw)
     seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     split: none (synthetic)
-    config: {mode: est, beta: 0.9, probe_noise: independent}
+    config: {mode: est, beta: 0.9, probe_noise: common}
   - name: exact
     what: the same cycle with R = D^T H D (exact response; no probes)
     seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
@@ -57,11 +66,21 @@ arms:
     config: {mode: rand, beta: 0.9, matched_to: est}
   - name: rms
     what: >-
-      no coupling; step size eta x ||delta_base + delta_rot|| / ||delta_base|| of the est run, step by step
-      (matched total update RMS)
+      no coupling; on every step where est rotated, an update of exactly est's total update norm along this run's
+      own -m direction (per instance); elsewhere the base step (matched total update RMS)
     seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     split: none (synthetic)
     config: {mode: rms, beta: 0.9, matched_to: est}
+  - name: rand_x
+    what: rand matched to the exact arm (its accepted cycles and ||C||_F); control for exact
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: rand, beta: 0.9, matched_to: exact}
+  - name: rms_x
+    what: rms matched to the exact arm; control for exact
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: rms, beta: 0.9, matched_to: exact}
   - name: est_bstar
     what: secondary - est on the base momentum beta* of mom*
     seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
@@ -72,19 +91,29 @@ arms:
     seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     split: none (synthetic)
     config: {mode: est, beta: 0.9, horizon: 8, c_max: 0.2, rot_cap: 0.25}
-  - name: est_common
+  - name: est_indep
     what: >-
-      secondary - est whose +- probes share one noise draw (a fixed probe batch cancels additive noise);
-      identical to est when sigma = 0
+      stress - est whose + and - probe evaluations draw independent noise (no fixed probe batch); noise cells
+      only (identical to est when sigma = 0); compared with exact, rand_x, mom*, rms_x; never sets the status
     seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     split: none (synthetic)
-    config: {mode: est, beta: 0.9, probe_noise: common}
+    config: {mode: est, beta: 0.9, probe_noise: indep}
+  - name: rms_ratio
+    what: >-
+      secondary - no coupling; on every step where est rotated, this run's own momentum step times est's
+      ||delta_base + delta_rot|| / ||delta_base|| on that step (the same norm factor rather than the same norm;
+      the reading of "matched update RMS" that rms replaced after RV-0016#F1); never sets the status
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {mode: rms_ratio, beta: 0.9, matched_to: est}
 metrics:
   - >-
-    per run and instance - steps to L/L0 <= 1e-3 (not reached recorded, never extrapolated), gradient evaluations
-    to target (probes counted), log10 L/L0 at 5000, noise floor (median log10 L/L0 over the last 500 steps), max
-    update norm, divergence (L/L0 > 1e30), rotation/base norm ratio, cap-hit fraction
-  - per cycle (coupled arms) - accepted, rejection reason, ||C||_F, predicted gain, R held-out error
+    per run and instance - steps to L/L0 <= 1e-3 (not reached recorded, never extrapolated); gradient evaluations
+    to target, executed (training + probes) and with the scheduled drift checks of the control segments (counted,
+    not simulated: H is fixed); log10 L/L0 when executed + scheduled evaluations reach 5000; log10 L/L0 at step
+    5000; noise floor (median log10 L/L0 over the last 500 steps); max update norm; divergence (L/L0 > 1e30);
+    rotation/base norm ratio; cap-hit fraction
+  - per cycle (coupled arms) - accepted, rejection reason, ||C||_F, predicted gain, R held-out error, scale-check error
 criteria:
   speedup: >-
     per instance, X over Y: t_Y / t_X if both reach the target, else P_X / P_Y at step 5000 with
@@ -92,26 +121,42 @@ criteria:
   better: S >= 1.10 and wins >= 15 of 20
   close: S(est over exact) >= 1/1.10
   pass_cell: close(est, exact) and est better than rand, mom* and rms
+  exact_pass: exact better than rand_x, mom* and rms_x
   G1: sigma = 0 pass cells with d >= 16 and eta lambda_max >= 0.2 cover >= 2 kappa values and >= 2 values of d
   G2: sigma = 1e-3 pass cells cover >= 2 kappa values
+  mechanism_a: >-
+    estimation error removes the advantage - in the G1 and G2 cells, exact_pass and not pass_cell and
+    S(est over exact) < 1/1.10 in cells covering >= 2 kappa values
+  mechanism_b: >-
+    rotation adds update norm without net acceleration - est accepts a C in G1 cells of >= 2 kappa values, but
+    est is better than both rms and the base in G1 cells of fewer than 2 kappa values
   status: >-
-    G1 and G2 -> supported; not G1 -> challenged (no learned advantage over random C / tuned momentum / matched
-    update RMS); G1 and not G2 -> challenged (the advantage does not survive probe estimation under noise; the
-    summary states whether exact still passes there)
+    G1 and G2 -> supported; else mechanism_a -> challenged (a); else mechanism_b and not G1 -> challenged (b);
+    otherwise inconclusive with the failed comparison named (a failure that is neither source stop condition, e.g.
+    est loses only to random C or mom*, or noise removes the exact-response advantage too, is not a challenge)
 secondary:
   - D1 exact-response pass cells by kappa (sigma 0 and 1e-3); est vs exact gap
   - D2 sigma = 1e-2 pass cells
   - D3 est_bstar vs mom* (rotation on top of the tuned momentum)
   - D4 est_doc vs none (section-2 first-version constants)
-  - D5 est_common vs exact and mom* in the noise cells (probe noise cancelled within a pair)
-  - D6 acceptance and rejection reasons, ||C||, rotation/base norm ratio, R error; evaluation-count speedup of est
-    over mom* (probe cost counted)
+  - >-
+    D5 stress - est_indep in the noise cells (independent probe noise) - its pass cells, the exact pass cells,
+    acceptance and rejection reasons; reported separately, never sets the status
+  - >-
+    D6 acceptance and rejection reasons, ||C||, rotation/base norm ratio, R error; evaluation cost of est against
+    mom* - median hit ratio over instances where both reach the target (executed + scheduled evaluations), and the
+    progress ratio at a common evaluation budget of 5000
   - D7 d = 2 cells - 2-D mode decay; learned C equals random C there by symmetry (not gate cells)
+  - >-
+    D8 est against the ratio-matched control rms_ratio in the G1 cells (better cells and kappas, median S) next to
+    est against rms: whether the rotation beats a same-factor enlargement of the momentum step
 interpretation_limit: >-
-  P = I only (a varying preconditioner is a later step); the noise model draws independent noise for each probe
-  evaluation, the pessimistic case for the estimator (D5 shows the shared-draw case); constants were calibrated on
-  dev instances because the section-2 first-version values never accept a controller here (D4 records that).
-estimate: "1.2 cpu·h (pilot timing - d=128 cell ~45 s, d=64 ~17 s, d=16 ~7 s; 4 workers ~20 min wall)"
+  P = I only (a varying preconditioner is a later step). With additive noise and the section-2.2 fixed probe batch,
+  a probe pair measures the projected Hessian exactly, so est can differ from exact only through ridge bias and the
+  finite directions: this P0 cannot reproduce the probe-batch Hessian error of an LLM (a P1 question). D5 is the
+  independent-noise stress. The controller constants were calibrated on dev instances because the section-2
+  first-version values never accept a controller here (D4 records that).
+estimate: "1.5 cpu·h (pilot timing with all arms - d=128 cell ~47 s, d=64 ~18 s, d=16 ~8 s; 4 workers ~25 min wall)"
 run_order: [det, noise]
 stop_when: both parts ran once (one retry in a fresh OUT for an infrastructure failure); then summarize --out OUT
 output: >-

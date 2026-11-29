@@ -21,15 +21,20 @@ echo "$OUT" > research/work/T-0018/e5/OUT.txt
 ```
 
 - Use at most 4 worker processes (single-threaded each): the machine is shared with H00 and other P0 work.
-  Expected: det ~45 cpu-min, noise ~15 cpu-min (about 15-20 min wall with 4 workers).
+  Expected: det ~70 cpu-min, noise ~20 cpu-min (about 25 min wall with 4 workers).
 - Do not change code, constants, criteria, instances or tolerances. One retry for an infrastructure crash only, in
   a new OUT (both parts again); any other failure is a result.
 - Register one run per arm of the manifest (seeds = instances 0-19, split none). Commit research/work/T-0018/e5/
   (not the per-cell files under OUT).
-- Report status_by_rule with G1 and G2 as they come out (kappas, dims, pass-cell counts), pass or fail, and one line
-  each for D1 (exact pass kappas at sigma 0 and 1e-3), D2, D3, D4, D5 and D6 (acceptance rate and main rejection
-  reason of est in the noise cells; median rotation/base norm ratio).
+- Report status_by_rule and its reason with G1, G2, mechanism (a) and (b) as they come out (kappas, dims, cell
+  counts), pass or fail, and one line each for D1 (exact pass kappas by sigma), D2, D3, D4, D5 (the stress arm
+  est_indep: its pass kappas against exact's, acceptance and rejection reasons), D6 (acceptance and main rejection
+  reason of est in the noise cells; median rotation/base norm ratio; evaluation hit ratio and progress at a common
+  budget against mom*), D7 and D8 (est against the ratio-matched rms_ratio next to est against rms).
 
-Interpretation limits (state them in the report): P = I only; probe noise is independent per evaluation (the
-pessimistic case; D5 is the shared-draw case); the controller constants (horizon W, c_max, no relative cap) were
-calibrated on dev instances 1000-1019 because the section-2 first-version values never accept a controller (D4).
+Interpretation limits (state them in the report): P = I only; probes follow section 2.2's fixed probe batch, so
+the two evaluations of a pair share their noise draw and additive noise cancels; est can then differ from exact only
+through ridge bias and finite directions, and this P0 does not reproduce an LLM probe batch's Hessian error (D5,
+independent draws, is a stress result that does not set the status); the controller constants (horizon W, c_max, no
+relative cap) were calibrated on dev instances 1000-1019 because the section-2 first-version values never accept a
+controller (D4).
