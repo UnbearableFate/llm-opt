@@ -22,6 +22,8 @@ from physopt.recipes.reference_reproduction import (
 )
 from physopt.runtime.dist import DistEnv
 
+pytestmark = h.requires_vendor
+
 PARTITIONS = [
     "adamw",
     "muon",

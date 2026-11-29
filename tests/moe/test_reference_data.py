@@ -16,6 +16,7 @@ def make_shards(root, split="train", lengths=(1000, 733, 1500), vocab=16384, see
     return root
 
 
+@h.requires_vendor
 def test_batches_are_bit_identical_to_tfg_data(tmp_path):
     _, tfg_data = h.import_tfg_train()
     make_shards(tmp_path)

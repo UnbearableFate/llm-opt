@@ -2,6 +2,7 @@
 
 import dataclasses
 
+import moe_helpers as h
 import pytest
 import torch
 
@@ -101,6 +102,7 @@ def test_tiny_real_adapter_unique_and_layout_text():
     assert "role=expert_gate" in text and "(= lm_head.weight)" in text
 
 
+@h.requires_vendor
 def test_reference_specs_unique_and_roles():
     adapter = build_reference(ref_tiny_tier(), vocab_size=512)
     check_unique(adapter)

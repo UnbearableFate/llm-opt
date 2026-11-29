@@ -17,10 +17,12 @@ import traceback
 import types
 from typing import Any
 
+import pytest
 import torch
 import torch.multiprocessing as mp
 
 from physopt.models.moe import build_moe
+from physopt.models.reference_moe import VENDOR_CODE
 from physopt.recipes.common_hypotheses import (
     build_common_runner,
     common_runner_config,
@@ -32,6 +34,15 @@ from physopt.runtime.dist import DistEnv, init_dist
 
 VOCAB = 512
 SEQ = 16
+
+# rl's clean done-check checkout has no `git submodule update --init`: without the vendored work tree the
+# tests that run the original model (reference recipe) cannot run. They are skipped, visibly and with the
+# reason (pytest -ra), never silently; tests/env/test_doctor.py checks the pinned commit without the work tree.
+VENDOR_PRESENT = (VENDOR_CODE / "tfg" / "model.py").is_file()
+requires_vendor = pytest.mark.skipif(
+    not VENDOR_PRESENT,
+    reason="vendor/muon-moe-routing is not checked out (git submodule update --init vendor/muon-moe-routing)",
+)
 
 
 def make_source(*, G=8, num_sequences=96, seed=3, empty_ids=(), min_valid_fraction=0.25):
