@@ -37,20 +37,15 @@ arms:
     reference: l4_repeat_det run 0
     runs: [50 + resume 50]
 metrics:
-  - compare_states(continuous step 100, resumed step 100): bitwise identity, per-part max_abs, dtypes,
-    clock, optimizer scalars, schedule, per-rank RNG and data cursor
-  - next global batch ids from the restored cursors
-  - evidence pack per run (manifest, metrics rows per step, events with resume_verification, cost,
-    summary, complete checkpoint)
-  - report only: L4 tokens/s and median step time over steps 11-100, peak allocated/reserved
+  - "compare_states(continuous step 100, resumed step 100): bitwise identity, per-part max_abs, dtypes, clock, optimizer scalars, schedule, per-rank RNG and data cursor"
+  - "next global batch ids from the restored cursors"
+  - "evidence pack per run (manifest, metrics rows per step, events with resume_verification, cost, summary, complete checkpoint)"
+  - "report only: L4 tokens/s and median step time over steps 11-100, peak allocated/reserved"
 criteria:   # e1_m1.criteria
-  C1_cpu_contracts: all selected tests pass, none skipped
-  C2_cpu_resume_w1/w2: bitwise identical + all exact items + same next batch ids + split at 50 + loss decreased
-  C3_l4_resume(_det): exact items (keys, dtypes, clock, optimizer scalars, schedule, RNG, cursor, next ids)
-    equal; per part, resume max_abs <= 2 x largest repeat-pair max_abs (= 0, i.e. bitwise, when all
-    repeats are bitwise identical); split at 50; loss decreased
-  C4_evidence_pack: every run's evidence pack complete
-  pass: C1 and C2 and C3 and C4
-stop_when: all arms ran once (one retry for an infrastructure failure); then summarize --out OUT
-output: OUT = research/work/T-0007/e1 (result.json per arm, summary.json, summary.md); runs under
-  $PHYSOPT_RUNS_ROOT/e1/<arm>/ (not in git)
+  C1_cpu_contracts: "all selected tests pass, none skipped"
+  C2_cpu_resume_w1_w2: "bitwise identical + all exact items + same next batch ids + split at 50 + loss decreased"
+  C3_l4_resume_and_det: "exact items (keys, dtypes, clock, optimizer scalars, schedule, RNG, cursor, next ids) equal; per part, resume max_abs <= 2 x largest repeat-pair max_abs (= 0, i.e. bitwise, when all repeats are bitwise identical); split at 50; loss decreased"
+  C4_evidence_pack: "every run's evidence pack complete"
+  pass: "C1 and C2 and C3 and C4"
+stop_when: "all arms ran once (one retry for an infrastructure failure); then summarize --out OUT"
+output: "OUT = research/work/T-0007/e1 (result.json per arm, summary.json, summary.md); runs under $PHYSOPT_RUNS_ROOT/e1/<arm>/ (not in git)"
