@@ -1,0 +1,50 @@
+# H02-P0 (H-0006) parametric oscillator: experiment manifest. Code: src/physopt/experiments/h02_p0.py
+# Plan and pre-registered criteria: research/work/T-0009/plan.md. Pure numpy float64 on CPU; no data split.
+experiment: E-x  # filled by rl
+hypothesis: H-0006
+system: >-
+  L = theta^T H theta / 2, H = diag(1, kappa); m' = beta m + (1-beta)(H theta + sigma xi); theta' = theta - eta P_t m';
+  P_A/B = R(+-phi) diag(1, 1/kappa) R(+-phi)^T; eta = f * eta_star, eta_star = 2(1+beta)/((1-beta) lambda_max(P_A H))
+grid: {kappa: [10, 100, 1000], phi_deg: [10, 30, 60], beta: [0, 0.8, 0.9, 0.95, 0.98], f: [0.25, 0.5, 0.8, 0.95],
+       K: [2, 4, 8, 16, 32, 64], K_PJ: [4, 8, 16, 32, 64]}
+arms:
+  - name: F
+    what: switch A<->B every K steps (period 2K); Floquet log rho(J_B^K J_A^K) + recurrence trajectories
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]   # theta0 direction; m0 = 0
+    split: none (synthetic)
+    config: {schedule: F, sigmas: [0.0, 0.01, 0.1], periods: 200, fit_periods: [100, 200], configs: 1080}
+  - name: P
+    what: gaps [K-d, K+d] alternating (A short, B long), d = K/4 (period 2K); Floquet + trajectories
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {schedule: P, sigmas: [0.0, 0.01, 0.1], periods: 200, fit_periods: [100, 200], configs: 900}
+  - name: J
+    what: >-
+      each 1024-step window = P's gap multiset, freshly permuted per window (schedule seed 10000+i, independent of
+      init seed i); product Lyapunov rate per step over windows 50-100, J-rep Floquet of the first window, trajectories
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: none (synthetic)
+    config: {schedule: J, sigmas: [0.0, 0.01, 0.1], windows: 100, fit_windows: [50, 100], window_steps: 1024,
+             configs: 900}
+metrics:
+  - per config: eta_star (analytic) vs bisection, rho of the fixed systems, log rho of the period product, ||M||_2
+  - per config x sigma x seed: log ||(theta, m)|| slope per period (F/P) or window (J), grew, final and max log norm
+  - J: per schedule seed product growth per step (gamma_J) and J-rep Floquet
+criteria:
+  amplified: fixed systems stable and log rho(M) >= 0.01 per period (2K steps); J at the same per-step threshold
+  G1: a cluster (axis adjacency on the 5-D grid) of >= 3 amplified F configs containing f in {0.25, 0.5}
+  G2: >
+    noise-free F trajectories: every config of the G1 clusters has median slope within max(0.1|log rho|, 0.005) of
+    log rho and all 20 seeds grow; >= 95% of grid configs with |log rho| >= 0.01 (and rho >= 1e-8 ||M||) match
+  G3: >
+    >= 3 adjacent K>=4 configs where P and J differ (classification flip with >= 18/20 J seeds, or
+    |gamma_P - med gamma_J| * 2K >= 0.01 with gamma_P outside the J seed range), one of them amplified in P or J
+  status: G1 and G2 and G3 -> supported; not G1 -> challenged; G1 and G2 and not G3 -> challenged; not G2 -> check code
+secondary: [S1 momentum (beta = 0 control, peak K vs pi/(2 omega)), S2 band shape in K, S3 noise sigma 0.01/0.1,
+            S4 J-rep vs J-fresh, S5 F vs P]
+output: >-
+  OUT outside the repository while running (BRIEF.md); then copy summary.json, summary.md, configs_{F,P,J}.csv into
+  research/work/<task>/h02_p0/ (the per-seed result.json files stay under OUT, not in git)
+run_order: [F, P, J]
+stop_when: all three arms ran once (one retry for an infrastructure failure); then summarize --out OUT
+estimate: 0.3 cpu·h (measured: J ~11 min, F and P ~1 min each, single process)
