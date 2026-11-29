@@ -1,0 +1,66 @@
+# E-4 · H03-P0 generator B — online quadratic, factors estimated from gradients (FP64, CPU)
+# Source: docs/start/H03_degenerate_subspace_soap.md § 4 P0 (生成器 B), § 2.2 (steps), § 5 (metrics).
+# Code: src/physopt/p0/h03/{core,gen_b}.py · brief: src/physopt/configs/h03_p0/BRIEF_E4.md
+experiment: E-0004
+hypothesis: H-0010
+precision: FP64 numpy on CPU (no GPU, no TF32)
+problem: >-
+  f_t(W) = 1/2 tr((W - W*)^T H_L(t) (W - W*) H_R), W* ~ N(0, 1), W0 = 0; left curvature and noise
+  spectra (100, 10, 1+delta, 1)/100 with the same axes at t = 0; the axes of the curvature OR of the
+  noise rotate by `rot` rad/step (random skew generator, fastest plane = rot). Kronecker noise
+  sigma * S_L^1/2 Z S_R^1/2 unless the family says otherwise. 4,096 steps.
+families:
+  doc4x4: {W: 4x4, soap: two-sided, H_R and S_R spectra: (30, 10, 3, 1)/30, noise: Kronecker}   # the source's B
+  rep4x256: {W: 4x256, soap: one-sided (right identity), H_R: I, S_R: I, noise: Kronecker}      # gap rule can engage
+  rep4x256_het16: {W: 4x256, soap: one-sided, noise: pair rows alternate 16:1 / 1:16 per column, equal row sums}
+why_rep4x256: >-
+  Trials (research/work/T-0010/trials/gap_trial{,2}.out, sr/T-0010): with shampoo_beta 0.95 a 4x4
+  factor sees ~20 steps x 4 columns, its estimated pair gap is ~0.2 and the gap rule (tau_in 0.03)
+  never links the designed pair, so sharing never switches on in doc4x4; with 256 columns
+  (closer to a 1024-wide LLM block) the pair links in 40-75 % of refreshes at sigma 1 and rotation
+  <= 0.002. doc4x4 is kept as specified and reported; rep4x256 carries the decision.
+cells: >-
+  doc4x4 and rep4x256, each: delta in {0, 0.01, 0.1} x [rot 0: sigma {0, 0.1, 1}; rot {0.002, 0.01}
+  curv: sigma {0, 0.1, 1}; rot {0.002, 0.01} noise: sigma {0.1, 1}] = 39; rep4x256_het16: delta
+  {0, 0.01} x sigma 1 x {rot 0, 0.002 curv, 0.002 noise} = 6; total 84 (gen_b.cells).
+optimizer: >-
+  beta1 0.9, beta2 0.95, shampoo_beta 0.95, eps 1e-8, refresh every 16 steps (eo_like: every step),
+  no weight decay, no clipping, bias correction of M and V by the step count; lr peak from
+  {1e-3, 3e-3, 1e-2, 3e-2, 1e-1}, 2 % warmup, constant to 82 %, cosine to 0.
+arms:   # one run covers every cell, variant, lr and seed (paired: common random numbers per cell and seed)
+  - name: gen_b_grid
+    seeds: [0]   # run index; tuning seeds 1000-1004 and evaluation seeds 0-19 are inside the run
+    split: synthetic
+    config:
+      command: OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h03.gen_b --out $OUT --workers 12
+      tune_seeds: [1000, 1001, 1002, 1003, 1004]
+      eval_seeds: 0-19
+      lr_selection: per (cell, variant), lowest mean log E_final over the tuning seeds (ties -> smaller lr)
+      variants:  # gen_b.ARMS: (basis refresh, V transport, alignment, sharing, omega)
+        - {name: plain,         refresh: eigh/16, transport: none,  align: false, share: none,    omega: 0}
+        - {name: eo_like,       refresh: 1 power-iter QR + sort every step (EO v0.5.0 legacy SOAP), transport: none, align: false, share: none, omega: 0}
+        - {name: transport,     refresh: eigh/16, transport: diag,  align: false, share: none,    omega: 0}  # B1
+        - {name: align,         refresh: eigh/16, transport: diag,  align: true,  share: none,    omega: 0}  # B2
+        - {name: share,         refresh: eigh/16, transport: diag,  align: true,  share: cluster, omega: 1}  # B3 (primary)
+        - {name: full_ref,      refresh: eigh/16, transport: exact (full EMA C), align: false, share: none, omega: 0}
+        - {name: share_noalign, refresh: eigh/16, transport: diag,  align: false, share: cluster, omega: 1}
+        - {name: share_w0.5,    refresh: eigh/16, transport: diag,  align: true,  share: cluster, omega: 0.5}
+        - {name: share_random,  refresh: eigh/16, transport: diag,  align: true,  share: random groups of the cluster sizes, omega: 1}
+      clusters: tau_in 0.03, tau_out 0.06, 2 consecutive refreshes, <= 8 per axis, not across the floor, 4-step ramp, none before step 128
+      alignment: Procrustes to the previous basis inside static gap groups (relative gap < 0.03), sign for singletons
+metrics:
+  - E_final = mean of f_t(W_t) over the last 256 steps (primary); E_logmean = mean log f over all steps
+  - E at steps 512/1024/2048/3072 (64-step means)
+  - online S_basis probe every 64 steps in the 2nd half (rotation inside static gap groups, arm's own V handling)
+  - update jump ||U_t - U_t-1|| / ||U_t-1|| at refresh vs other steps (median ratio, 2nd half)
+  - engagement: fraction of refreshes after step 128 (2nd half) with the designed pair linked
+  - divergences (non-finite or loss > 1e6 f0; counted as no progress, E = f0), chosen lr and grid-edge flags
+criteria:   # gen_b.analyse; pre-registered in research/work/T-0010/plan.md (sr/T-0010)
+  predicted_cells: rep4x256, delta in {0, 0.01}, sigma 1, rot 0 or 0.002 (curv, noise) — 6 cells
+  advantage(cell): share vs each of transport, align, full_ref — paired geometric-mean ratio of E_final over 20 eval seeds <= 0.95 and bootstrap 95 % CI upper < 1 (10,000 resamples)
+  verdict_B: online_advantage if >= 4 of 6 predicted cells have an advantage; no_online_advantage if <= 1; mixed if 2-3; invalid if any E_final is non-finite
+  reported_not_gated: every other cell, share vs plain/eo_like/share_random/share_noalign/share_w0.5, transport vs plain, het16 (harm of sharing), doc4x4 engagement
+stop_when: the whole grid ran once (tuning then evaluation); no retries other than for an infrastructure failure
+output: >-
+  $OUT outside the repository while running; then copy runs.csv (gzip), result.json, summary.md,
+  provenance.json to research/work/T-0014/e4/ and commit.
