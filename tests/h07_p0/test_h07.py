@@ -303,6 +303,14 @@ def test_ratio_and_gm():
     assert R.gm(np.array([1.0, 4.0])) == pytest.approx(2.0)
 
 
+def test_t_quantiles():
+    st = pytest.importorskip("scipy.stats")
+    for (df, level), q in R.T_QUANTILES.items():
+        assert q == pytest.approx(st.t.ppf(level, df), rel=1e-12)
+    with pytest.raises(KeyError):
+        R.t_quantile(4, 0.975)
+
+
 def test_set_ratio_is_selection_valid():
     rng = np.random.default_rng(0)
     a = np.exp(rng.normal(0, 0.3, 10))
@@ -392,18 +400,22 @@ def test_decision_rule_mapping():
         R.Index(_fake_rows(gain_h={(0.0, 2026): grow, (0.0, 2027): {32: 2, 64: 2, 128: None}}))
     )
     assert d["balloon"] and d["challenge_reasons"] == ["balloon"]
-    # in only 1 of 3 systems: not a balloon
-    assert not R.decide(R.Index(_fake_rows(gain_h={(0.0, 2026): grow})))["balloon"]
-    # one-step growth is not a balloon; no gain at the smallest size is not evaluable, not a balloon
-    flat = {32: 1, 64: 2, 128: 2}
+    # in only 1 of 3 systems (2 flat): not a balloon, G4 holds
+    d = R.decide(R.Index(_fake_rows(gain_h={(0.0, 2026): grow})))
+    assert not d["balloon"] and d["G4"] and d["verdict"] == "supported"
+    # mixed balloon / not evaluable / flat: G4 inconclusive -> neither supported nor challenged
     none32 = {32: None, 64: None, 128: None}
+    d = R.decide(R.Index(_fake_rows(gain_h={(0.0, 2026): grow, (0.0, 2027): none32})))
+    assert d["G4_detail"]["by_sigma"]["s0"]["status"] == "inconclusive"
+    assert not d["G4"] and not d["balloon"] and d["verdict"] == "inconclusive"
+    # one-step growth is flat; no gain at the smallest size in every system: not evaluable -> inconclusive
+    flat = {32: 1, 64: 2, 128: 2}
     d = R.decide(R.Index(_fake_rows(gain_h={(0.01, ss): flat for ss in R.SWEEP_SYSTEM_SEEDS})))
-    assert not d["balloon"]
+    assert not d["balloon"] and d["G4"]
     d = R.decide(R.Index(_fake_rows(gain_h={(0.01, ss): none32 for ss in R.SWEEP_SYSTEM_SEEDS})))
-    assert not d["balloon"]
-    assert {v["status"] for v in d["G4"]["by_sigma"]["s0.01"]["systems"].values()} == {
-        "not_evaluable"
-    }
+    assert not d["balloon"] and not d["G4"] and d["verdict"] == "inconclusive"
+    systems = d["G4_detail"]["by_sigma"]["s0.01"]["systems"]
+    assert {v["status"] for v in systems.values()} == {"not_evaluable"}
     # numerical failure in a gated series -> check_code
     rows = _fake_rows()
     rows[0]["e5"] = float("nan")

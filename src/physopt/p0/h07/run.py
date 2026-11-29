@@ -62,9 +62,9 @@ D_THR = 0.1
 R_THR = 0.2
 GAIN = 0.8
 G2_EVALS = ("x_first", "x_delayed", "y_delayed")
-BOOT = 10_000
-BOOT_SEED = 12345
 ALPHA = 0.05  # family-wise over the comparators of one ratio (Bonferroni)
+# Student-t quantiles for df = 9 (10 paired seeds): two-sided 95 % and the Bonferroni level for 3 comparators
+T_QUANTILES = {(9, 0.975): 2.262157162798205, (9, 1 - ALPHA / 6): 2.93332408837399}
 
 
 @dataclass(frozen=True)
@@ -305,25 +305,35 @@ def gm(v: np.ndarray) -> float:
     return float(np.exp(np.mean(np.log(np.maximum(v, 1e-300)))))
 
 
+def t_quantile(df: int, level: float) -> float:
+    for (d, lv), q in T_QUANTILES.items():
+        if d == df and abs(lv - level) < 1e-12:
+            return q
+    raise KeyError(f"no t quantile for df {df}, level {level}")
+
+
+def _t_interval(lr: np.ndarray, level: float) -> tuple[float, float, float]:
+    """Mean of paired log-ratios with a two-sided Student-t interval (level = upper-tail quantile)."""
+    m = float(lr.mean())
+    half = t_quantile(lr.size - 1, level) * float(lr.std(ddof=1)) / np.sqrt(lr.size)
+    return m, m - half, m + half
+
+
 def ratio(a: np.ndarray, b: np.ndarray) -> dict:
+    """Paired geometric-mean ratio a / b over seeds with a Student-t 95 % interval on the mean log-ratio."""
     if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))):
         return {"gm_ratio": float("nan"), "ci_lo": float("nan"), "ci_hi": float("nan")}
     lr = np.log(np.maximum(a, 1e-300)) - np.log(np.maximum(b, 1e-300))
-    idx = np.random.default_rng(BOOT_SEED).integers(0, lr.size, (BOOT, lr.size))
-    lo, hi = np.percentile(lr[idx].mean(axis=1), [2.5, 97.5])
-    return {
-        "gm_ratio": float(np.exp(lr.mean())),
-        "ci_lo": float(np.exp(lo)),
-        "ci_hi": float(np.exp(hi)),
-    }
+    m, lo, hi = _t_interval(lr, 1 - ALPHA / 2)
+    return {"gm_ratio": float(np.exp(m)), "ci_lo": float(np.exp(lo)), "ci_hi": float(np.exp(hi))}
 
 
 def set_ratio(a: np.ndarray, comps: dict[str, np.ndarray]) -> dict:
     """Tested series `a` against a set of comparators without selecting one on the same seeds.
 
-    The ratio against the best comparator (the lowest error) is the largest of the ratios a / b_m. Each paired
-    log-ratio gets a percentile bootstrap interval at level 1 - ALPHA / M from one joint resample of the seeds
-    (Bonferroni); then [max_m lo_m, max_m hi_m] covers max_m ratio_m with probability >= 1 - ALPHA."""
+    The ratio against the best comparator (the lowest error) is the largest of the ratios a / b_m. Each mean
+    paired log-ratio gets a Student-t interval at level 1 - ALPHA / M (Bonferroni); then
+    [max_m lo_m, max_m hi_m] covers max_m ratio_m with probability >= 1 - ALPHA."""
     nan = {
         "gm_ratio": float("nan"),
         "ci_lo": float("nan"),
@@ -337,11 +347,8 @@ def set_ratio(a: np.ndarray, comps: dict[str, np.ndarray]) -> dict:
     L = np.stack(
         [np.log(np.maximum(a, 1e-300)) - np.log(np.maximum(comps[m], 1e-300)) for m in names]
     )
-    idx = np.random.default_rng(BOOT_SEED).integers(0, a.size, (BOOT, a.size))
-    boot = L[:, idx].mean(axis=2)  # (M, BOOT)
-    q = 100 * ALPHA / len(names) / 2
-    lo, hi = np.percentile(boot, [q, 100 - q], axis=1)
-    point = L.mean(axis=1)
+    iv = np.array([_t_interval(L[i], 1 - ALPHA / (2 * len(names))) for i in range(len(names))])
+    point, lo, hi = iv[:, 0], iv[:, 1], iv[:, 2]
     per = {m: {"gm_ratio": float(np.exp(point[i])), "ci_lo": float(np.exp(lo[i])),
                "ci_hi": float(np.exp(hi[i]))} for i, m in enumerate(names)}  # fmt: skip
     return {
@@ -460,7 +467,8 @@ def balloon_one(per_ny: dict) -> str:
 
 
 def g4(ix: Index) -> dict:
-    """Balloon for a sigma when it shows in >= 2 of the 3 system draws; balloon = any sigma."""
+    """Per sigma over the 3 system draws: balloon if >= 2 balloon, flat if >= 2 flat, else inconclusive (mixed or
+    not evaluable). G4 holds when every sigma is flat; balloon = any sigma balloon."""
     out, hits, nf = {}, [], []
     for s in (0.0, 0.01):
         per_sys = {}
@@ -474,11 +482,16 @@ def g4(ix: Index) -> dict:
                     if not np.all(np.isfinite(ix.series("sweep", c, m, "x_first", 1.0))):
                         nf.append(f"{c}/{m}/x_first")
         n_b = sum(v["status"] == "balloon" for v in per_sys.values())
-        out[f"s{s:g}"] = {"systems": per_sys, "n_balloon": n_b, "balloon": n_b >= 2}
+        n_f = sum(v["status"] == "flat" for v in per_sys.values())
+        status = "balloon" if n_b >= 2 else "flat" if n_f >= 2 else "inconclusive"
+        out[f"s{s:g}"] = {
+            "systems": per_sys, "n_balloon": n_b, "n_flat": n_f, "status": status, "balloon": n_b >= 2,
+        }  # fmt: skip
         if n_b >= 2:
             hits.append(f"sigma {s:g}: {n_b}/3 systems " + ", ".join(
                 f"{ss}: {v['h_min']}" for ss, v in per_sys.items()))  # fmt: skip
     return {
+        "G4": all(v["status"] == "flat" for v in out.values()),
         "balloon": bool(hits),
         "hits": hits,
         "by_sigma": out,
@@ -495,7 +508,7 @@ def decide(ix: Index) -> dict:
     reasons += ["balloon"] if balloon else []
     if nf:
         verdict = "check_code"
-    elif gm_["G1"] and gm_["G2"] and gm_["G3"] and not balloon:
+    elif gm_["G1"] and gm_["G2"] and gm_["G3"] and g4_["G4"]:
         verdict = "supported"
     elif reasons:
         verdict = "challenged"
@@ -505,13 +518,13 @@ def decide(ix: Index) -> dict:
         "verdict": verdict,
         "challenge_reasons": reasons if verdict == "challenged" else [],
         "rule": (
-            "check_code if any gated series has a numerical failure; supported = G1 and G2 and G3 and not "
-            "balloon; challenged = replay_gap or response_fail or balloon or G3_excluded (each reported); "
-            "else inconclusive (research/work/T-0017/plan.md § 5)"
+            "check_code if any gated series has a numerical failure; supported = G1 and G2 and G3 and G4 "
+            "(flat in >= 2 of 3 systems for each sigma); challenged = replay_gap or response_fail or balloon "
+            "or G3_excluded (each reported); else inconclusive (research/work/T-0017/plan.md § 5)"
         ),
         **{k: gm_[k] for k in ("G1", "G2", "G3", "G3_excluded", "replay_gap", "response_fail")},
-        "balloon": balloon, "balloon_hits": g4_["hits"], "numerical_failures": nf,
-        "main_gates": gm_, "G4": g4_,
+        "G4": g4_["G4"], "balloon": balloon, "balloon_hits": g4_["hits"], "numerical_failures": nf,
+        "main_gates": gm_, "G4_detail": g4_,
         "sweep_abs_kappa10_n192": {f"s{s:g}_sys{ss}": hmin_table(ix, 10.0, s, N_TRAIN, ss)
                                    for s in (0.0, 0.01) for ss in SWEEP_SYSTEM_SEEDS},
     }  # fmt: skip
@@ -634,7 +647,7 @@ def render_md(res: dict, prov: dict) -> str:
         "",
         (
             "Ratios are mem vs the Markov set (nomem, linext, rf): the largest of the three paired gm ratios "
-            "(= vs the lowest-error comparator, 'binding'), with Bonferroni-simultaneous 95 % bounds."
+            "(= vs the lowest-error comparator, 'binding'), with Bonferroni-simultaneous Student-t 95 % bounds."
         ),
         "",
     ]
@@ -644,7 +657,7 @@ def render_md(res: dict, prov: dict) -> str:
         L += [
             (
                 f"**verdict: {dec['verdict']}** {dec['challenge_reasons'] or ''} — {_flags(dec)}, "
-                f"balloon {dec['balloon']}"
+                f"G4 {dec['G4']}, balloon {dec['balloon']}"
             ),
             "",
             f"Rule: {dec['rule']}",
@@ -670,9 +683,9 @@ def render_md(res: dict, prov: dict) -> str:
                 f"(each: {per})"
             )
         L += ["", "## G4: history keeping the PRED gain (kappa 10, g 1, 192 transitions)", ""]
-        for key, v in dec["G4"]["by_sigma"].items():
+        for key, v in dec["G4_detail"]["by_sigma"].items():
             L.append(
-                f"- {key}: balloon {v['balloon']} ({v['n_balloon']}/3); "
+                f"- {key}: {v['status']} (flat {v['n_flat']}/3, balloon {v['n_balloon']}/3); "
                 + "; ".join(f"sys{ss} {x['h_min']} {x['status']}" for ss, x in v["systems"].items())
             )
         L += ["", f"Balloon hits: {dec['balloon_hits'] or 'none'}", ""]
