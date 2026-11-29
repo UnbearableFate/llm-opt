@@ -33,14 +33,20 @@ adds update norm without net acceleration.
 - Quadratic: two blocks of d/2; lambda log-uniform in [1/kappa, 1] on random eigen-slots; O = blockdiag(O1, O2)
   G(phi), G rotating slot i with slot h+i by the cross-block angle phi. Same (d, idx) -> same O1, O2, permutation,
   z for every kappa and phi. P = I (fixed preconditioner first; varying P is a later step only if this passes).
-- Gradient noise: independent N(0, sigma^2) per coordinate in every gradient evaluation, probes included. This is
-  the pessimistic case for the estimator: probes on a fixed probe batch would cancel additive noise exactly.
+- Gradient noise: N(0, sigma^2) per coordinate in every training gradient (shared by the arms of a cell). Probes
+  follow section 2.2's fixed probe batch: the + and - evaluations of a pair share one draw, so additive noise
+  cancels (revised after RV-0016#F2). est_indep (independent draws) is a stress arm reported separately. In this
+  noise model the probe estimate differs from the exact response only through ridge bias and finite directions;
+  the probe-batch Hessian error of an LLM is not represented (a P1 question).
 - Arms on each cell (20 instances, paired, common training noise): mom_b{beta} for beta in
   {0, .5, .8, .9, .95, .98, .99} (EMA momentum at the same eta; mom_b0.9 = uncoupled base, mom* = per-cell best by
   median steps-to-target then median final loss, chosen in-sample, which favours the control); est (probe-fitted R);
-  exact (R = D^T H D); rand (random C, Frobenius norm and active cycles of est); rms (no coupling, step size scaled
-  each step by est's ||delta_base + delta_rot|| / ||delta_base||); est_bstar (est on beta*, secondary);
-  est_doc (document constants, secondary).
+  exact (R = D^T H D); rand (random C, Frobenius norm and active cycles of est); rms (no coupling; on est's
+  rotating steps an update of exactly est's total update norm along its own -m, RV-0016#F1); rand_x / rms_x (the
+  same controls matched to exact, RV-0016#F3); est_bstar (est on beta*), est_doc (document constants), est_indep
+  (stress), rms_ratio (own momentum step times est's total/base norm factor on its rotating steps: the same factor
+  rather than the same norm; D8), all secondary. Section 2.2's perturbation-scale check (0.05 / 0.2 x update norm) is run once per cycle
+  (RV-0016#F5); the acceptance gain uses the fitted objective with its penalty (RV-0016#F4).
 - Momentum is the EMA form of AdamW at the same nominal eta. Heavy-ball momentum at the same eta has an effective
   step eta/(1 - beta) (up to 100x), which is the matched-RMS question, not the momentum question, at a fixed
   step-size scan; it is not used as the control.
@@ -48,8 +54,9 @@ adds update norm without net acceleration.
   noise sigma {1e-3,1e-2} on d {16,64} x all kappa x phi {0,pi/4} x eta {.2,1} (64 cells; a fixed subset instead of
   a data-chosen boundary, so the noise cells are pre-registered).
 - Metrics per run: steps to L/L0 <= 1e-3 (not reached is recorded, never extrapolated), gradient evaluations to
-  target (probes counted), L/L0 at 5000, noise floor (median of the last 500 steps), max update, acceptance and
-  rejection reasons, ||C||, rotation/base norm ratio, cap hits.
+  target (executed, and with the scheduled drift checks), L/L0 at an evaluation budget of 5000 and at step 5000,
+  noise floor (median of the last 500 steps), max update, acceptance and rejection reasons, ||C||, rotation/base
+  norm ratio, cap hits. Medians of steps-to-target: unreached = +inf, mean of the 10th and 11th of 20 (RV-0016#F7).
 
 ## 4. Decision rule as applied
 
@@ -60,15 +67,24 @@ wins = instances with speedup > 1.
 - pass cell: close(est, exact) and est better than rand, mom* and rms.
 - G1 (sigma = 0): pass cells with d >= 16 and eta*lambda_max >= 0.2 cover >= 2 kappa values and >= 2 values of d.
 - G2 (sigma = 1e-3): pass cells cover >= 2 kappa values.
-- supported = G1 and G2; challenged = not G1 (no learned advantage over the controls, or only update norm), or G1
-  and not G2 (the advantage does not survive estimation under noise; the record says whether exact also failed).
+- exact pass: exact better than rand_x, mom* and rms_x.
+- supported = G1 and G2. A challenge needs one of the source's stop conditions to be shown (RV-0016#F2):
+  (a) estimation error removes the advantage: in G1/G2 cells, exact passes, est does not and trails exact
+  (S < 1/1.10), covering >= 2 kappa values; (b) rotation adds update norm without net acceleration: est accepts a
+  C in G1 cells of >= 2 kappa values but beats both matched RMS and the base in fewer than 2. Status: supported if
+  G1 and G2; else challenged (a) if (a); else challenged (b) if (b) and not G1; otherwise inconclusive, naming the
+  failed comparison (e.g. losing only to random C or mom*, or the exact-response advantage vanishing under noise).
+- Revision note: the first version mapped any failure of G1 or G2 to "challenged" and used independent probe noise
+  as the primary model; both changed after RV-0016 before any evidence run.
 - d = 2 cells are the exact 2-D mode-decay demonstration (section 5 item 1 of the source); random C equals learned
   C there by symmetry, so they cannot be pass cells.
 
 ## 5. Calibration result and frozen constants
 
-T-0018 trial RUN-0023 on dev instances 1000-1019 (dirty tree, never evidence), gate-type cells
-d {16,64,128} x kappa {1e3,1e4} x phi {0,pi/4} x eta {0.2,1}, sigma 0 (24 cells):
+Dev instances 1000-1019 only (dirty tree, trials, never evidence); gate-type cells d {16,64,128} x kappa {1e3,1e4}
+x phi {0,pi/4} x eta {0.2,1}, sigma 0 (24 cells).
+
+First design (T-0018 trial RUN-0023; rms then scaled its own step by est's total/base norm factor):
 
 | controller | pass cells / 24 | median rotation/base norm |
 |---|---|---|
@@ -77,23 +93,41 @@ d {16,64,128} x kappa {1e3,1e4} x phi {0,pi/4} x eta {0.2,1}, sigma 0 (24 cells)
 | horizon W, c_max 5, no cap | 15 | ~2.7 |
 | horizon W, c_max 20, no cap | 11 | ~3.5 |
 
-Frozen: horizon W, c_max 5, no relative cap (est_doc keeps the section-2 values as a secondary arm). All other
-section-2 values unchanged.
+After RV-0016 (rms = est's total update norm along its own -m; penalized acceptance gain; scale check; common
+probe noise), same 24 cells:
 
-Noise pilot (dev, c_max 5): at sigma 1e-3 and 1e-2 the probe-fitted R fails the held-out check in every cycle
-(reason 1, 80/80), so est equals the base, while exact keeps S ~1.3-1.8 over every control on 20/20 instances.
-G2 had been written (section 4) before this pilot. With independent noise per probe evaluation, the source's
-one probe pair per 32 steps at 0.1 x update norm cannot resolve the slow-subspace response
-(signal ~ eps * lambda_slow << sigma). The secondary arm est_common (paired probes share the draw, as a fixed
-probe batch would) isolates this.
+| horizon W, no cap | pass | all pass conditions but rms | est:rms S (wins) | est:mom* S | est:rand better | rot/base |
+|---|---|---|---|---|---|---|
+| c_max 2 | 0 | 12 | 0.82-0.97 (0-1) | 1.07-1.52 (20) | 12 | 1.6 |
+| c_max 5 | 0 | 20 | 0.54-0.92 (0) | 1.29-1.95 (20) | 20 | 2.7 |
+| c_max 20 | 0 | 19 | 0.45-0.93 (0-5) | 1.29-2.06 (20) | 19 | 3.5 |
 
-d = 2: est trails exact (S 0.69-0.92) at kappa >= 1e3 because the ridge (1e-3 of the mean Gram eigenvalue)
-biases the 1/kappa eigenvalue of R; learned C equals random C there, as expected.
+est = exact in every cell (S 1.00), so the estimate is not the problem; exact fails against rms_x the same way.
+No c_max gives a pass cell: an update of the same norm along -m reaches the target faster than the rotation. In this
+eta range (eta lambda_max <= 1, far below the EMA-momentum stability limit 2(1+beta)/(1-beta) = 38 at beta 0.9) a
+longer step along -m speeds every mode, and the source fixes the eta range. Frozen: c_max 5 (tie on pass cells
+broken by the cells meeting every other pass condition; the value of the first design), horizon W, no relative cap;
+est_doc keeps the section-2 values. A ratio-matched check (c_max 2, 4 cells) gave est over rms_ratio S 1.05-1.12
+(17-20 wins), hence the secondary arm rms_ratio (D8): the status depends on which reading of "matched update RMS"
+is used, and the rule uses the absolute one (RV-0016#F1).
 
-Smoke test of run/summarize touched three evidence cells (d16 kappa1e3 phi pi/4 eta1 sigma 0 / 1e-3;
-d2 kappa1e4 phi0 eta1) after every constant had been fixed. Nothing was changed after it.
+Expected status if the evidence repeats the dev result: not G1; mechanism (a) not shown (exact also fails); (b)
+shown (est rotates at both kappa, beats rms nowhere) -> challenged (b).
 
-Design commit: T-0018 00ad27b.
+Noise (dev, c_max 5, sigma 1e-3, common probes, d {16,64}, 16 cells): est accepted 97-100 % of cycles, est = exact,
+pass 0 (rms ahead, S 0.52-0.87). Earlier pilot with independent noise per probe evaluation: the probe-fitted R fails
+the held-out check in every cycle (reason 1, 80/80) and est equals the base, while exact keeps S ~1.3-1.8 over the
+controls of the first design; one probe pair per 32 steps at 0.1 x update norm cannot resolve the slow-subspace
+response (signal ~ eps lambda_slow << sigma). That case is the stress arm est_indep (D5).
+
+d = 2: est trails exact (S 0.69-0.92) at kappa >= 1e3 because the ridge (1e-3 of the mean Gram eigenvalue) biases
+the 1/kappa eigenvalue of R; learned C equals random C there, as expected.
+
+Smoke tests: the first design's smoke test touched three evidence cells (d16 kappa1e3 phi pi/4 eta1 sigma 0 / 1e-3;
+d2 kappa1e4 phi0 eta1) after every constant had been fixed; nothing was changed after it. The revised design was
+smoke-tested on dev instances only.
+
+Design commits: T-0018 00ad27b (first), 1ee2f47 (after RV-0016).
 
 ## 6. After this test
 
