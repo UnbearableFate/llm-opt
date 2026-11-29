@@ -1,0 +1,14 @@
+sigma 0
+ k  1 g0.5: x-mori0 6.41e-02 x-mori4 8.08e-02 x-plain4 8.95e-16 x-plainfull 9.19e-16 y-mori0 1.20e+00 y-mori4 1.20e+00 y-plain4 1.21e+00 y-plainfull 1.21e+00
+ k  1 g1.0: x-mori0 2.02e-01 x-mori4 2.55e-01 x-plain4 9.03e-16 x-plainfull 7.83e-16 y-mori0 1.22e+00 y-mori4 1.20e+00 y-plain4 1.28e+00 y-plainfull 1.28e+00
+ k 10 g0.5: x-mori0 1.21e-02 x-mori4 1.52e-02 x-plain4 8.48e-16 x-plainfull 9.00e-16 y-mori0 9.18e-01 y-mori4 9.13e-01 y-plain4 9.39e-01 y-plainfull 9.39e-01
+ k 10 g1.0: x-mori0 4.63e-02 x-mori4 5.76e-02 x-plain4 9.75e-16 x-plainfull 1.03e-15 y-mori0 8.87e-01 y-mori4 8.67e-01 y-plain4 9.70e-01 y-plainfull 9.70e-01
+ k100 g0.5: x-mori0 1.39e-03 x-mori4 1.44e-03 x-plain4 1.06e-15 x-plainfull 1.03e-15 y-mori0 7.86e-05 y-mori4 3.50e-05 y-plain4 1.82e-03 y-plainfull 1.82e-03
+ k100 g1.0: x-mori0 5.55e-03 x-mori4 5.73e-03 x-plain4 9.37e-16 x-plainfull 8.86e-16 y-mori0 2.79e-04 y-mori4 6.51e-05 y-plain4 7.21e-03 y-plainfull 7.21e-03
+sigma 0.01
+ k  1 g0.5: x-mori0 6.88e-02 x-mori4 8.49e-02 x-plain4 2.36e-02 x-plainfull 2.36e-02 y-mori0 1.24e+00 y-mori4 1.24e+00 y-plain4 1.25e+00 y-plainfull 1.25e+00
+ k  1 g1.0: x-mori0 2.03e-01 x-mori4 2.55e-01 x-plain4 1.90e-02 x-plainfull 1.88e-02 y-mori0 1.23e+00 y-mori4 1.22e+00 y-plain4 1.28e+00 y-plainfull 1.29e+00
+ k 10 g0.5: x-mori0 2.70e-02 x-mori4 2.88e-02 x-plain4 2.63e-02 x-plainfull 2.63e-02 y-mori0 1.62e+00 y-mori4 1.62e+00 y-plain4 1.64e+00 y-plainfull 1.64e+00
+ k 10 g1.0: x-mori0 5.64e-02 x-mori4 6.24e-02 x-plain4 2.52e-02 x-plainfull 2.52e-02 y-mori0 1.10e+00 y-mori4 1.09e+00 y-plain4 1.14e+00 y-plainfull 1.14e+00
+ k100 g0.5: x-mori0 2.66e-02 x-mori4 2.66e-02 x-plain4 2.67e-02 x-plainfull 2.67e-02 y-mori0 1.84e+00 y-mori4 1.84e+00 y-plain4 1.84e+00 y-plainfull 1.84e+00
+ k100 g1.0: x-mori0 2.64e-02 x-mori4 2.64e-02 x-plain4 2.66e-02 x-plainfull 2.66e-02 y-mori0 9.28e-01 y-mori4 9.28e-01 y-plain4 9.23e-01 y-plainfull 9.23e-01
