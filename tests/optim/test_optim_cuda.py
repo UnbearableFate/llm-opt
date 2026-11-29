@@ -68,3 +68,40 @@ def test_runner_with_composite_trains_and_resumes_on_cuda(name, tmp_path):
     assert a.clock.as_dict() == b.clock.as_dict()
     assert a.source.state_dict() == b.source.state_dict()
     assert all(p.is_cuda for g in a.optimizer.param_groups for p in g["params"])
+
+
+def test_consolidated_nested_state_is_on_the_cpu():
+    from opt_helpers import NestedStateSGD
+
+    from physopt.models.dense import build_dense
+    from physopt.optim import CompositeOptimizer, SubOptimizer
+    from physopt.optim.owners import assign_owners
+
+    env = DistEnv(device=torch.device("cuda", torch.cuda.current_device()))
+    adapter = build_dense(H.MICRO, seed=0, device=env.device)
+    names = {id(p): n for n, p in adapter.named_parameters()}
+    mats = [(n, p) for n, p in adapter.named_parameters() if p.ndim == 2 and "embed" not in n]
+    opt = NestedStateSGD([{"params": [p for _, p in mats], "group_name": "matrix"}], lr=0.01)
+    comp = CompositeOptimizer(
+        [SubOptimizer("nested", "matrix", opt, {})],
+        env,
+        param_names=names,
+        owners=assign_owners([(n, 1) for n, _ in mats], 1),
+    )
+    for _, p in mats:
+        p.grad = torch.randn_like(p)
+    comp.step()
+    cons = comp.consolidated_state_dict()
+    leaves = []
+
+    def walk(v):
+        if isinstance(v, torch.Tensor):
+            leaves.append(v)
+        elif isinstance(v, (list, tuple)):
+            [walk(x) for x in v]
+        elif isinstance(v, dict):
+            [walk(x) for x in v.values()]
+
+    for entry in cons["state"].values():
+        walk(entry)
+    assert leaves and all(t.device.type == "cpu" for t in leaves)  # top-level AND nested

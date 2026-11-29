@@ -45,6 +45,11 @@ from physopt.optim.owners import OwnerTable
 from physopt.runtime.dist import DistEnv
 
 
+class OptimizerStepError(RuntimeError):
+    """A sub-optimizer raised during ``step()`` on some rank; raised on every rank, before any
+    broadcast. The run must be restarted from a complete checkpoint (H00 section 6.1)."""
+
+
 class NonFiniteUpdateError(RuntimeError):
     """A non-finite gradient reached ``step()``; raised on every rank before anything was written."""
 
@@ -59,6 +64,19 @@ class SubOptimizer:
     @property
     def params(self) -> list[torch.nn.Parameter]:
         return [p for g in self.opt.param_groups for p in g["params"]]
+
+
+def _to_cpu(value: Any) -> Any:
+    """Detached CPU copy of a state value; recurses into lists, tuples and dicts."""
+    if isinstance(value, torch.Tensor):
+        return value.detach().cpu().clone()
+    if isinstance(value, list):
+        return [_to_cpu(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_to_cpu(v) for v in value)
+    if isinstance(value, dict):
+        return {k: _to_cpu(v) for k, v in value.items()}
+    return value
 
 
 def _jsonify(obj: Any) -> Any:
@@ -170,12 +188,24 @@ class CompositeOptimizer:
             if owner != rank and p.grad is not None:
                 stash.append((p, p.grad))
                 p.grad = None
+        failure: Exception | None = None
         try:
             for part in self.parts:
                 part.opt.step()
+        except Exception as exc:  # noqa: BLE001 - becomes a collective outcome below
+            failure = exc
         finally:
             for p, g in stash:
                 p.grad = g
+        # The outcome of the local update is shared before the first broadcast: a rank whose
+        # update raised must not leave the others waiting in a collective. Every rank raises.
+        if self.env.any_flag(failure is not None):
+            raise OptimizerStepError(
+                "optimizer update failed on at least one rank (this rank: "
+                f"{'failed: ' + repr(failure) if failure is not None else 'ok'}); parameters and "
+                "optimizer state may be partially written: restart from the last complete "
+                "checkpoint"
+            ) from failure
         self._sync()
         t1 = time.perf_counter()
         self.last_step = {"total": t1 - t0, "communication": self._last_comm}
@@ -330,10 +360,7 @@ class CompositeOptimizer:
         full_state = {i: e for i, e in local["state"].items()}
         index = {id(p): i for i, p in enumerate(self.all_params())}
         mine = {
-            index[id(p)]: {
-                k: (v.detach().cpu().clone() if isinstance(v, torch.Tensor) else v)
-                for k, v in e.items()
-            }
+            index[id(p)]: _to_cpu(e)
             for _n, p, o in self._matrix
             if o == self.env.rank
             for e in [self._entry_of(p)]

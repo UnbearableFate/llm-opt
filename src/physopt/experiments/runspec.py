@@ -169,6 +169,37 @@ _SECTION_CLASSES: dict[str, type] = {
 }
 
 
+# Written out in the (merged) optimizer section of every run that names a registered optimizer:
+# the dataclass defaults must not stand in for a missing value (the legacy ``adamw`` keeps them).
+EXPLICIT_OPTIMIZER_KEYS = (
+    "lr",
+    "betas",
+    "eps",
+    "weight_decay",
+    "decay_rule",
+    "warmup_fraction",
+    "min_lr_ratio",
+    "clip_policy",
+    "clip_norm",
+)
+
+
+def _explicit_optimizer_problems(raw: Any) -> list[str]:
+    if not isinstance(raw, Mapping):
+        return []
+    from physopt.optim import registry
+
+    name = raw.get("name")
+    if name is None or name == registry.LEGACY_ADAMW or name not in registry.names():
+        return []  # legacy AdamW keeps its defaults; an unknown name is reported by validate()
+    return [
+        f"optimizer.{key}: must be written explicitly for optimizer {name!r} "
+        "(no silent defaults; set it in the config or an extended layer)"
+        for key in EXPLICIT_OPTIMIZER_KEYS
+        if key not in raw
+    ]
+
+
 def _coerce_numbers(obj: Any) -> Any:
     """Strings that are finite numbers (``'1e-8'``: a PyYAML quirk) become floats, recursively."""
     if isinstance(obj, str):
@@ -244,6 +275,7 @@ class RunSpec:
         for key in raw:
             if key not in SECTIONS and key != "extends":
                 errors.append(f"unknown top-level section {key!r}")
+        errors += _explicit_optimizer_problems(raw.get("optimizer"))
         built: dict[str, Any] = {}
         for name, klass in _SECTION_CLASSES.items():
             built[name] = _build_section(klass, name, raw.get(name) or {}, errors)

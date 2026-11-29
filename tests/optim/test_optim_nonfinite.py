@@ -34,3 +34,14 @@ def test_composite_gate_refuses_before_writing_when_called_directly(name):
         assert r["raised"]  # also the ranks whose own gradients were finite
         assert r["params_unchanged"] and r["n_states"] == 0
         assert r["total"] == 3  # the next collective works: nobody is left waiting
+
+
+@pytest.mark.parametrize("name", ["muon_eo_stock", "shampoo_eo_stock"])
+def test_an_update_error_on_one_rank_ends_the_step_on_every_rank(name):
+    out = run_ranks(H.job_step_failure, 2, name=name)
+    for r in out:
+        assert r["raised"]  # also the rank whose own update was fine, and it did not hang
+        # (no timing assertion: with the old behaviour rank 0 would sit in the broadcast until the
+        # 240 s rendezvous timeout and the job would fail instead of returning)
+        assert r["grads_back"] and r["total"] == 3
+    assert out[1]["chained"] == "RuntimeError"  # the failing rank chains the original error

@@ -337,12 +337,14 @@ def save_checkpoint(
             "rng": priv["digests"]["rng"],
             "data_cursor": priv["data_cursor"],
             "state_blake2b": file_digest(rank_dir / "state.pt"),
-            # owner-private optimizer state: per-tensor dtype/shape/digest, scalars, structure
-            "optimizer": {
+        }
+        if col.private_tensors or any(col.private_meta.values()):
+            # owner-private optimizer state: per-tensor dtype/shape/digest, scalars, structure.
+            # Absent (as in T-0004 manifests) when this rank holds none, e.g. plain AdamW runs.
+            rank_info["optimizer"] = {
                 "tensors": _table(col.private_tensors),
                 **col.private_meta,
-            },
-        }
+            }
         infos = env.all_gather_object(rank_info)
         env.barrier()  # every rank has finished writing its files
 
@@ -712,47 +714,71 @@ def load_checkpoint(
         dcp.load(dest, checkpoint_id=str(d / "dcp"), no_dist=not env.is_distributed)
 
     # ---- apply ---------------------------------------------------------------------------------
-    if "optimizer" in parts:
-        _apply_optimizer(runner, manifest, dest)
-    if "clock" in parts:
-        runner.clock.load_tensors(
-            {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("clock/")}
-        )
-    if "schedule" in parts:
-        runner.schedule = CosineSchedule.from_tensors(
-            {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("sched/")}
-        )
-    if "modules" in parts:
-        for m in runner.modules:
-            prefix = f"module/{m.name}/"
-            m.load_state_dict(
-                {k[len(prefix) :]: v for k, v in dest.items() if k.startswith(prefix)}
-            )
+    # Everything below includes rank-local work (rank files, owner-private state): a failure on one
+    # rank must become a failure on every rank before anything else collective happens.
     private = None
-    rank_file = None
     owner_private = "optimizer" in parts and hasattr(runner.optimizer, "load_private_state")
-    if parts >= {"rng", "data_cursor"} or owner_private:
-        rank_file = load_rank_state(d, env.rank)
-        if rank_file["world_size"] != env.world_size or rank_file["rank"] != env.rank:
-            raise CheckpointMismatchError("rank-private state belongs to a different rank/topology")
-    if parts >= {"rng", "data_cursor"}:
-        private = rank_file
-        restore_rng(private["rng"], env.device)
-        runner.source.load_state_dict(private["data_cursor"])
-        for m, st in zip(runner.modules, private["modules"], strict=True):
-            m.load_rank_state_dict(st)
-    if owner_private:  # after load_state_dict above, which clears every sub-optimizer's state
-        _apply_private_optimizer(runner, manifest, rank_file)
+    apply_error: list[str] = []
+    try:
+        if "optimizer" in parts:
+            _apply_optimizer(runner, manifest, dest)
+        if "clock" in parts:
+            runner.clock.load_tensors(
+                {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("clock/")}
+            )
+        if "schedule" in parts:
+            runner.schedule = CosineSchedule.from_tensors(
+                {k.split("/", 1)[1]: v for k, v in dest.items() if k.startswith("sched/")}
+            )
+        if "modules" in parts:
+            for m in runner.modules:
+                prefix = f"module/{m.name}/"
+                m.load_state_dict(
+                    {k[len(prefix) :]: v for k, v in dest.items() if k.startswith(prefix)}
+                )
+        rank_file = None
+        if parts >= {"rng", "data_cursor"} or owner_private:
+            rank_file = load_rank_state(d, env.rank)
+            if rank_file["world_size"] != env.world_size or rank_file["rank"] != env.rank:
+                raise CheckpointMismatchError(
+                    "rank-private state belongs to a different rank/topology"
+                )
+        if parts >= {"rng", "data_cursor"}:
+            private = rank_file
+            restore_rng(private["rng"], env.device)
+            runner.source.load_state_dict(private["data_cursor"])
+            for m, st in zip(runner.modules, private["modules"], strict=True):
+                m.load_rank_state_dict(st)
+        if owner_private:  # after load_state_dict above, which clears every sub-optimizer's state
+            _apply_private_optimizer(runner, manifest, rank_file)
+    except Exception as exc:  # noqa: BLE001 - shared below, then raised on every rank
+        apply_error = [f"{type(exc).__name__}: {exc}"]
+    _agree(env, apply_error, "restoring state from the checkpoint")
 
     # ---- verification: every persistent tensor and scalar, with dtype ---------------------------
-    report = _verify_loaded(runner, manifest, parts, private, owner_private)
+    try:
+        report = _verify_loaded(runner, manifest, parts, private, owner_private)
+    except Exception as exc:  # noqa: BLE001
+        report = {
+            "tensors_checked": 0,
+            "scalars_checked": 0,
+            "mismatches": [f"verification failed: {type(exc).__name__}: {exc}"],
+            "ok": False,
+        }
     runner.emit("resume_verification", path=str(d), mode=mode, **report)
-    env.barrier()
-    if report["mismatches"]:
-        raise CheckpointMismatchError(
-            f"{len(report['mismatches'])} item(s) differ after loading: {report['mismatches'][:5]}"
-        )
+    # every rank learns every rank's verdict (a barrier would not carry it)
+    _agree(env, report["mismatches"], "verification after loading")
     return report
+
+
+def _agree(env: Any, problems: list[str], what: str) -> None:
+    """Share each rank's list of problems; if any rank has one, *every* rank raises
+    :class:`CheckpointMismatchError` naming the offending ranks and items."""
+    everyone = env.all_gather_object(list(problems))
+    bad = [(r, p) for r, p in enumerate(everyone) if p]
+    if bad:
+        detail = "; ".join(f"rank {r}: {len(p)} problem(s), e.g. {p[:3]}" for r, p in bad)
+        raise CheckpointMismatchError(f"{what}: {detail}")
 
 
 def _apply_optimizer(
@@ -813,6 +839,16 @@ def _apply_private_optimizer(
     runner.optimizer.load_private_state(entries)
 
 
+def _canon_opt(keys: list[str]) -> list[str]:
+    """Optimizer tensor keys with the parameters in their order of appearance and the keys of one
+    parameter sorted: the order in which an entry was *built* (tensors before containers after a
+    round trip) is not part of the state."""
+    rank: dict[str, int] = {}
+    for k in keys:
+        rank.setdefault(k.split("/")[1], len(rank))
+    return sorted(keys, key=lambda k: (rank[k.split("/")[1]], k))
+
+
 def _verify_loaded(
     runner: Runner,
     manifest: dict[str, Any],
@@ -828,6 +864,8 @@ def _verify_loaded(
     for part in parts:
         saved_keys = manifest["parts"][part]
         live_keys = live.parts[part]
+        if part == "optimizer":  # canonical order inside each parameter's state (see _canon_opt)
+            saved_keys, live_keys = _canon_opt(saved_keys), _canon_opt(live_keys)
         if saved_keys != live_keys:
             if sorted(saved_keys) != sorted(live_keys):
                 mismatches.append(f"{part}: set of persistent tensors differs")

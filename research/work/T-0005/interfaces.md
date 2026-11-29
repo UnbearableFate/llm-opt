@@ -45,6 +45,7 @@
 - Runner 看到的接口：`param_groups`（子优化器自己的 group 字典，拼接；`g["lr"]=lr*lr_scale` 直达子优化器）、`step()`、`zero_grad()`、`state_dict()/load_state_dict()`、`group_specs`。
 - `lr_scale = 该组基准 LR / RunnerConfig.lr`（= RunSpec `optimizer.lr`）；基准 LR 相等的组得到恰好 `1.0`，逐位跟随调度。
 - `step()`：①统一非有限闸门（所有梯度、所有 rank；任一 rank 非有限 → 所有 rank 在写任何参数/状态之前抛 `NonFiniteUpdateError`）；②非 owner 把矩阵的 grad 置 None（EO 优化器跳过它们，所以不建状态），各子优化器 step；③还原 grad，按 spec 顺序对每个矩阵从 owner `broadcast`。W=1 没有任何通信，路径与 stock 逐位一致。
+- 子优化器在某个 rank 上抛异常：本地结果先经一次 `any_flag` 共享（在第一个 broadcast 之前），所有 rank 都抛 `OptimizerStepError`（失败的那个 rank 链上原异常），梯度已还原，不会有 rank 卡在 broadcast；参数/状态可能已部分写入，按 H00 §6.1 从完整 checkpoint 重启。
 - `load_state_dict` 直接赋值状态，**不经 torch 的 dtype 策略**（torch 会把 FP32 的 EO 状态转成 FP64 参数的 dtype，改变轨迹）。
 - 权重衰减各参数只由其所属的优化器执行一次（测试：零梯度下一步，每组恰好 `1 - lr·wd`）。
 - 广播与等待时间写入 `cost.time_s["communication"]`（Runner 用 `pop_comm_seconds()` 取，CUDA 在边界同步）；`optimizer` 段扣掉这一部分，各段之和仍是步时间。
@@ -62,17 +63,34 @@
 - `rank-xxxx/state.pt["optimizer"]`：owner 私有状态 `{"tensors": {key: tensor}, "scalars": ..., "structure": ...}`（只含该 rank 拥有的矩阵）；`manifest["rank_state"][r]["optimizer"]` 记录每个张量的 dtype / shape / device / blake2b。
 - `manifest["optimizer"]["composite"]`：`parts`（注册名、种类、逐项展开的构造参数、组名）、`roles`、`owners`（规则、W、表）。进入 `state_digest`，所以保存时跨 rank 一致性检查也覆盖它。
 - 加载：身份检查先于一切读取：注册名 / 构造参数 / owner 表 / W / 角色覆盖任一不同 → 拒绝完整恢复（消息指出是哪一项）；再 DCP 加载复制状态 → `load_state_dict`（清空并设置）→ 私有状态 `load_private_state`；最后逐张量核对（含私有）与标量，结果进 `resume_verification` 事件。
+- 恢复的错误与核对结果是集体的：rank 私有状态的应用、逐张量核对的结论经 `all_gather_object` 共享，任一 rank 有问题则**所有 rank** 抛 `CheckpointMismatchError`（消息给出出问题的 rank 与条目）；不再靠 barrier。核对时同一参数内的 key 按规范顺序比较（状态的构建顺序不是状态的一部分）。
+- 扁平化的 key 路径对 `/`、`%` 转义（顶层键 `"history/0"` 与列表 `history` 的第 0 项互不覆盖）。
+- 一个 rank 没有私有状态时，`rank_state[r]` 不写 `optimizer` 项（与 T-0004 的 manifest 一致，纯 AdamW 的 checkpoint 在 `compare-states` 下新旧写法等价）。
+- `physopt compare-states` 的 `identical` 现在还包含：优化器类、各组超参数、复合优化器身份（注册名 / 构造参数 / 角色 / owner 表）、复制状态的容器结构、各 rank 的私有状态摘要。
 - 状态按参数序号排序后收集（不再依赖状态创建的先后；首步无梯度的参数后来才有状态时，续跑的顺序检查不会误报）。
 
 ## 6. RunSpec
 
-`optimizer.name` ∈ {`adamw`（旧名：Runner 自建的 AdamW，不变）, `adamw_torch`, 上面五个 EO 名}。新增可选字段（缺省不进 digest，所以只用 AdamW 的 spec digest 不变）：`matrix`（该类全部构造参数）、`roles`、`owner_rule`。其余 AdamW 部分仍用 `lr, betas, eps, weight_decay, decay_rule, no_decay_names`。YAML 里 `matrix` 内的 `1e-8`（PyYAML 读成字符串）会转成浮点。校验在 `physopt validate` 就会报缺失/未知/名字错误。
+`optimizer.name` ∈ {`adamw`（旧名：Runner 自建的 AdamW，不变）, `adamw_torch`, 上面五个 EO 名}。新增可选字段（缺省不进 digest，所以只用 AdamW 的 spec digest 不变）：`matrix`（该类全部构造参数）、`roles`、`owner_rule`。其余 AdamW 部分仍用 `lr, betas, eps, weight_decay, decay_rule, no_decay_names`。YAML 里 `matrix` 内的 `1e-8`（PyYAML 读成字符串）会转成浮点。校验在 `physopt validate` 就会报缺失/未知/名字错误。对注册名（非旧名 `adamw`），合并 YAML 继承后 `lr, betas, eps, weight_decay, decay_rule, warmup_fraction, min_lr_ratio, clip_policy, clip_norm` 必须显式写出，缺一个即拒绝（数据类默认值不能顶替）；旧名 `adamw` 保持原有默认值行为。
 
 ## 7. 结果与边界（如实）
 
-结果数字见交付说明（`rl task deliver`）与 `tests/optim` 的实际运行输出；这里只记边界：
+完成判据 `uv run --frozen pytest -q tests/optim tests/runtime`：通过（optim 与 runtime 合计的数字见 `rl task test` 记录；本机 L4 上的 CUDA 测试实际运行）。测得的数字（微型 Dense，10 步，2 rank gloo vs 单进程，相对参数差的最大值）：
 
-- 多 GPU NCCL 路径没有测（本机一张 L4，owner 广播在 CUDA 多卡上未跑）；`dist.broadcast` 对每个矩阵一次，没有合并成大缓冲（小模型无所谓，42M 以上请按 `communication` 段估计）。
-- 所有 rank 的 owner 状态在 W 改变时不能恢复（拒绝）；`consolidated_state_dict()` 只提供汇总，未接入 `branch`。
-- 步内部（优化器已开始写参数后）的失败不回滚：与 H00 §6.1 一致，终止并从完整 checkpoint 恢复。
-- `cumulative_decay`（Clock）仍是 `lr × RunnerConfig.weight_decay`（AdamW 的衰减），矩阵优化器自己的衰减不在其中。
+| 情形 | 相对差 | 判据 |
+| --- | --- | --- |
+| SOAP / Shampoo / KL-Shampoo / KL-SOAP，FP64 参数 | 8.3e-17 / 8.1e-17 / 8.4e-17 / 8.3e-17 | ≤1e-12 |
+| Muon，FP32，`fp32_matmul_prec="highest"` | 3.9e-6 | ≤1e-5 |
+| Shampoo，FP32 | 7.9e-7 | ≤1e-5 |
+| Muon，FP32，EO 默认 `"medium"`（BF16 的 Newton–Schulz） | 2.3e-3 | 不测（见 §1） |
+| SOAP / KL-SOAP / KL-Shampoo，FP32 | 参数 O(0.1–1)；loss 最大差 6.3e-3 / 6.3e-3 / 1.3e-4 | 不可达（见 §1），改测 loss 与逐位的“相同梯度”条件 |
+
+- stock vs adapter 20 步（参数与全部状态逐位）：CPU 六个（含 AdamW）全部逐位一致；**CUDA（L4）六个也全部逐位一致**（测试只在不逐位时才走容差并 `warnings.warn` 最大差，运行中没有出现该警告）。CUDA 上 Runner + 复合优化器 3 步保存 / 加载 / 3 步，Muon、Shampoo、KL-SOAP 均逐位一致。
+- 相同已归约梯度（无模型、无 all-reduce）下 owner 更新 + 广播 = 单进程组合优化器：五个类 FP32、四个类 FP64，逐位一致；`consolidated_state_dict()` 与单进程状态逐位一致。
+- 2-rank 5+5 恢复 vs 连续 10 步：Muon、SOAP、Shampoo 逐位一致（参数、owner 私有状态、AdamW 状态、计数、RNG、数据游标）；五个类的单进程恢复逐位一致。分配表 / W / 优化器名 / 构造参数不同 → 拒绝。
+- 边界：
+  - 多 GPU NCCL 路径没有测（本机一张 L4，owner 广播在 CUDA 多卡上未跑）；`dist.broadcast` 对每个矩阵一次，没有合并成大缓冲（小模型无所谓，42M 以上请按 `communication` 段估计）。
+  - owner 状态在 W 改变时不能恢复（拒绝）；`consolidated_state_dict()` 只提供汇总，未接入 `branch`。
+  - 步内部（优化器已开始写参数后）的失败不回滚，所有 rank 一致报错后须从完整 checkpoint 重启。
+  - `cumulative_decay`（Clock）仍是 `lr × RunnerConfig.weight_decay`（AdamW 的衰减），矩阵优化器自己的衰减不在其中。
+  - SOAP 在 CPU 上第一步有 ~12 s 的一次性编译开销（EO 内部的 `torch.compile`），所以 SOAP 相关测试用 micro 模型（1 层，hidden 16）。

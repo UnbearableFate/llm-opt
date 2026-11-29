@@ -131,3 +131,86 @@ def test_registered_names_and_expanded_configuration_are_in_the_manifest(tmp_pat
     assert set(comp["parts"][0]["config"]) == set(H.MATRIX_CONFIGS["soap_eo_stock"])
     assert comp["parts"][1]["config"] == json.loads(json.dumps(H.ADAMW_CONFIG))
     assert torch.__version__  # (manifest is plain JSON: nothing pickled)
+
+
+def test_a_bad_private_digest_on_one_rank_rejects_the_checkpoint_on_every_rank(tmp_path):
+    """The verdict of the rank-local verification is shared: rank 1 sees a wrong digest, rank 0
+    does not, and both must raise (rank 0 used to return success)."""
+    root = str(tmp_path / "ckpt")
+    run_ranks(H.run_steps_save, 2, spawn=True, name="muon_eo_stock", root=root, first=2)
+    mpath = Path(root) / "step-2" / "manifest.json"
+    manifest = json.loads(mpath.read_text())
+    table = manifest["rank_state"]["1"]["optimizer"]["tensors"]
+    key = min(table)
+    table[key]["blake2b"] = "00" * 16
+    mpath.write_text(json.dumps(manifest))
+
+    out = run_ranks(H.job_resume_rejected, 2, name="muon_eo_stock", root=root, first=2)
+    assert all(r["rejected"] for r in out)  # on BOTH ranks
+    for r in out:
+        assert "rank 1" in r["message"] and key in r["message"]
+
+
+def _final_checkpoint(tmp_path, tag, plan):
+    from physopt.runtime.dist import DistEnv
+
+    runner = H.make_runner(DistEnv(), "muon_eo_stock", plan=plan)
+    runner.train_step()
+    runner.train_step()
+    from physopt.runtime.checkpoint import save_checkpoint
+
+    return save_checkpoint(runner, tmp_path / tag)
+
+
+def test_compare_states_notices_other_optimizer_configuration(tmp_path):
+    from physopt.experiments.compare import compare_states
+
+    base = {**H.MATRIX_CONFIGS["muon_eo_stock"]}
+    a = _final_checkpoint(tmp_path, "a", H.make_plan("muon_eo_stock", matrix=base))
+    same = _final_checkpoint(tmp_path, "same", H.make_plan("muon_eo_stock", matrix=base))
+    assert compare_states(a, same)["identical"]
+
+    # a constructor argument that is not a group hyper-parameter: the next updates differ
+    ns = _final_checkpoint(
+        tmp_path, "ns", H.make_plan("muon_eo_stock", matrix={**base, "num_ns_steps": 6})
+    )
+    r = compare_states(a, ns)
+    assert not r["identical"] and not r["scalars"]["optimizer_composite_equal"]
+    # a group hyper-parameter (lr of the matrix group)
+    lr = _final_checkpoint(
+        tmp_path, "lr", H.make_plan("muon_eo_stock", matrix={**base, "lr": 0.03})
+    )
+    r = compare_states(a, lr)
+    assert not r["identical"] and not r["scalars"]["optimizer_hyper_equal"]
+
+
+def test_plain_adamw_checkpoints_compare_equal_across_writer_versions(tmp_path):
+    """T-0004 manifests have no ``optimizer`` entry in ``rank_state``; this writer omits it too when a
+    rank holds no private state, and a record with empty fields means the same thing."""
+    import shutil
+
+    from physopt.experiments.compare import compare_states
+    from physopt.models.dense import build_dense
+    from physopt.runtime.checkpoint import save_checkpoint
+    from physopt.runtime.dist import DistEnv
+    from physopt.runtime.runner import Runner, RunnerConfig
+
+    env = DistEnv()
+    runner = Runner(
+        build_dense(H.MICRO, seed=0),
+        H.make_source(),
+        RunnerConfig(microbatch_size=2, lr=3e-3, target_tokens=10_000),
+        env,
+    )
+    runner.train_step()
+    runner.train_step()
+    new = save_checkpoint(runner, tmp_path / "new")
+    manifest = read_manifest(new)
+    assert "optimizer" not in manifest["rank_state"]["0"]  # as written by T-0004
+
+    other = tmp_path / "other"
+    shutil.copytree(new, other)
+    m = json.loads((other / "manifest.json").read_text())
+    m["rank_state"]["0"]["optimizer"] = {"tensors": {}, "scalars": {}, "structure": {}}
+    (other / "manifest.json").write_text(json.dumps(m))
+    assert compare_states(new, other)["identical"]

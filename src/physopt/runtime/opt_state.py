@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import quote, unquote
 
 import torch
 
@@ -26,6 +27,12 @@ Scalar = (int, float, bool, str, type(None))
 
 class StateTypeError(TypeError):
     pass
+
+
+def _q(component: Any) -> str:
+    """One path component. ``/`` and ``%`` are escaped, so a state key can never be read as a path
+    (top-level key ``"history/0"`` and element 0 of the list ``"history"`` stay apart)."""
+    return quote(str(component), safe="")
 
 
 def _flatten_value(path: str, value: Any, tensors: dict[str, torch.Tensor]) -> Any:
@@ -44,7 +51,7 @@ def _flatten_value(path: str, value: Any, tensors: dict[str, torch.Tensor]) -> A
             if isinstance(k, bool) or not isinstance(k, (str, int)):
                 raise StateTypeError(f"state key {k!r} at {path} is neither str nor int")
             tag = "s" if isinstance(k, str) else "i"
-            items.append([tag, k, _flatten_value(f"{path}/{tag}{k}", v, tensors)])
+            items.append([tag, k, _flatten_value(f"{path}/{tag}{_q(k)}", v, tensors)])
         return {"dict": items}
     raise StateTypeError(
         f"optimizer state value at {path} has unsupported type {type(value).__name__}"
@@ -76,11 +83,11 @@ def flatten_entry(
         if not isinstance(k, str):
             raise StateTypeError(f"state key {k!r} of {prefix} is not a string")
         if isinstance(v, torch.Tensor):
-            tensors[f"{prefix}/{k}"] = v.detach()
+            tensors[f"{prefix}/{_q(k)}"] = v.detach()
         elif isinstance(v, Scalar):
             scalars[k] = v
         else:
-            structure[k] = _flatten_value(f"{prefix}/{k}", v, tensors)
+            structure[k] = _flatten_value(f"{prefix}/{_q(k)}", v, tensors)
     return tensors, scalars, structure
 
 
@@ -96,7 +103,7 @@ def unflatten_entry(
     lead = f"{prefix}/"
     for key, t in tensors.items():
         if key.startswith(lead) and "/" not in key[len(lead) :]:
-            out[key[len(lead) :]] = t
+            out[unquote(key[len(lead) :])] = t
     out.update(scalars)
     for k, schema in structure.items():
         out[k] = _unflatten_value(schema, tensors)

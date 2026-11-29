@@ -111,3 +111,23 @@ def test_driver_runs_saves_and_resumes_with_owner_state(backend, world, tmp_path
         assert out[0]["time_s"].get("communication", 0.0) > 0.0  # booked as its own segment
     else:
         assert "communication" not in out[0]["time_s"]
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["lr", "betas", "eps", "weight_decay", "decay_rule", "warmup_fraction", "min_lr_ratio",
+     "clip_policy", "clip_norm"],
+)  # fmt: skip
+def test_registered_optimizers_need_every_hyper_parameter_written_out(key):
+    from physopt.experiments.runspec import RunSpec
+
+    doc = _doc()  # merged over the base layer: all keys present
+    assert key in doc["optimizer"]
+    del doc["optimizer"][key]
+    with pytest.raises(RunSpecError) as exc:
+        RunSpec.from_dict(doc)
+    assert f"optimizer.{key}: must be written explicitly" in str(exc.value)
+
+    legacy = copy.deepcopy(_doc("smoke_tiny_cpu.yaml"))
+    del legacy["optimizer"][key]
+    RunSpec.from_dict(legacy)  # the legacy `adamw` contract (dataclass defaults) is unchanged

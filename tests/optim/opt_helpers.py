@@ -653,3 +653,70 @@ def job_driver(env: DistEnv, config: str, root: str, backend: str) -> dict[str, 
         "optimizer": manifest["optimizer"],
         "time_s": cost["time_s"],
     }
+
+
+class NestedStateSGD(torch.optim.Optimizer):
+    """SGD whose state holds a list of tensors, a nested dict, a tuple, a string, None and, added
+    after those containers, a plain tensor."""
+
+    def __init__(self, params, lr):
+        super().__init__(params, {"lr": lr})
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        for g in self.param_groups:
+            for p in g["params"]:
+                if p.grad is None:
+                    continue
+                st = self.state[p]
+                if not st:
+                    st["history"] = [torch.zeros_like(p), torch.zeros_like(p)]
+                    st["nested"] = {"a": torch.zeros(3, dtype=torch.float64), 2: {"deep": [1, 2.5]}}
+                    st["pair"] = (torch.zeros(2), "tag", None)
+                    st["count"] = 0
+                    st["buf"] = torch.zeros_like(p)  # a plain tensor AFTER the containers
+                st["history"][0].add_(p.grad)
+                st["history"][1].lerp_(p.grad, 0.1)
+                st["nested"]["a"] += float(p.grad.abs().mean())
+                st["nested"][2]["deep"].append(len(st["nested"][2]["deep"]))
+                st["pair"] = (st["pair"][0] + 1, st["pair"][1], None)
+                st["count"] += 1
+                st["buf"].mul_(0.9).add_(p.grad)
+                p.add_(st["history"][1], alpha=-g["lr"])
+
+
+def job_step_failure(env: DistEnv, name: str) -> dict[str, Any]:
+    """The owner-side update raises on ONE rank. Every rank must leave ``step()`` with an error
+    (no rank may wait in the broadcast), the stashed gradients must be back, and the next
+    collective must work."""
+    from physopt.optim import OptimizerStepError
+
+    adapter = build_dense(MICRO, seed=0, device=env.device)
+    comp = build_optimizer(adapter, make_plan(name), env)
+    grads = gradient_sequence(adapter, 1)[0]
+    for p, g in zip(adapter.params, grads, strict=True):
+        p.grad = g.clone()
+    if env.rank == env.world_size - 1:
+
+        def boom(closure=None):
+            raise RuntimeError("injected update failure")
+
+        comp.parts[0].opt.step = boom  # type: ignore[method-assign]
+    comp.set_lr(1e-3)
+    t0 = time.time()
+    raised = False
+    try:
+        comp.step()
+    except OptimizerStepError as exc:
+        raised = True
+        chained = type(exc.__cause__).__name__
+    elapsed = time.time() - t0
+    grads_back = all(p.grad is not None for p in adapter.params)
+    total = env.sum_int(env.rank + 1)
+    return {
+        "raised": raised,
+        "chained": chained if raised else None,
+        "elapsed": elapsed,
+        "grads_back": grads_back,
+        "total": total,
+    }

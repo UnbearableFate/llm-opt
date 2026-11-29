@@ -7,6 +7,7 @@ import copy
 import opt_helpers as H
 import pytest
 import torch
+from opt_helpers import NestedStateSGD
 
 from physopt.models.dense import build_dense
 from physopt.optim import CompositeOptimizer, SubOptimizer
@@ -16,33 +17,6 @@ from physopt.runtime.data import SyntheticSource
 from physopt.runtime.dist import DistEnv
 from physopt.runtime.opt_state import StateTypeError, flatten_entry, unflatten_entry
 from physopt.runtime.runner import Runner, RunnerConfig
-
-
-class NestedStateSGD(torch.optim.Optimizer):
-    """SGD whose state holds a list of tensors, a nested dict, a tuple, a string and None."""
-
-    def __init__(self, params, lr):
-        super().__init__(params, {"lr": lr})
-
-    @torch.no_grad()
-    def step(self, closure=None):
-        for g in self.param_groups:
-            for p in g["params"]:
-                if p.grad is None:
-                    continue
-                st = self.state[p]
-                if not st:
-                    st["history"] = [torch.zeros_like(p), torch.zeros_like(p)]
-                    st["nested"] = {"a": torch.zeros(3, dtype=torch.float64), 2: {"deep": [1, 2.5]}}
-                    st["pair"] = (torch.zeros(2), "tag", None)
-                    st["count"] = 0
-                st["history"][0].add_(p.grad)
-                st["history"][1].lerp_(p.grad, 0.1)
-                st["nested"]["a"] += float(p.grad.abs().mean())
-                st["nested"][2]["deep"].append(len(st["nested"][2]["deep"]))
-                st["pair"] = (st["pair"][0] + 1, st["pair"][1], None)
-                st["count"] += 1
-                p.add_(st["history"][1], alpha=-g["lr"])
 
 
 def test_flatten_unflatten_roundtrip_is_exact():
@@ -153,3 +127,21 @@ def test_unsupported_state_type_is_an_explicit_error(tmp_path):
         save_checkpoint(runner, tmp_path / "ck")
     assert not (tmp_path / "ck").exists()
     assert issubclass(StateTypeError, TypeError) and CheckpointError  # (names are public)
+
+
+def test_state_keys_cannot_collide_in_the_flat_layout():
+    """A top-level key ``"history/0"`` and element 0 of the list ``"history"`` are two states."""
+    entry = {
+        "history": [torch.tensor(1.0)],
+        "history/0": torch.tensor(7.0),
+        "a%2Fb": torch.tensor(3.0),  # a key that already looks escaped
+        "tree": {"x/y": torch.tensor(5.0), "x": {"y": torch.tensor(6.0)}},
+        "ключ": torch.tensor(9.0),
+    }
+    tensors, scalars, structure = flatten_entry("opt/p", entry)
+    assert len(tensors) == 6  # nothing overwritten
+    back = unflatten_entry("opt/p", scalars, structure, tensors)
+    assert set(back) == set(entry)
+    assert float(back["history"][0]) == 1.0 and float(back["history/0"]) == 7.0
+    assert float(back["a%2Fb"]) == 3.0 and float(back["ключ"]) == 9.0
+    assert float(back["tree"]["x/y"]) == 5.0 and float(back["tree"]["x"]["y"]) == 6.0
