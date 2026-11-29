@@ -17,14 +17,18 @@ mode ≥ 0.5, and faster to L/L0 ≤ 1e-3 with preparation counted, above the ma
 
 1. **With the prescribed controller, only the exactly known mode works.** The oracle with the same controller
    (`exact_doc`) has 11 S-cells at κ 10 and 100; `est_doc` has none. On the 2,785 open instances where `exact_doc`
-   acted, `est_doc` acted on 262 and its estimated mode matched a real in-window true mode on 90. (This clause is
-   about the doc's controller; the relaxed estimated controller did gain in three 2-D cells, see Context.)
+   acted, the estimate resolved the mode (matched a real in-window true mode, |cos| ≥ 0.9) on 226; `est_doc` acted
+   on 262, of which 90 were resolved. (This clause is about the doc's controller; the relaxed estimated controller
+   did gain in three 2-D cells, see Context.)
 2. **The estimate is unstable / not identified.** Of 8,640 main instances, `est_doc` stopped at the one-step
-   prediction gate in 4,797, found no real mode in the window in 1,849, failed the bootstrap in 807; it acted on
-   289 of 5,298 open instances (5.5 %), resolved on 90.
+   prediction gate in 4,797, found no real mode in the window in 1,849, failed the bootstrap in 807. Of the 5,298
+   open instances, the estimated mode was resolved on 348 (336 at d = 2, 12 at d = 16); `est_doc` acted on 289
+   (5.5 %), and 90 of those actions were on a resolved mode, all at d = 2. The other 258 resolved instances were
+   stopped by later gates (one-step prediction 80, bootstrap 72, controllability 49, amplitude SE 39, adjacent
+   sign 14, probe validation 4).
 3. **No repeatable net benefit across open instances; preparation costs more than the pulse saves.** Of the 289
    open instances where `est_doc` acted, 199 targeted a mode that matches no real in-window true mode (scored as
-   zero drop by design). On the 90 resolved ones (all d = 2) the pulse did reduce the true mode — 55 by ≥ 0.5,
+   zero drop by design). On the 90 resolved actions (all d = 2) the pulse did reduce the true mode — 55 by ≥ 0.5,
    median 0.62 — but this did not turn into time: gross gain median 0 and mean 3.7 steps against 14–16 preparation
    evaluations (14–20 over all acted instances), net positive on 6 of 90. Over all open instances the mean net is −19 steps. The failure is the
    absence of a repeatable net speed-up, not an absence of mode reduction when the mode is resolved. No cell met
