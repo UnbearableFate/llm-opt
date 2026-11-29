@@ -47,4 +47,4 @@ output: >-
   research/work/T-0013/h02_p0/ (the per-seed result.json files stay under OUT, not in git)
 run_order: [F, P, J]
 stop_when: all three arms ran once (one retry for an infrastructure failure); then summarize --out OUT
-estimate: 0.3 cpu·h (measured: J ~11 min, F and P ~1 min each, single process)
+estimate: "0.3 cpu·h (measured J ~11 min, F and P ~1 min each, single process)"
