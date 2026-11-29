@@ -19,11 +19,11 @@ from typing import Any
 import numpy as np
 import torch
 
+from physopt.experiments import assemble
+from physopt.experiments import models as model_registry
 from physopt.experiments.evidence import RunDir, new_run_id, write_summary
 from physopt.experiments.ledger import RunLedger, platform_name, runs_root, utc_now
 from physopt.experiments.runspec import RunSpec
-from physopt.models.dense import build_dense, dense_spec
-from physopt.optim.build import build_optimizer, plan_from_spec
 from physopt.runtime.checkpoint import (
     collect_provenance,
     find_latest,
@@ -35,7 +35,7 @@ from physopt.runtime.checkpoint import (
 from physopt.runtime.clock import cpu_peak_rss_bytes, cuda_peaks
 from physopt.runtime.data import SequenceSource, SyntheticSource
 from physopt.runtime.dist import DistEnv, apply_determinism, decide_on_rank0
-from physopt.runtime.runner import NonFiniteStepError, Runner, RunnerConfig
+from physopt.runtime.runner import NonFiniteStepError, RunnerConfig
 
 SourceFactory = Callable[[RunSpec, int], SequenceSource]
 
@@ -68,9 +68,29 @@ def _fixed_tokens_source(spec: RunSpec, vocab: int) -> SequenceSource:
     )
 
 
+def _tfg_shard_source(spec: RunSpec, vocab: int) -> SequenceSource:
+    """The reference recipe's pre-tokenised shards (read-only copy, pinned revision; directory and revision are
+    part of the RunSpec digest and of the source fingerprint)."""
+    from physopt.recipes.reference_data import VOCAB_SIZE, TfgShardSource
+
+    d = spec.data
+    if vocab != VOCAB_SIZE:
+        raise ValueError(f"tfg shards hold {VOCAB_SIZE}-token ids; the model vocabulary is {vocab}")
+    assert d.shard_dir is not None  # validated by RunSpec
+    return TfgShardSource(
+        d.shard_dir,
+        d.split,
+        sequence_length=d.sequence_length,
+        global_batch_sequences=d.global_batch_sequences,
+        seed=spec.data_seed,
+        revision=d.revision,
+    )
+
+
 SOURCE_FACTORIES: dict[str, SourceFactory] = {
     "synthetic": _synthetic_source,
     "fixed_tokens": _fixed_tokens_source,
+    "tfg_shards": _tfg_shard_source,
 }
 
 
@@ -175,14 +195,12 @@ def run_training(
     seed_rank(spec.experiment.seed, env.rank)
 
     dtype = torch.float64 if spec.model.precision == "fp64" else torch.float32
-    adapter = build_dense(
-        spec.model.name,
-        seed=spec.experiment.seed + init_seed_offset,
-        dtype=dtype,
-        device=env.device,
+    info = model_registry.model_info(spec.model.name)
+    assert info is not None  # validated by RunSpec
+    adapter = assemble.build_adapter(
+        spec, seed=spec.experiment.seed + init_seed_offset, device=env.device
     )
-    vocab = dense_spec(spec.model.name).vocab
-    source = SOURCE_FACTORIES[spec.data.kind](spec, vocab)
+    source = SOURCE_FACTORIES[spec.data.kind](spec, info.vocab)
 
     provenance = decide_on_rank0(collect_provenance, env)
     digest = spec.digest()
@@ -200,21 +218,13 @@ def run_training(
     platform = platform_name(env.device.type)
 
     # the legacy name ``adamw`` is AdamW built by the Runner itself; every registered name goes
-    # through the optimizer layer (composite optimizer, owner update + broadcast)
-    optimizer = None
-    if spec.optimizer.name != "adamw":
-        optimizer = build_optimizer(
-            adapter, plan_from_spec(spec.optimizer, clip_norm=spec.optimizer.clip_norm), env
-        )
-    runner = Runner(
-        adapter,
-        source,
-        runner_config(spec),
-        env,
-        optimizer=optimizer,
-        group_specs=optimizer.group_specs if optimizer is not None else None,
-        event_sink=run.event,
+    # through the optimizer layer (composite optimizer, owner update + broadcast). The recipe
+    # (Dense / common MoE / reference) decides the Runner, its modules and hooks (``assemble``).
+    optimizer = assemble.build_optimizer_for(spec, adapter, env)
+    assembled = assemble.build_runner(
+        spec, env, adapter, source, optimizer, runner_config(spec), event_sink=run.event
     )
+    runner, routing = assembled.runner, assembled.routing
     run.step_getter = lambda: runner.clock.successful_steps
 
     resumed_from: str | None = None
@@ -240,8 +250,16 @@ def run_training(
         ),
         "model": {
             "name": spec.model.name,
+            "kind": info.kind,
             "unique_parameters": adapter.num_parameters(),
+            "total_parameters": assembled.counts["total"],
+            "active_parameters": assembled.counts["active"],
             "shared": adapter.shared_map(),
+        },
+        "recipe": assembled.identity or {"recipe": spec.experiment.recipe, "kind": info.kind},
+        "data": {
+            "kind": spec.data.kind,
+            "fingerprint": getattr(source, "fingerprint", lambda: None)(),
         },
         "started_utc": utc_now(),
         "max_trials_note": "recorded, not enforced by the runtime",
@@ -344,26 +362,33 @@ def run_training(
             index = clock.successful_steps + clock.rejected_steps
             if run.writer and (not result.accepted or index % p.log_every == 0):
                 step_time = sum(result.times.values())
-                run.metric(
-                    {
-                        "step": clock.successful_steps,
-                        "accepted": result.accepted,
-                        "reason": result.reason,
-                        "loss": result.loss,
-                        "lr": result.lr,
-                        "n_tokens": result.n_tokens,
-                        "grad_norm": result.grad_norm,
-                        "update_norm": result.update_norm,
-                        "clip_coef": result.clip_coef,
-                        "clipped": result.clipped,
-                        "group_grad_norms": result.group_grad_norms,
-                        "clock": clock.as_dict(),
-                        "times": result.times,
-                        "tokens_per_s": (result.n_tokens / step_time) if step_time > 0 else None,
-                        "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
-                        "wall_s": time.perf_counter() - t_begin,
-                    }
-                )
+                record: dict[str, Any] = {
+                    "step": clock.successful_steps,
+                    "accepted": result.accepted,
+                    "reason": result.reason,
+                    "loss": result.loss,
+                    "lr": result.lr,
+                    "n_tokens": result.n_tokens,
+                    "grad_norm": result.grad_norm,
+                    "update_norm": result.update_norm,
+                    "clip_coef": result.clip_coef,
+                    "clipped": result.clipped,
+                    "group_grad_norms": result.group_grad_norms,
+                    "clock": clock.as_dict(),
+                    "times": result.times,
+                    "tokens_per_s": (result.n_tokens / step_time) if step_time > 0 else None,
+                    "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
+                    "wall_s": time.perf_counter() - t_begin,
+                }
+                if routing is not None:
+                    # MoE recipes: the step's sum_e n_e == k*N check (an executed step that fails it raises
+                    # before this line) and, unless switched off, the telemetry of the last committed step
+                    record["routing_check"] = (
+                        routing.last_check if result.reason != "no_valid_tokens" else None
+                    )
+                    if spec.runtime.routing_telemetry:
+                        record["routing"] = routing.metrics()
+                run.metric(record)
             if (
                 p.checkpoint_every
                 and result.accepted

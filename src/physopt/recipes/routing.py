@@ -89,6 +89,9 @@ class RoutingStatsModule:
         self.consumed_prev = torch.zeros((), dtype=torch.int64)
         self._pending: tuple[torch.Tensor, dict[str, float]] | None = None
         self.last_metrics: dict[str, float | None] = {}
+        # result of the sum_e n_e == k * N check of the step that ran last (evidence record; not module
+        # state: it is rewritten by every executed step before anything reads it)
+        self.last_check: dict[str, Any] | None = None
 
     # ---- ResearchModule state ----------------------------------------------------------------
     def state_dict(self) -> dict[str, torch.Tensor]:
@@ -115,11 +118,11 @@ class RoutingStatsModule:
     def step_tokens(self, runner: Runner) -> int:
         """Global ``N`` of the step whose forward is running, *derived* from the clock.
 
-        The Runner adds ``N`` to ``clock.consumed_tokens`` before the first microbatch and does not hand
-        ``N`` to the model; this module remembers ``consumed_tokens`` at the end of every executed step
-        (and restores it with every checkpoint / shadow exit), so ``N = consumed_tokens - remembered``.
-        Only the ``learned_top2`` auxiliary-loss scale needs it, and ``after_backward`` checks it against
-        the Runner's own ``ctx.n_tokens`` every step.
+        The Runner exposes ``N`` itself (``runner.step_tokens``, which the ``learned_top2`` auxiliary-loss scale
+        uses); this derivation is kept as an independent cross-check. The Runner adds ``N`` to
+        ``clock.consumed_tokens`` before the first microbatch; this module remembers ``consumed_tokens`` at the
+        end of every executed step (and restores it with every checkpoint / shadow exit), so
+        ``N = consumed_tokens - remembered``. ``after_backward`` checks both against ``ctx.n_tokens`` every step.
         """
         n = int(runner.clock.consumed_tokens) - int(self.consumed_prev)
         if n <= 0:
@@ -142,16 +145,25 @@ class RoutingStatsModule:
 
     def after_backward(self, runner: Runner, ctx: StepContext) -> None:
         derived = int(runner.clock.consumed_tokens) - int(self.consumed_prev)
-        if derived != ctx.n_tokens:
+        if derived != ctx.n_tokens or runner.step_tokens != ctx.n_tokens:
             raise RoutingCountError(
-                f"derived step tokens {derived} != Runner's N {ctx.n_tokens}: the module state and the "
-                "clock are out of step (a Runner that skipped this module, or a hand-edited clock)"
+                f"derived step tokens {derived} / runner.step_tokens {runner.step_tokens} != Runner's N "
+                f"{ctx.n_tokens}: the module state and the clock are out of step (a Runner that skipped "
+                "this module, or a hand-edited clock)"
             )
         self.consumed_prev = torch.tensor(int(runner.clock.consumed_tokens), dtype=torch.int64)
         counts = self._counts(ctx)
         want = float(self.top_k * ctx.n_tokens)
         sums = counts.sum(dim=1)
-        if not bool(torch.all(sums == want)):
+        ok = bool(torch.all(sums == want))
+        self.last_check = {
+            "ok": ok,
+            "k": self.top_k,
+            "n_tokens": ctx.n_tokens,
+            "k_times_n": want,
+            "layer_sums": sums.tolist(),
+        }
+        if not ok:
             raise RoutingCountError(
                 f"sum_e n_e != k*N: layers {self.layers} sums {sums.tolist()} vs k*N = {want} "
                 f"(k={self.top_k}, N={ctx.n_tokens})"

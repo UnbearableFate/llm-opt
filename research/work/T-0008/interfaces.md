@@ -1,0 +1,54 @@
+# T-0008 · 驱动层接入：MoE 两个 recipe 与优化器注册表：公开接口与交付说明
+
+代码：`src/physopt/experiments/{models,assemble}.py`（新）、`experiments/{runspec,driver}.py`、`runtime/runner.py`（仅 §2 两项）、`recipes/`、`configs/e2_ready/`（新，39 个文件）、`cli.py`（`validate` 的参数量统计，见“范围说明”）；测试：`tests/driver/`。
+完成判据：`git submodule update --init && OMP_NUM_THREADS=2 uv run --frozen pytest -q tests/env tests/data tests/runtime tests/optim tests/moe tests/e1 tests/driver`（结果见 §7）。没有改 pyproject/uv.lock、vendor、`src/physopt/configs/e1/`；E-1 与既有冒烟配置的 RunSpec digest 全部不变（`tests/driver/test_driver_validate.py::test_e1_configs_are_untouched_and_keep_their_digests` 钉死 9 个）。
+
+## 1. RunSpec 新字段（全部可选；缺省不进 digest，所以旧配置 digest 不变）
+
+| 位置 | 字段 | 含义 |
+| --- | --- | --- |
+| `model.name` | 扩展 | Dense：`dense_*`、`tiny`、`tiny32k`；common MoE：`moe_m67/m195/m653/m1182`、`moe_tiny`（vocab 512，合成数据）、`moe_tiny32k`（32k 词表，供 `fixed_tokens`）；reference：tfg tier 名 `laptop/kaggle_t4/mechanism/confirmation`、`ref_tiny`（vocab 512）、`ref_tiny16k`（16,384，供 `tfg_shards`）。MoE 的 tiny 叫 `moe_tiny*`，因为 `MOE_SPECS["tiny"]` 与 Dense 的 `tiny` 同名。 |
+| `experiment.recipe` | 校验 | Dense：`common_hypotheses` 或缺省（E-1 的写法）；common MoE：必须 `common_hypotheses`；reference：必须 `reference_reproduction`。与模型类别不符 → 校验失败。 |
+| `model.routing_policy / hash_seed / hash_weights / aux_loss_coef / z_loss_coef / aux_microbatch_size` | 仅 common MoE | 显式给出并进 digest。hash：必须 `hash_seed`，不得给 aux 项；learned_top2：必须给 `aux_loss_coef, z_loss_coef, aux_microbatch_size`，且 `aux_microbatch_size == runtime.microbatch_size`（辅助损失是 microbatch 局部的），不得给 hash 项。给 Dense / reference 模型 → 报错（否则会被悄悄忽略）。 |
+| `runtime.routing_telemetry / telemetry_every` | MoE 两个 recipe | 路由遥测开关（缺省开，每步）；关掉后计数与 Σn_e=kN 检查仍在。 |
+| `data.kind: tfg_shards` + `data.shard_dir / data.revision` | 仅 reference | `shard_dir`（只读，`/home/yu/workspace/bb-muon/.local-data/timing`）与 `revision`（必须是 `62fe597243365627a3b944216454926a86022833`）进 RunSpec digest，也进 `TfgShardSource.fingerprint()`（checkpoint 的数据指纹）。词表 16,384，只配 reference 模型。 |
+| 新可选节 `reference` | 仅 reference | `partition`（tfg `PARTITIONS` 名）、`adamw_clip`、`muon_clip`（仅当 partition 有矩阵优化器时给）、`router_lr_multiplier`、`balanced`、`balancer_multiplier`，全部显式；节为空时不进 digest。 |
+
+校验规则（均在 `physopt validate` 就会报）：hash 路由要求 `data.kind: fixed_tokens`（有文档边界；没有回退到序列级键的路径）；MoE 要求 `runtime.find_unused_parameters: true`、`clip_policy: global` 且 `clip_norm: 1.0`；reference 要求 `optimizer.clip_norm: null`（Runner 自己不裁剪，按优化器单元裁剪的阈值是 `reference.adamw_clip / muon_clip`）、FP32 参数、`find_unused_parameters: true`；未知优化器名、缺失/多余的构造参数照 T-0005 报错。`physopt validate` 现在对三类模型都给出总参数与每 token 激活参数（meta 设备上数，不分配权重）。
+
+## 2. `run_training` 的装配（`experiments/assemble.py`）
+
+- Dense：现状。
+- common MoE：`build_moe`（路由参数来自 `model.*`）+ `build_common_runner`（`RoutingStatsModule`；hash 路由的 `doc_key_fn = make_doc_key_fn(eos_id=EOS_ID, spanned=dataset_spans(source.dataset))`，即数据集自己的文档边界，`DocumentKeyError` 不回退；`expect_aux_microbatch_size=model.aux_microbatch_size`）。
+- reference：`build_reference` + `build_reference_runner`（`LossFreeBiasModule`、`ReferenceClipHook`）。
+- 优化器：`optimizer.name == adamw`（旧名）→ Runner 自己的 AdamW（reference 上是 tfg 的参数组，router LR 倍率有效）；其余注册名 → T-0005 的复合优化器。reference 上的 EO 矩阵优化器按 `reference.partition` 取 tfg 分到 `muon` 的那些组（角色 `experts/shared/attention/dense/router` → matrix/adamw），裁剪单元为 `adamw` 与 `matrix` 两个（阈值 `adamw_clip`、`muon_clip`）。`build_common_runner` 与 `build_reference_runner` 新增 `optimizer=/group_specs=`（及 reference 的 `units=`）参数。
+- **tfg 自己的 Muon / momentum 没有接入**（`optim/` 不在本任务可改范围，注册表入口要写在那里）：partition 含 momentum 对照 → 校验失败；EO Muon 以 `muon_eo_stock` 的名字训练 partition 里归 `muon` 的组，不冒充 tfg 的 Muon。与 tfg 原 Muon 的差异（供 E-2 读）：tfg Muon 为 `torch.optim.Muon` 的逐形状批量版本，`match_rms_adamw`（`lr·0.2·√max(M,N)`），5 步 Newton–Schulz 且在 BF16 里迭代；EO Muon 用 `scale_mode=spectral` 与 `extra_scale_factor=0.2`、`polar_express` 系数；两者不逐位对应，E-2 若要复现 tfg 的 Muon 臂，需另行注册 `tfg_muon`（建议由有权改 `optim/` 的任务做）。
+
+证据包：`manifest.json` 新增 `recipe`（`runner.recipe_identity`：common 为路由策略/层/裁剪/hash 种子或 aux 系数与 `aux_microbatch_size`；reference 为 tier/partition/裁剪单元与阈值/平衡器/vendor commit）、`model.total_parameters / active_parameters / kind`、`data.fingerprint`；`metrics.jsonl` 的 MoE 运行每个记录步含 `routing_check`（`{ok, k, n_tokens, k_times_n, layer_sums}`，Σn_e=kN 每层逐步断言，失败会抛 `RoutingCountError`）与（遥测开时）`routing`（每层 load 比值、活跃专家数、perplexity、router 熵；reference 另有 `bias_span` 与 `clip/<单元>/{grad_norm,coef}`）；`events.jsonl` 有 `recipe_identity` 与 `moe_routing`。MoE 模块状态（暴露量、`consumed_prev`、reference 的 `bias_updates`，`router_bias` 缓冲）走 T-0004 机制进 checkpoint，完整恢复与影子快照照旧成立（4 vs 2+2 逐位，见 §7）。
+
+## 3. Runner 的两处改动（T-0006 §6 第 1、2 条）
+
+1. `runner.step_tokens`：本步全局有效 token 数 N，只在 `train_step` 内有效（之外访问抛 `RuntimeError`，步内异常 / 拒绝步后也已清除）。`build_common_runner` 的辅助损失缩放改用它；`RoutingStatsModule.step_tokens(runner)`（时钟推导）保留，`after_backward` 每步核对 推导值 = `runner.step_tokens` = `ctx.n_tokens`（测试：1 与 2 个 rank、mb 2/3；并证明把推导函数弄坏后训练数字不变）。
+2. `Runner.evaluate` 在每个 microbatch 前向期间绑定 `current_microbatch`（与训练同一对象：mask、`is_dummy`、sample_ids），退出即还原（含前向抛错）。hash 路由模型可直接 `runner.evaluate`；`recipes.common_hypotheses.evaluate` 现在是对它的薄包装（保留“hash 模型没有 `doc_key_fn` 就拒绝”）。测试：`Runner.evaluate` = 新包装 = T-0006 旧 helper 的逐字拷贝 = 单批定义（W=1/2，mb 2/3/5，hash 与 learned_top2；前三者逐位相等）；Dense 评估与改动前（测试里放一份旧 `evaluate` 的逐字拷贝）在 W=1/2、FP32/FP64、mb 2/3/5 下逐位相同。
+   - 这使 `tests/moe/test_runner_integration.py::test_runner_evaluate_cannot_run_hash_but_the_helper_can` 里“`Runner.evaluate` 对 hash 报错”的断言失效（那正是本改动要去掉的限制）：该测试改名为 `test_runner_evaluate_runs_hash_and_the_helper_is_a_thin_wrapper`，断言改为两条路径给同一结果；另一处只改了 docstring。其余 tests/moe 未动。
+
+## 4. 示例配置 `configs/e2_ready/`（只为“能跑”；资源字段是真实上限；每个 `extends` 若干层）
+
+分层：`base_adamw.yaml`（plan.md §2.4 的 AdamW 起点：lr 1e-3、betas (0.9,0.95)、eps 1e-8、wd 0.1、全局裁剪 1.0、2% warmup、cosine 到 10%）；`data_text.yaml`（E-1 的 v1 文本数据）/`data_tfg_shards.yaml`；`shape_*.yaml`（模型、batch、microbatch、资源）；`optim_*.yaml`（优化器）。
+
+| 配置（`l4_*` 在 L4 上跑，100 步，seq 1024 × 16 序列 = 16,384 token/步；reference 为 512 × 16） | 用途 |
+| --- | --- |
+| `l4_dense{42m,110m}_{adamw_torch,muon_eo_stock,soap_eo_stock}`（6 个） | E-2 的 Dense 基线臂 / 矩阵优化器臂（42M microbatch 8，110M microbatch 4；wall 上限 0.5 / 1.0 h） |
+| `l4_moe_m67_{hash,top2}_{adamw_torch,muon_eo_stock}`（4 个） | common MoE：hash 与 learned top-2（aux 0.01 / z 0.001，`aux_microbatch_size` 4）；microbatch 4 |
+| `l4_ref_kaggle_t4_adamw` | reference tier `kaggle_t4`（d384、6 块、16 专家 top-4），tfg 分片，AdamW partition（tfg 参数组，lr 1e-3 = tfg `ADAMW_LR`）；8,192 token/步 |
+| `cpu_dense_tiny32k_{adamw_torch,muon_eo_stock,soap_eo_stock,shampoo_eo_stock}` | CPU 测试：Dense tiny32k × 全部矩阵优化器，真实文本数据，4 步 |
+| `cpu_moe_tiny32k_hash_{adamw_torch,muon_eo_stock}`、`cpu_moe_tiny32k_top2_{adamw_torch,soap_eo_stock}` | CPU 测试：tiny MoE（4 层、hidden 64、8 专家 top-2、32k 词表），真实文本，hash 用精确文档键 |
+| `cpu_ref_tiny_{adamw,adamw_torch,muon_eo_stock}` | CPU 测试：reference 的 tiny tier（3 块、d64、8 专家 top-2），tfg 分片的小切片；`muon_eo_stock` 用 `muon_except_router` partition |
+
+超参数来源（均为 smoke 值，不是调好的配方）：AdamW 见上；EO Muon（lr 0.002、momentum 0.95、Nesterov、wd 0.1、`polar_express`、5 步、`spectral` + `extra_scale_factor 0.2`）= EO v0.5.0 `Muon` 类默认的配方（其 docstring 引用 arXiv:2607.20548，0.2 使更新 RMS 与 AdamW 相当，故 LR 与 AdamW 同量级）加 bb-muon 的 tfg Muon 的 momentum/步数/wd；EO SOAP（lr 0.003，betas 0.9/0.95，shampoo_beta 0.95，`fp32_matmul_prec: highest` 关 TF32，见 plan.md §2.4）= `legacy_soap.SOAP` 类默认；Shampoo（lr 0.01，momentum 0.9，`p_root_inv` 4，spectral）= T-0005 的冒烟值。**说明**：任务书写的“EO 官方 nanoGPT 工厂”在本机没有可读的副本（已装的 `emerging_optimizers` 只有类与默认值），故没有逐项引用该工厂；上述来源都是可核对的。
+
+## 5. 范围说明（超出任务书列出路径的改动，原因）
+
+- `src/physopt/cli.py`：`physopt validate` 原来用 `build_dense(spec.model.name)` 数参数，MoE / reference 模型名会直接报 KeyError，而任务书要求每个示例 `physopt validate` 通过；改为调用 `experiments.models.parameter_counts`（meta 设备计数）。输出格式在 Dense 上不变。
+- `tests/moe/test_runner_integration.py`：见 §3.2（一处断言随改动而变，一处 docstring）。
+- `recipes/reference_data.py`：`TfgShardSource` 新增可选 `revision`（给了才把目录与 revision 写入指纹；不给时指纹与 T-0006 逐位相同）。

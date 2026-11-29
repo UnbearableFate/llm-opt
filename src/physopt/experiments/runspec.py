@@ -29,7 +29,7 @@ from typing import Any, ClassVar
 
 import yaml
 
-from physopt.models.dense import DENSE_SPECS
+from physopt.experiments import models as model_registry
 
 CONFIGS_DIR = Path(__file__).resolve().parents[1] / "configs"
 REQUIRED = "REQUIRED"
@@ -46,7 +46,10 @@ SECTIONS = (
 RESOURCE_LIMITS = ("max_gpus", "max_wall_hours", "max_gpu_hours", "max_main_tokens", "max_trials")
 # Methods this runtime can run actively. The method tasks (H01..H08) register here.
 AVAILABLE_METHODS: frozenset[str] = frozenset()
-DATA_KINDS = ("synthetic", "fixed_tokens")
+DATA_KINDS = ("synthetic", "fixed_tokens", "tfg_shards")
+# the one dataset revision whose pre-tokenised shards the reference recipe reads (bb-muon's download)
+TFG_SHARD_REVISION = "62fe597243365627a3b944216454926a86022833"
+ROUTING_POLICIES = ("hash", "learned_top2")
 PRECISIONS = ("fp32_params_bf16_autocast", "fp32", "fp64")
 
 
@@ -73,6 +76,25 @@ class ExperimentSpec:
 class ModelSpec:
     name: str = "tiny"
     precision: str = "fp32_params_bf16_autocast"
+    # --- common MoE models only (``moe_*``): written out explicitly, part of the digest. Absent for
+    # Dense and reference models (a value there would be silently ignored, so it is an error).
+    # hash: needs ``hash_seed``; learned_top2: needs the two coefficients and ``aux_microbatch_size``
+    # (the auxiliary loss is microbatch-local, so the microbatch size is part of the objective).
+    routing_policy: str | None = None  # hash | learned_top2
+    hash_seed: int | None = None
+    hash_weights: tuple[float, ...] | None = None  # None: 1/k each (the model's definition)
+    aux_loss_coef: float | None = None
+    z_loss_coef: float | None = None
+    aux_microbatch_size: int | None = None
+
+    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = (
+        "routing_policy",
+        "hash_seed",
+        "hash_weights",
+        "aux_loss_coef",
+        "z_loss_coef",
+        "aux_microbatch_size",
+    )
 
 
 @dataclass(frozen=True)
@@ -85,8 +107,14 @@ class DataSpec:
     min_valid_fraction: float = 0.25
     manifest: str | None = None  # data manifest for fixed_tokens (None: the default v1 manifest)
     domain: str = "text"  # fixed_tokens: text | code
-    split: str = "train"  # fixed_tokens: train | dev | probe (test stays closed)
+    split: str = "train"  # fixed_tokens: train | dev | probe (test stays closed); tfg_shards: train | validation
     global_target_tokens: int | None = None  # informational
+    # tfg_shards (reference recipe only): the read-only shard directory and the dataset revision it holds;
+    # both are part of the digest and of the source fingerprint
+    shard_dir: str | None = None
+    revision: str | None = None
+
+    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = ("shard_dir", "revision")
 
 
 @dataclass(frozen=True)
@@ -136,6 +164,41 @@ class RuntimeSpec:
     autocast: str = "auto"
     track_update_norm: bool = True
     timing: bool = True
+    # MoE recipes: per-step routing telemetry (``moe_routing`` events and the ``routing`` metrics block); the
+    # counts and the sum_e n_e == k*N check stay on when it is off
+    routing_telemetry: bool = True
+    telemetry_every: int = 1
+
+    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = ("routing_telemetry", "telemetry_every")
+
+
+@dataclass(frozen=True)
+class ReferenceSpec:
+    """Options of the ``reference_reproduction`` recipe (empty for every other model). All explicit.
+
+    ``partition`` is a tfg partition name (``tfg.optim.PARTITIONS``): which tfg group trains with the matrix
+    optimizer. ``optimizer.name`` says which one: ``adamw`` (partition ``adamw``, the Runner's AdamW over tfg's
+    own groups, router LR multiplier honoured) or a registered name (``adamw_torch``, or an EO matrix optimizer
+    for the groups the partition gives to ``muon``). tfg's own Muon / momentum optimizers are not registered
+    here. ``adamw_clip`` / ``muon_clip`` are the per-optimizer clip thresholds of tfg's ``train.py``
+    (``muon_clip`` only where the partition has a matrix optimizer).
+    """
+
+    partition: str | None = None
+    adamw_clip: float | None = None
+    muon_clip: float | None = None
+    router_lr_multiplier: float | None = None
+    balanced: bool | None = None  # loss-free bias on
+    balancer_multiplier: float | None = None
+
+    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = (
+        "partition",
+        "adamw_clip",
+        "muon_clip",
+        "router_lr_multiplier",
+        "balanced",
+        "balancer_multiplier",
+    )
 
 
 @dataclass(frozen=True)
@@ -168,7 +231,10 @@ _SECTION_CLASSES: dict[str, type] = {
     "runtime": RuntimeSpec,
     "protocol": ProtocolSpec,
     "resources": ResourcesSpec,
+    "reference": ReferenceSpec,
 }
+# sections that may be left out; they are left out of the digest while they hold their defaults
+OPTIONAL_SECTIONS = ("reference",)
 
 
 # Written out in the (merged) optimizer section of every run that names a registered optimizer:
@@ -239,6 +305,7 @@ class RunSpec:
     runtime: RuntimeSpec
     protocol: ProtocolSpec
     resources: ResourcesSpec
+    reference: ReferenceSpec = field(default_factory=ReferenceSpec)
     source_files: tuple[str, ...] = field(default=(), compare=False)
 
     # ---- serialisation ----------------------------------------------------------------
@@ -247,6 +314,10 @@ class RunSpec:
         for name in SECTIONS:
             v = getattr(self, name)
             out[name] = _thaw(v) if name == "methods" else _thaw(_section_dict(v))
+        for name in OPTIONAL_SECTIONS:
+            section = _thaw(_section_dict(getattr(self, name)))
+            if section:
+                out[name] = section
         return out
 
     def digest(self) -> str:
@@ -275,7 +346,7 @@ class RunSpec:
         errors: list[str] = []
         raw = dict(raw)
         for key in raw:
-            if key not in SECTIONS and key != "extends":
+            if key not in SECTIONS and key not in OPTIONAL_SECTIONS and key != "extends":
                 errors.append(f"unknown top-level section {key!r}")
         errors += _explicit_optimizer_problems(raw.get("optimizer"))
         built: dict[str, Any] = {}
@@ -319,6 +390,180 @@ class RunSpec:
         e += [f"optimizer: {p}" for p in plan_from_spec(o, clip_norm=o.clip_norm).problems()]
         return e
 
+    # ---- recipe-dependent checks (model kind, routing, reference options, data) -------------------
+    def _recipe_problems(self, info: model_registry.ModelInfo) -> list[str]:
+        """Consistency of ``experiment.recipe`` with the model, and everything the recipe needs explicitly."""
+        ex, m, d, o, rt = self.experiment, self.model, self.data, self.optimizer, self.runtime
+        e: list[str] = []
+        if ex.recipe not in info.recipes:
+            e.append(
+                f"experiment.recipe is {ex.recipe!r} but model {m.name!r} is a {info.kind} model: it needs "
+                f"recipe {[r for r in info.recipes if r is not None]}"
+            )
+        moe_fields = {f: getattr(m, f) for f in ModelSpec.OMIT_WHEN_DEFAULT}
+        ref_fields = {f: getattr(self.reference, f) for f in ReferenceSpec.OMIT_WHEN_DEFAULT}
+        if d.kind == "tfg_shards" and info.kind != model_registry.REFERENCE:
+            e.append("data.kind tfg_shards (16,384-token vocabulary) only serves reference models")
+        if info.kind == model_registry.REFERENCE and d.kind == "fixed_tokens":
+            e.append("reference models read tfg_shards or synthetic data, not the 32k fixed_tokens")
+        if info.kind != model_registry.MOE:
+            e += [
+                f"model.{k} only applies to common MoE models (moe_*), not to {m.name!r}"
+                for k, v in moe_fields.items()
+                if v is not None
+            ]
+        if info.kind != model_registry.REFERENCE:
+            e += [
+                f"reference.{k} only applies to reference models, not to {m.name!r}"
+                for k, v in ref_fields.items()
+                if v is not None
+            ]
+        if (d.shard_dir is not None or d.revision is not None) and d.kind != "tfg_shards":
+            e.append("data.shard_dir / data.revision only apply to data.kind tfg_shards")
+        if d.kind == "tfg_shards":
+            if not d.shard_dir:
+                e.append("data.shard_dir is required for data.kind == tfg_shards")
+            if d.revision != TFG_SHARD_REVISION:
+                e.append(
+                    f"data.revision must be the shards' dataset revision {TFG_SHARD_REVISION}, got "
+                    f"{d.revision!r}"
+                )
+        if info.kind == model_registry.MOE:
+            e += self._moe_problems()
+        elif info.kind == model_registry.REFERENCE:
+            e += self._reference_problems(info)
+        del o, rt
+        return e
+
+    def _moe_problems(self) -> list[str]:
+        m, d, o, rt = self.model, self.data, self.optimizer, self.runtime
+        e: list[str] = []
+        if m.routing_policy not in ROUTING_POLICIES:
+            e.append(f"model.routing_policy must be one of {ROUTING_POLICIES} for a MoE model")
+        elif m.routing_policy == "hash":
+            if m.hash_seed is None:
+                e.append("model.hash_seed must be written explicitly for routing_policy hash")
+            for k in ("aux_loss_coef", "z_loss_coef", "aux_microbatch_size"):
+                if getattr(m, k) is not None:
+                    e.append(
+                        f"model.{k} belongs to learned_top2 (hash routing has no auxiliary loss)"
+                    )
+            if d.kind != "fixed_tokens":
+                e.append(
+                    "routing_policy hash keys tokens by document: it needs data.kind fixed_tokens "
+                    "(documents with known boundaries); there is no fallback to sequence-level keys"
+                )
+        else:  # learned_top2
+            for k in ("aux_loss_coef", "z_loss_coef", "aux_microbatch_size"):
+                if getattr(m, k) is None:
+                    e.append(
+                        f"model.{k} must be written explicitly for routing_policy learned_top2"
+                    )
+            for k in ("hash_seed", "hash_weights"):
+                if getattr(m, k) is not None:
+                    e.append(f"model.{k} belongs to hash routing")
+            for k in ("aux_loss_coef", "z_loss_coef"):
+                v = getattr(m, k)
+                if v is not None and v < 0:
+                    e.append(f"model.{k} must be >= 0")
+            if m.aux_microbatch_size is not None and m.aux_microbatch_size != rt.microbatch_size:
+                e.append(
+                    f"model.aux_microbatch_size {m.aux_microbatch_size} != runtime.microbatch_size "
+                    f"{rt.microbatch_size}: the auxiliary loss is microbatch-local, arms must share it"
+                )
+        if m.hash_weights is not None and len(m.hash_weights) != 2:
+            e.append("model.hash_weights needs one weight per active expert (2)")
+        if not rt.find_unused_parameters:
+            e.append(
+                "runtime.find_unused_parameters must be true for MoE recipes (routing is not static)"
+            )
+        if o.clip_policy != "global" or o.clip_norm != 1.0:
+            e.append(
+                "common_hypotheses clips once over all unique parameters at 1.0: optimizer.clip_policy "
+                f"global and optimizer.clip_norm 1.0 (got {o.clip_policy}, {o.clip_norm})"
+            )
+        if d.kind == "tfg_shards":
+            e.append("tfg_shards data serves the reference recipe only")
+        return e
+
+    def _reference_problems(self, info: model_registry.ModelInfo) -> list[str]:
+        m, o, rt, r = self.model, self.optimizer, self.runtime, self.reference
+        e: list[str] = []
+        if m.precision == "fp64":
+            e.append(
+                "reference models support FP32 parameters only (model.precision fp32 / bf16 autocast)"
+            )
+        if not rt.find_unused_parameters:
+            e.append("runtime.find_unused_parameters must be true for the reference recipe")
+        if o.clip_policy != "global" or o.clip_norm is not None:
+            e.append(
+                "reference_reproduction clips per optimizer through reference.adamw_clip / muon_clip: "
+                "write optimizer.clip_norm: null (and clip_policy global) so the Runner does not clip"
+            )
+        for k in (
+            "partition",
+            "adamw_clip",
+            "router_lr_multiplier",
+            "balanced",
+            "balancer_multiplier",
+        ):
+            if getattr(r, k) is None:
+                e.append(f"reference.{k} must be written explicitly for a reference model")
+        for k in ("adamw_clip", "muon_clip", "router_lr_multiplier", "balancer_multiplier"):
+            v = getattr(r, k)
+            if v is not None and v <= 0:
+                e.append(f"reference.{k} must be > 0")
+        if r.partition is None:
+            return e
+        from physopt.models.reference_moe import partition_of
+
+        try:
+            kinds = partition_of(r.partition)
+        except KeyError as exc:
+            return [*e, f"reference.partition: {exc.args[0]}"]
+        if "momentum" in kinds.values():
+            e.append(
+                f"reference.partition {r.partition!r} trains with tfg's momentum control, which is not "
+                "registered in the optimizer layer (only AdamW and the EO matrix optimizers are)"
+            )
+        has_matrix = "muon" in kinds.values()
+        if has_matrix and r.muon_clip is None:
+            e.append(
+                f"reference.muon_clip must be written explicitly for partition {r.partition!r}"
+            )
+        if not has_matrix and r.muon_clip is not None:
+            e.append(
+                f"reference.muon_clip is not read: partition {r.partition!r} has no matrix optimizer"
+            )
+        from physopt.optim import registry
+
+        name = o.name
+        if name in (registry.LEGACY_ADAMW, registry.ADAMW):
+            if has_matrix:
+                e.append(
+                    f"partition {r.partition!r} gives groups to a matrix optimizer but optimizer.name is "
+                    f"{name!r} (AdamW only): use a matrix optimizer name or partition 'adamw'"
+                )
+        elif name in registry.names():
+            if not has_matrix:
+                e.append(
+                    f"optimizer.name {name!r} needs groups: partition {r.partition!r} gives it none"
+                )
+            if o.roles:
+                e.append(
+                    "optimizer.roles: the reference recipe derives roles from reference.partition"
+                )
+        if name != registry.LEGACY_ADAMW and r.router_lr_multiplier not in (None, 1.0):
+            e.append(
+                "reference.router_lr_multiplier != 1 needs optimizer.name 'adamw' (the Runner's AdamW over "
+                "tfg's groups); the composite optimizer has one learning rate per optimizer"
+            )
+        if name == registry.LEGACY_ADAMW and r.partition != "adamw":
+            e.append(
+                "optimizer.name 'adamw' with a reference model needs reference.partition 'adamw'"
+            )
+        return e
+
     # ---- semantic validation ------------------------------------------------------------
     def validate(self) -> list[str]:
         e: list[str] = []
@@ -333,19 +578,22 @@ class RunSpec:
         )
         if not ex.matched_baseline or ex.matched_baseline == REQUIRED:
             e.append("experiment.matched_baseline is required")
-        if m.name not in DENSE_SPECS:
-            e.append(f"model.name {m.name!r} unknown; known: {sorted(DENSE_SPECS)}")
+        info = model_registry.model_info(m.name)
+        if info is None:
+            e.append(f"model.name {m.name!r} unknown; known: {model_registry.known_models()}")
         if m.precision not in PRECISIONS:
             e.append(f"model.precision must be one of {PRECISIONS}")
         if d.kind not in DATA_KINDS:
             e.append(f"data.kind must be one of {DATA_KINDS}")
         if d.kind == "fixed_tokens" and not d.manifest:
             e.append("data.manifest is required for data.kind == fixed_tokens")
-        if m.name in DENSE_SPECS and d.sequence_length > DENSE_SPECS[m.name].max_positions:
-            e.append(
-                f"data.sequence_length {d.sequence_length} exceeds the model's "
-                f"{DENSE_SPECS[m.name].max_positions} positions"
-            )
+        if info is not None:
+            if d.sequence_length > info.max_positions:
+                e.append(
+                    f"data.sequence_length {d.sequence_length} exceeds the model's "
+                    f"{info.max_positions} positions"
+                )
+            e += self._recipe_problems(info)
         for key in ("sequence_length", "global_batch_sequences", "num_sequences"):
             if getattr(d, key) < 1:
                 e.append(f"data.{key} must be >= 1")

@@ -1,0 +1,4 @@
+# E-2 ready: reference recipe, tier kaggle_t4, tfg shards, AdamW partition (the Runner's AdamW over tfg's groups).
+extends: [base_adamw.yaml, data_tfg_shards.yaml, shape_l4_ref_kaggle_t4.yaml, optim_adamw_legacy.yaml]
+experiment:
+  tag: e2-l4-ref-kaggle-t4-adamw

@@ -1,0 +1,5 @@
+# E-2 ready, CPU test: Dense tiny32k x muon_eo_stock on the real text data.
+extends: [base_adamw.yaml, data_text.yaml, shape_cpu_dense_tiny32k.yaml, optim_muon_eo_stock.yaml]
+experiment:
+  tag: e2-cpu-dense-tiny32k-muon_eo_stock
+  recipe: common_hypotheses

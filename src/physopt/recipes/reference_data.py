@@ -41,8 +41,12 @@ class TfgShardSource:
         sequence_length: int,
         global_batch_sequences: int,
         seed: int = 0,
+        revision: str | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
+        self.revision = (
+            revision  # the dataset revision the shards were downloaded at (identity only)
+        )
         self.split = split
         self.sequence_length = sequence_length
         self.global_batch_sequences = global_batch_sequences
@@ -74,6 +78,10 @@ class TfgShardSource:
             self.seed,
             self.split,
         ]
+        if (
+            self.revision is not None
+        ):  # directory and revision are part of the identity (RunSpec data.*)
+            meta += [str(self.data_dir), self.revision]
         return hashlib.blake2b(json.dumps(meta).encode(), digest_size=16).hexdigest()
 
     # ---- batches ------------------------------------------------------------------------------

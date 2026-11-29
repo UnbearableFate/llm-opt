@@ -1,0 +1,8 @@
+# The reference recipe's pre-tokenised shards (16,384-token BPE; FineWeb-Edu sample-10BT). Read-only copy that
+# bb-muon downloaded; the directory and the dataset revision are part of the RunSpec digest and the source
+# fingerprint. Window layout and batch order follow tfg.data (physopt.recipes.reference_data).
+data:
+  kind: tfg_shards
+  split: train
+  shard_dir: /home/yu/workspace/bb-muon/.local-data/timing
+  revision: 62fe597243365627a3b944216454926a86022833
