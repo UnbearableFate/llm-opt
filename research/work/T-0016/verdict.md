@@ -25,9 +25,11 @@ mode ≥ 0.5, and faster to L/L0 ≤ 1e-3 with preparation counted, above the ma
 3. **No repeatable net benefit across open instances; preparation costs more than the pulse saves.** Of the 289
    open instances where `est_doc` acted, 199 targeted a mode that matches no real in-window true mode (scored as
    zero drop by design). On the 90 resolved ones (all d = 2) the pulse did reduce the true mode — 55 by ≥ 0.5,
-   median 0.62 — but this did not turn into time: gross gain median 0 and mean 3.7 steps against 14–20 preparation
-   evaluations, net positive on 6 of 90. Over all open instances the mean net is −19 steps. The failure is the
-   absence of a net speed-up, not an absence of mode reduction when the mode is resolved.
+   median 0.62 — but this did not turn into time: gross gain median 0 and mean 3.7 steps against 14–16 preparation
+   evaluations (14–20 over all acted instances), net positive on 6 of 90. Over all open instances the mean net is −19 steps. The failure is the
+   absence of a repeatable net speed-up, not an absence of mode reduction when the mode is resolved. No cell met
+   the S-cell criteria; one main cell (d 2, κ 100, β 0.99, ηλ 0.2, σ 0) had a positive mean net (+1.5 steps) but a
+   negative median (−12.5), with 5 of 15 actions gaining time.
 
 ## Context that bounds the reading
 
