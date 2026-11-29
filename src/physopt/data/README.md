@@ -53,7 +53,9 @@ physopt data info   [--manifest M]
 
 `build` with a non-existent manifest pins today's Hub SHAs and writes it; with an existing manifest it
 rebuilds from the pinned spec and **fails without replacing anything** if any output checksum differs from
-the recorded one (`--update` accepts the new outputs and rewrites the manifest). Builds are staged in a
+the recorded one (`--update` accepts the new outputs and rewrites the manifest; the manifest file is staged
+next to its target and replaced together with the data directory, with rollback of both on failure, and its
+writability is checked before any work starts). Builds are staged in a
 private directory under the data root, serialised per version by a lock, and installed only at the end
 (`--force` is needed to replace an existing version; the previous directory survives until the swap is
 done). A version is a single plain name (`[A-Za-z0-9][A-Za-z0-9._-]*`; not `hf_cache`, `events.jsonl` or

@@ -510,22 +510,64 @@ def _version_lock(out_root: Path, version: str) -> Iterator[None]:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def _publish(staging: Path, final_dir: Path, force: bool) -> None:
-    """Swap ``staging`` in as ``final_dir``; the previous directory survives until the swap is done."""
+def _check_manifest_target(path: Path) -> None:
+    """Fail early (before any work) if the external manifest cannot be replaced."""
+    if path.exists() and not os.access(path, os.W_OK):
+        raise PermissionError(f"manifest {path} is not writable")
+    anchor = path.parent
+    while not anchor.exists() and anchor != anchor.parent:
+        anchor = anchor.parent  # directories that do not exist yet are created by save_manifest
+    if not os.access(anchor, os.W_OK):
+        raise PermissionError(f"directory {anchor} is not writable")
+
+
+def _publish(
+    staging: Path,
+    final_dir: Path,
+    force: bool,
+    manifest_path: Path | None = None,
+    manifest: dict[str, Any] | None = None,
+) -> None:
+    """Install ``staging`` as ``final_dir`` and, together with it, the external manifest.
+
+    Order: (1) stage the manifest next to its target, (2) swap the directory in with the previous
+    one set aside, (3) atomically replace the manifest, (4) drop the old directory. A failure in
+    (2) or (3) rolls back to the previous directory and manifest, so the data directory and the
+    manifest that describes it never end up out of step.
+    """
+    tmp_manifest = None
     old = None
-    if final_dir.exists():
-        if not force:  # re-checked here, under the lock, at the moment of publication
-            raise BuildError(f"{final_dir} exists; pass --force to replace it")
-        old = final_dir.with_name(f".{final_dir.name}.old-{os.getpid()}-{uuid.uuid4().hex[:8]}")
-        final_dir.rename(old)
     try:
-        staging.rename(final_dir)
-    except BaseException:
+        if manifest_path is not None:
+            assert manifest is not None
+            tmp_manifest = manifest_path.with_name(
+                f".{manifest_path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+            )
+            save_manifest(manifest, tmp_manifest)  # nothing is published yet if this fails
+        if final_dir.exists():
+            if not force:  # re-checked here, under the lock, at the moment of publication
+                raise BuildError(f"{final_dir} exists; pass --force to replace it")
+            old = final_dir.with_name(f".{final_dir.name}.old-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+            final_dir.rename(old)
+        try:
+            staging.rename(final_dir)
+        except BaseException:
+            if old is not None:
+                old.rename(final_dir)
+            raise
+        if tmp_manifest is not None:
+            try:
+                os.replace(tmp_manifest, manifest_path)
+            except BaseException:
+                final_dir.rename(staging)  # the caller removes the staged copy
+                if old is not None:
+                    old.rename(final_dir)
+                raise
         if old is not None:
-            old.rename(final_dir)
-        raise
-    if old is not None:
-        shutil.rmtree(old, ignore_errors=True)
+            shutil.rmtree(old, ignore_errors=True)
+    finally:
+        if tmp_manifest is not None and tmp_manifest.exists():
+            tmp_manifest.unlink()
 
 
 def build(
@@ -538,19 +580,25 @@ def build(
     procs: int | None = None,
     force: bool = False,
     expect: dict[str, Any] | None = None,
+    manifest_path: Path | None = None,
     log: LOG = print,
 ) -> dict[str, Any]:
     """Run the full pipeline and install it as ``out_root/version``; return the manifest.
 
     Everything is staged in a private directory and installed only at the end. With ``expect`` (a
     recorded manifest) the staged outputs must have identical checksums, otherwise
-    :class:`OutputMismatch` is raised and the installed version is left untouched.
+    :class:`OutputMismatch` is raised and the installed version is left untouched. With
+    ``manifest_path`` the manifest file is written as part of the same installation: either both
+    the data directory and the manifest are replaced or neither is.
     """
     validate_version(version)
     out_root = Path(out_root)
     final_dir = out_root / version
     if final_dir.exists() and not force:
         raise BuildError(f"{final_dir} exists; pass --force to rebuild it")
+    if manifest_path is not None:
+        manifest_path = Path(manifest_path)
+        _check_manifest_target(manifest_path)
     out_root.mkdir(parents=True, exist_ok=True)
     with _version_lock(out_root, version):
         staging = Path(tempfile.mkdtemp(prefix=f".{version}.staging-", dir=out_root))
@@ -568,7 +616,7 @@ def build(
                 diffs = compare_outputs(expect, manifest)
                 if diffs:
                     raise OutputMismatch(diffs)
-            _publish(staging, final_dir, force)
+            _publish(staging, final_dir, force, manifest_path, manifest)
         finally:
             shutil.rmtree(staging, ignore_errors=True)  # no-op once renamed into place
     return manifest
@@ -679,3 +727,48 @@ def compare_outputs(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
 
     fa, fb = flat(a), flat(b)
     return sorted(k for k in fa.keys() | fb.keys() if fa.get(k) != fb.get(k))
+
+
+def resolve_default_spec(
+    provider: Any,
+    *,
+    targets: Mapping[str, Mapping[str, int]] | None = None,
+    seq_lens: Sequence[int] = DEFAULT_SEQ_LENS,
+    seed: int = DEFAULT_SEED,
+) -> dict[str, Any]:
+    """Pin today's Hub commit SHAs and file checksums into a fresh v1 spec (needs network)."""
+    from physopt.data import sources as S
+
+    tok_rev = provider.resolve_revision(S.TOKENIZER_REPO, "model")
+    text_rev = provider.resolve_revision(S.TEXT_REPO, "dataset")
+    code_rev = provider.resolve_revision(S.CODE_REPO, "dataset")
+    tok_entries = S.file_entries(provider, S.TOKENIZER_REPO, "model", tok_rev, TOKENIZER_FILES)
+    tokenizer = {
+        "repo": S.TOKENIZER_REPO,
+        "revision": tok_rev,
+        "files": {e["name"]: {"bytes": e["bytes"], "sha256": e["sha256"]} for e in tok_entries},
+        "vocab_size": 32000,
+        "unk_id": 0,
+        "bos_id": 1,
+        "eos_id": 2,
+        "bos_added": False,
+        "control_tokens_in_text": "tokenised as ordinary text (added-token table dropped in memory)",
+    }
+    text_ds = {
+        "repo": S.TEXT_REPO,
+        "revision": text_rev,
+        "files": S.file_entries(provider, S.TEXT_REPO, "dataset", text_rev, S.TEXT_FILES),
+    }
+    code_ds = {
+        "repo": S.CODE_REPO,
+        "revision": code_rev,
+        "files": S.file_entries(provider, S.CODE_REPO, "dataset", code_rev, S.CODE_CANDIDATE_FILES),
+    }
+    return make_spec(
+        tokenizer=tokenizer,
+        text_dataset=text_ds,
+        code_dataset=code_ds,
+        targets=targets,
+        seq_lens=seq_lens,
+        seed=seed,
+    )

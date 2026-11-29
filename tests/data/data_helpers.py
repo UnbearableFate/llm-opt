@@ -59,6 +59,23 @@ class MemProvider:
         yield from self.code_files[entry["name"]]
 
 
+class FakeHubProvider(MemProvider):
+    """MemProvider that also answers the Hub calls of ``resolve_default_spec`` from local files."""
+
+    def resolve_revision(self, repo, repo_type):
+        return "a" * 40
+
+    def hub_checksums(self, repo, repo_type, revision):
+        return {}
+
+    def fetch(self, repo, repo_type, revision, filename):
+        p = self.tmp / "hub" / repo.replace("/", "__") / filename.replace("/", "__")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if not p.exists():
+            p.write_text(f"{repo}@{revision}:{filename}")
+        return p
+
+
 def tiny_spec(targets=None, code_files=("f1",), seed=7, text_filters=None, code_filters=None):
     tok = {
         "repo": "fake/tok",
@@ -93,7 +110,7 @@ def norm_hash(text: str) -> str:
     return dedup.content_hash(dedup.normalize_text(text))
 
 
-def texts_for(split: str, n: int, words: int = 12, start: int = 0) -> list[str]:
+def texts_for(split: str, n: int, words: int = 12, start: int = 0, seed: int = 7) -> list[str]:
     """``n`` distinct documents whose content hash lands in ``split`` (probe ⊂ train excluded)."""
     from physopt.data.splits import is_probe_group
 
@@ -102,7 +119,7 @@ def texts_for(split: str, n: int, words: int = 12, start: int = 0) -> list[str]:
         t = f"document number {i} " + " ".join(f"w{(i * 31 + k) % 97}" for k in range(words))
         h = norm_hash(t)
         s = split_of_group(h)
-        if s == "train" and is_probe_group(h, 7):
+        if s == "train" and is_probe_group(h, seed):
             s = "probe"
         if s == split:
             out.append(t)

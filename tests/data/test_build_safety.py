@@ -280,3 +280,151 @@ def test_lock_files_are_per_version(tmp_path):
     root.mkdir()
     with B._version_lock(root, "v1"), B._version_lock(root, "v2"):
         pass  # different versions never block each other
+
+
+# --- review RV-0002 F7: the fresh-manifest CLI path (incl. --target scaling) must work -----------
+
+
+class Encoder32k(H.ByteEncoder):
+    vocab_size = 32000  # what the pinned spec asserts; ids stay < 1000
+
+
+@pytest.fixture
+def fresh_env(tmp_path, monkeypatch):
+    seed = B.DEFAULT_SEED
+    texts = []
+    for split, n in (("train", 70), ("dev", 20), ("test", 20), ("probe", 12)):
+        texts += H.texts_for(
+            split, n, words=60, seed=seed
+        )  # >= 200 chars: passes the default filter
+    _, code = H.tiny_corpus(tmp_path)
+    code_files = {f"file-{i:012d}.json.gz": (code["f1"] if i == 1 else []) for i in range(1, 5)}
+
+    monkeypatch.setattr(
+        "physopt.data.sources.HFProvider",
+        lambda *_a, **_k: H.FakeHubProvider(texts, code_files, tmp_path),
+    )
+    monkeypatch.setattr("physopt.data.build.load_encoder", lambda _d: Encoder32k())
+    root = tmp_path / "root"
+    targets = ["text.train=600", "text.dev=120", "text.test=120", "text.probe=60",
+               "code.train=600", "code.dev=120", "code.test=120"]  # fmt: skip
+    args = ["data", "build", "--data-root", str(root), "--procs", "1"]
+    for t in targets:
+        args += ["--target", t]
+    return tmp_path, root, args
+
+
+def test_cli_fresh_manifest_with_target_scaling(fresh_env, capsys):
+    tmp_path, root, args = fresh_env
+    path = tmp_path / "out" / "v2.json"  # parent directory does not exist yet
+    assert main([*args, "--manifest", str(path), "--version", "v2"]) == 0
+    assert "wrote" in capsys.readouterr().out
+    m = load_manifest(path)
+    assert m["version"] == "v2" and m["spec"]["targets"]["text"]["train"] == 600
+    assert m["spec"]["targets"]["code"]["dev"] == 120
+    assert m["spec"]["tokenizer"]["revision"] == "a" * 40
+    assert all(d["dataset"]["revision"] == "a" * 40 for d in m["spec"]["domains"].values())
+    assert (root / "v2" / "manifest.json").exists()
+    assert verify(path, root, deep=True, log=lambda s: None) == []
+    assert main(["data", "info", "--manifest", str(path)]) == 0
+
+
+def test_cli_fresh_manifest_default_targets_are_the_v1_scale(fresh_env):
+    from physopt.data.build import DEFAULT_TARGETS
+
+    assert (
+        DEFAULT_TARGETS["text"]["train"] == 25_000_000
+        and DEFAULT_TARGETS["code"]["train"] == 5_000_000
+    )
+
+
+def test_cli_bad_target_is_a_clean_error(fresh_env):
+    tmp_path, _, args = fresh_env[0], fresh_env[1], fresh_env[2]
+    with pytest.raises(SystemExit, match="bad --target"):
+        main(
+            [
+                *args,
+                "--target",
+                "text.nope=5",
+                "--manifest",
+                str(tmp_path / "m.json"),
+                "--version",
+                "v2",
+            ]
+        )
+
+
+# --- review RV-0002 F8: data directory and manifest are installed together ----------------------
+
+import os
+
+
+def changed_texts(texts):
+    return [*H.texts_for("train", 1, start=999_999), *texts]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
+def test_update_with_unwritable_manifest_fails_before_touching_the_data(cli_env, capsys):
+    state, _, path, root, args = cli_env
+    state["texts"] = changed_texts(state["texts"])
+    path.chmod(0o444)
+    before, manifest_before = tree_digest(root), path.read_bytes()
+    try:
+        assert main([*args, "--force", "--update"]) == 1
+    finally:
+        path.chmod(0o644)
+    assert "not writable" in capsys.readouterr().err
+    assert tree_digest(root) == before and path.read_bytes() == manifest_before
+    assert not leftovers(root)
+    assert verify(path, root, deep=True, log=lambda s: None) == []
+
+
+def test_manifest_write_failure_rolls_back_the_directory(cli_env, monkeypatch):
+    state, _old, path, root, args = cli_env
+    state["texts"] = changed_texts(state["texts"])
+    before, manifest_before = tree_digest(root), path.read_bytes()
+    real_replace = os.replace
+
+    def failing_replace(src, dst, *a, **k):
+        if Path(dst) == path:
+            raise OSError("disk full")
+        return real_replace(src, dst, *a, **k)
+
+    monkeypatch.setattr("physopt.data.build.os.replace", failing_replace)
+    with pytest.raises(OSError, match="disk full"):
+        main([*args, "--force", "--update"])
+    monkeypatch.undo()
+    assert tree_digest(root) == before and path.read_bytes() == manifest_before
+    assert not leftovers(root)
+    assert not [p for p in path.parent.iterdir() if ".tmp-" in p.name], "temporary manifest left"
+    assert (
+        verify(path, root, deep=True, log=lambda s: None) == []
+    )  # old data + old manifest, in step
+
+
+def test_manifest_write_failure_on_fresh_build_leaves_nothing(fresh_env, monkeypatch):
+    tmp_path, root, args = fresh_env
+    path = tmp_path / "v2.json"
+    real_replace = os.replace
+    monkeypatch.setattr(
+        "physopt.data.build.os.replace",
+        lambda s, d, *a, **k: (
+            (_ for _ in ()).throw(OSError("disk full"))
+            if Path(d) == path
+            else real_replace(s, d, *a, **k)
+        ),
+    )
+    with pytest.raises(OSError, match="disk full"):
+        main([*args, "--manifest", str(path), "--version", "v2"])
+    assert not path.exists() and not (root / "v2").exists()
+    assert not leftovers(root) and not [p for p in tmp_path.iterdir() if ".tmp-" in p.name]
+
+
+def test_manifest_and_data_change_together_on_success(cli_env):
+    state, old, path, root, args = cli_env
+    state["texts"] = changed_texts(state["texts"])
+    assert main([*args, "--force", "--update"]) == 0
+    new = load_manifest(path)
+    assert fingerprint(new) != fingerprint(old)
+    assert fingerprint(load_manifest(root / "v1" / "manifest.json")) == fingerprint(new)
+    assert not [p for p in path.parent.iterdir() if ".tmp-" in p.name]

@@ -91,7 +91,7 @@ def _parse_targets(items: list[str]) -> dict[str, dict[str, int]]:
 
 def _build(args: argparse.Namespace) -> int:
     from physopt.data import build as B
-    from physopt.data.manifest import load_manifest, save_manifest, validate_version
+    from physopt.data.manifest import load_manifest, validate_version
     from physopt.data.sources import HFProvider
 
     path = Path(args.manifest)
@@ -111,7 +111,7 @@ def _build(args: argparse.Namespace) -> int:
     else:
         spec = B.resolve_default_spec(provider, targets=_parse_targets(args.target))
     try:
-        manifest = B.build(
+        B.build(
             spec,
             version=version,
             out_root=root,
@@ -119,6 +119,8 @@ def _build(args: argparse.Namespace) -> int:
             procs=args.procs,
             force=args.force,
             expect=existing if not args.update else None,
+            # the manifest is installed together with the data directory (all or nothing)
+            manifest_path=path if (existing is None or args.update) else None,
         )
     except B.OutputMismatch as e:
         print(f"FAIL {e}; the installed data and the manifest were left untouched", file=sys.stderr)
@@ -129,8 +131,10 @@ def _build(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    except PermissionError as e:
+        print(f"FAIL {e}; nothing was built or replaced", file=sys.stderr)
+        return 1
     if existing is None or args.update:
-        save_manifest(manifest, path)
         print(f"wrote {path}")
     else:
         print("rebuilt outputs are identical to the recorded manifest")
