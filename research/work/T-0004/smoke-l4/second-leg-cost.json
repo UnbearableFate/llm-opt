@@ -1,21 +1,25 @@
 {
- "gpu_seconds": 6.725950797030237,
+ "cumulative_gpu_seconds": 10.924844799912535,
+ "cumulative_wall_seconds": 10.924844799912535,
+ "gpu_seconds": 9.470409230911173,
  "n_gpus": 1,
  "peaks": [
   {
-   "cpu_peak_rss": 2494881792,
+   "cpu_peak_rss": 2490294272,
    "max_allocated": 1974454272,
    "max_reserved": 2113929216,
    "rank": 0
   }
  ],
  "platform": "L4",
+ "prior_gpu_seconds": 1.4544355690013617,
+ "prior_wall_seconds": 1.4544355690013617,
  "time_s": {
-  "clip": 0.012798822950571775,
-  "data": 0.012440750084351748,
-  "forward_backward": 0.4119295059936121,
-  "optimizer": 0.10334749997127801,
-  "other": 0.0003821730497293174
+  "clip": 0.013179109082557261,
+  "data": 0.012532033026218414,
+  "forward_backward": 0.415893474011682,
+  "optimizer": 0.10313016583677381,
+  "other": 0.00045792513992637396
  },
  "tokens": {
   "committed_main_tokens": 25484,
@@ -27,7 +31,7 @@
   "shadow_steps": 0,
   "successful_steps": 10
  },
- "wall_seconds": 8.636015676020179,
+ "wall_seconds": 9.470409230911173,
  "work": {
   "backward_passes": 20,
   "dummy_microbatches": 0,

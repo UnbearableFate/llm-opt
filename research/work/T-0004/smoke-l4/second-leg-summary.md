@@ -1,10 +1,11 @@
-# Run 20261129T110909-smoke-dense42m-6124655d-030d
+# Run 20261129T112158-smoke-dense42m-6124655d-556e
 
 - experiment: `smoke-dense42m` (matched baseline `smoke-dense42m`)
-- RunSpec digest: `6124655d201222006ff6874b949f37b3`; code commit `ba5d9ab6066a16c4d1809c60912ba6f690467d68` (dirty: False)
+- RunSpec digest: `6124655d201222006ff6874b949f37b3`; code commit `93fbc3269c33afa4596e4dd413eb297606b3a10d` (dirty: False)
 - platform: L4, world size 1
 - exit reason: **steps_reached**
-- resumed from: /home/yu/workspace/llm-opt-runs/20261129T110901-smoke-dense42m-6124655d-74f7/checkpoints/step-000005
+- resumed from: /home/yu/workspace/llm-opt-runs/20261129T112150-smoke-dense42m-6124655d-283d/checkpoints/step-000005
+- LR horizon: 30000 committed tokens (budget cap 100000)
 
 ## Progress
 
@@ -15,9 +16,9 @@
 
 ## Cost
 
-- wall 8.6 s, GPU seconds 6.7 (1 card(s))
-- time by segment (s, rank 0): clip 0.01, data 0.01, forward_backward 0.41, optimizer 0.10, other 0.00
-- peak memory per rank: [{'rank': 0, 'max_allocated': 1974454272, 'max_reserved': 2113929216, 'cpu_peak_rss': 2494881792}]
+- wall 9.5 s, GPU seconds 9.5 (1 card(s))
+- time by segment (s, rank 0): clip 0.01, data 0.01, forward_backward 0.42, optimizer 0.10, other 0.00
+- peak memory per rank: [{'rank': 0, 'max_allocated': 1974454272, 'max_reserved': 2113929216, 'cpu_peak_rss': 2490294272}]
 
 ## Events
 
@@ -25,4 +26,4 @@
 - checkpoints written: ['step-000010']
 - resume verification of `step-000005` (resume): 310 tensors + 14 scalars checked, mismatches 0
 
-_written 2026-11-29T11:09:17Z_
+_written 2026-11-29T11:22:07Z_

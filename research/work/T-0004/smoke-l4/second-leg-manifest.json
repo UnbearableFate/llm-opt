@@ -7,10 +7,10 @@
   "float32_matmul_precision": "highest",
   "requested": false
  },
- "ended_utc": "2026-11-29T11:09:17Z",
+ "ended_utc": "2026-11-29T11:22:07Z",
  "exit_reason": "steps_reached",
  "experiment_tag": "smoke-dense42m",
- "final_checkpoint": "/home/yu/workspace/llm-opt-runs/20261129T110909-smoke-dense42m-6124655d-030d/checkpoints/step-000010",
+ "final_checkpoint": "/home/yu/workspace/llm-opt-runs/20261129T112158-smoke-dense42m-6124655d-556e/checkpoints/step-000010",
  "final_clock": {
   "committed_main_tokens": 25484,
   "consumed_tokens": 25484,
@@ -20,6 +20,12 @@
   "rejected_steps": 0,
   "shadow_steps": 0,
   "successful_steps": 10
+ },
+ "lr_horizon": {
+  "max_main_tokens": 100000,
+  "source": "protocol.target_main_tokens",
+  "target_main_tokens": 30000,
+  "truncated_by_cap": false
  },
  "matched_baseline": "smoke-dense42m",
  "max_trials_note": "recorded, not enforced by the runtime",
@@ -39,7 +45,7 @@
  },
  "provenance": {
   "code": {
-   "commit": "ba5d9ab6066a16c4d1809c60912ba6f690467d68",
+   "commit": "93fbc3269c33afa4596e4dd413eb297606b3a10d",
    "dirty": false
   },
   "env": {
@@ -77,7 +83,7 @@
    },
    "python": "3.13.14",
    "repo": {
-    "commit": "ba5d9ab6066a16c4d1809c60912ba6f690467d68",
+    "commit": "93fbc3269c33afa4596e4dd413eb297606b3a10d",
     "dirty": false,
     "root": "/home/yu/workspace/llm-opt-worktrees/T-0004",
     "vendor_head": null
@@ -110,8 +116,8 @@
    "vendor_muon_moe_routing": null
   }
  },
- "resumed_from": "/home/yu/workspace/llm-opt-runs/20261129T110901-smoke-dense42m-6124655d-74f7/checkpoints/step-000005",
- "run_id": "20261129T110909-smoke-dense42m-6124655d-030d",
+ "resumed_from": "/home/yu/workspace/llm-opt-runs/20261129T112150-smoke-dense42m-6124655d-283d/checkpoints/step-000005",
+ "run_id": "20261129T112158-smoke-dense42m-6124655d-556e",
  "spec": {
   "data": {
    "global_batch_sequences": 16,
@@ -191,7 +197,7 @@
   "/home/yu/workspace/llm-opt-worktrees/T-0004/src/physopt/configs/base/synthetic_adamw.yaml",
   "/home/yu/workspace/llm-opt-worktrees/T-0004/src/physopt/configs/smoke_dense42m_l4.yaml"
  ],
- "started_utc": "2026-11-29T11:09:09Z",
+ "started_utc": "2026-11-29T11:21:58Z",
  "status": "finished",
  "stop_after_steps": null,
  "topology": {
