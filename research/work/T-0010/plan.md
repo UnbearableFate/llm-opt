@@ -61,21 +61,31 @@ known. A cannot separate sharing from alignment; that is E-3's job.
   count is closer to a 1024-wide LLM block. Only engagement was looked at in the trials, no arm
   comparison of losses (single-seed smoke runs of the final code were engineering checks).
 
-## E-4 pre-registered decision (gen_b.analyse, arms_b.yaml)
+## E-4 pre-registered decision (gen_b.analyse / classify, arms_b.yaml; revised after RV-0009)
 
 - Predicted cells (6): rep4x256, delta ∈ {0, 0.01}, sigma 1, rotation 0 or 0.002 (curvature,
   noise) — where the trials show the gap rule engaging.
-- advantage(cell): share (B3) vs each of transport (B1), align (B2), full_ref — paired geometric-
-  mean ratio of E_final (mean f over the last 256 steps) over 20 evaluation seeds ≤ 0.95 and
-  bootstrap 95 % CI upper < 1. lr per (cell, arm) from {1e-3 … 1e-1} on 5 separate tuning seeds.
-- verdict_B: online_advantage if ≥ 4 of 6; no_online_advantage if ≤ 1; mixed if 2-3; invalid if
-  any E_final non-finite.
-- H-0010 verdict: E-2 pass ∧ online_advantage → supported; E-2 fail, or no_online_advantage →
-  challenged (with the sub-reading from transport vs plain: "transport alone fixes it" when plain is
-  worse and share adds nothing; "no online problem at all" when all arms tie); mixed → inconclusive.
+- Comparators that decide: transport (B1) and align (B2), i.e. what a diagonal-state SOAP can do
+  ("correct transport / alignment" in the rule). full_ref (exact transport from the full C, which a
+  diagonal-state SOAP cannot store) is a separate reference endpoint, reported beside the verdict.
+- Statistic: share (B3) vs comparator, paired geometric-mean ratio of E_final (mean f over the last
+  256 steps) over 20 evaluation seeds, percentile bootstrap 95 % CI. lr per (cell, arm) from
+  {1e-3 … 1e-1} on 5 separate tuning seeds.
+- Cell class: unexercised (share's pair engagement < 0.25); advantage (ratio ≤ 0.95 and CI upper < 1
+  vs both B1 and B2); no_benefit (CI lower > 0.95 vs at least one of B1, B2: a ≥ 5 % benefit over
+  transport/alignment is excluded); imprecise otherwise.
+- verdict_B: invalid if any run has a numerical failure (never imputed); online_advantage if ≥ 4
+  advantage cells; no_online_advantage if ≥ 4 no_benefit cells; else inconclusive.
+- H-0010 verdict: E-2 pass ∧ online_advantage → supported (scoped by the reference endpoint: if
+  share does not beat full_ref, the claim says the advantage is over storable transport only, and an
+  exact transport would reach it); E-2 fail, or no_online_advantage → challenged (sub-reading from
+  transport vs plain: "transport alone fixes it" when plain is worse and share adds nothing; "no
+  online problem at all" when all arms tie); inconclusive otherwise (imprecise / unexercised).
 - Reported, not gated: het16 (does sharing cost when coordinates differ), share_random (a first look
-  at the shrinkage alternative that P2 owns), share_noalign, share_w0.5, eo_like, online S_basis,
-  refresh update jumps, doc4x4 engagement.
+  at the shrinkage alternative that P2 owns), share_noalign, share_w0.5, eo_refresh (refresh-only EO
+  control: KL-Shampoo factors, FP32 and the 256-side preconditioner of the locked default are not
+  reproduced), online S_basis, refresh update jumps, refresh reconstruction/orthogonality
+  diagnostics, doc4x4 engagement.
 
 ## Note on the locked baseline (for P1's B0/B1)
 
@@ -83,4 +93,5 @@ EO v0.5.0 `legacy_soap.SOAP` (the locked commit) refreshes the basis every step 
 power iteration + QR, re-sorts the columns by estimated eigenvalue, and returns `exp_avg_sq`
 unchanged: no rotation transport and no permutation of V (its docstring says V is permuted on the
 QR path; the code does not). The warm start keeps the basis close to the previous one, which acts as
-an implicit alignment. P0 includes an `eo_like` arm so this behaviour is measured, not assumed.
+an implicit alignment. P0 includes an `eo_refresh` arm that reproduces this refresh rule only (its
+factors are plain Gram EMAs, not the locked default's KL-Shampoo factors).
