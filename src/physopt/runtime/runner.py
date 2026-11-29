@@ -525,6 +525,8 @@ class Runner:
         if cfg.track_update_norm:
             before = [p.detach().clone() for p in self.adapter.params]
         self.optimizer.step()
+        comm = getattr(self.optimizer, "pop_comm_seconds", None)
+        comm_s = comm() if comm is not None else 0.0  # owner broadcast + wait (composite optimizer)
         update_norm = float("nan")
         if before is not None:
             diffs = [(p.detach() - b) for p, b in zip(self.adapter.params, before, strict=True)]
@@ -535,6 +537,11 @@ class Runner:
             )
             del before, diffs
         times["optimizer"] = timer.lap()
+        if comm_s:
+            # booked as its own segment; the optimizer segment keeps the rest, so the segments
+            # still add up to the step time
+            times["communication"] = min(comm_s, times["optimizer"])
+            times["optimizer"] -= times["communication"]
 
         # (7) clear gradients, advance the clocks by the newly committed tokens
         self._zero_grads()

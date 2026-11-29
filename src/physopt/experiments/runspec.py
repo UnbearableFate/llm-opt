@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, ClassVar
 
 import yaml
 
@@ -100,6 +100,23 @@ class OptimizerSpec:
     min_lr_ratio: float = 0.1
     clip_policy: str = "global"
     clip_norm: float | None = 1.0
+    # --- matrix optimizers (``name`` = a registered matrix optimizer, e.g. muon_eo_stock) -------
+    # ``matrix`` is the class's complete constructor configuration (nothing is defaulted: see
+    # ``physopt.optim.eo_adapter.config_keys``); the rest of the parameters use AdamW configured by
+    # the fields above. ``roles`` overrides role -> matrix|adamw; ``owner_rule`` assigns matrices
+    # to ranks. Left at their defaults they are omitted from the digest (AdamW-only specs keep
+    # their digests).
+    matrix: Mapping[str, Any] | None = None
+    roles: Mapping[str, str] | None = None
+    owner_rule: str = "round_robin"
+
+    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = ("matrix", "roles", "owner_rule")
+
+    def __post_init__(self) -> None:
+        if self.matrix is not None:  # PyYAML reads 1e-8 (no dot) as a string: numbers stay numbers
+            object.__setattr__(self, "matrix", _freeze(_coerce_numbers(dict(self.matrix))))
+        if self.roles is not None:
+            object.__setattr__(self, "roles", _freeze(dict(self.roles)))
 
 
 @dataclass(frozen=True)
@@ -150,6 +167,17 @@ _SECTION_CLASSES: dict[str, type] = {
     "protocol": ProtocolSpec,
     "resources": ResourcesSpec,
 }
+
+
+def _coerce_numbers(obj: Any) -> Any:
+    """Strings that are finite numbers (``'1e-8'``: a PyYAML quirk) become floats, recursively."""
+    if isinstance(obj, str):
+        return _numeric_string(obj)
+    if isinstance(obj, Mapping):
+        return {k: _coerce_numbers(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_coerce_numbers(v) for v in obj]
+    return obj
 
 
 def _freeze(obj: Any) -> Any:
@@ -232,6 +260,31 @@ class RunSpec:
             raise RunSpecError(errors)
         return spec
 
+    def _optimizer_problems(self) -> list[str]:
+        """``optimizer.name`` and the matrix-optimizer configuration (no hidden defaults)."""
+        from physopt.optim import registry
+        from physopt.optim.owners import RULES
+
+        o = self.optimizer
+        e: list[str] = []
+        known = [registry.LEGACY_ADAMW, *registry.names()]
+        if o.name not in known:
+            return [f"optimizer.name {o.name!r} is not available in this runtime (known: {known})"]
+        if o.owner_rule not in RULES:
+            e.append(f"optimizer.owner_rule must be one of {list(RULES)}")
+        if (
+            o.name == registry.LEGACY_ADAMW
+        ):  # the Runner's own AdamW: no matrix optimizer to configure
+            if o.matrix or o.roles:
+                e.append(
+                    "optimizer.matrix / optimizer.roles need a matrix optimizer as optimizer.name"
+                )
+            return e
+        from physopt.optim.build import plan_from_spec
+
+        e += [f"optimizer: {p}" for p in plan_from_spec(o, clip_norm=o.clip_norm).problems()]
+        return e
+
     # ---- semantic validation ------------------------------------------------------------
     def validate(self) -> list[str]:
         e: list[str] = []
@@ -262,8 +315,7 @@ class RunSpec:
         for key in ("sequence_length", "global_batch_sequences", "num_sequences"):
             if getattr(d, key) < 1:
                 e.append(f"data.{key} must be >= 1")
-        if o.name != "adamw":
-            e.append(f"optimizer.name {o.name!r} is not available in this runtime (only adamw)")
+        e += self._optimizer_problems()
         if o.clip_policy not in ("global", "per_group"):
             e.append("optimizer.clip_policy must be global|per_group")
         if o.lr <= 0:
@@ -322,8 +374,12 @@ def _mode_name(value: Any) -> str | None:
 
 def _section_dict(section: Any) -> dict[str, Any]:
     out = {}
+    omit = getattr(section, "OMIT_WHEN_DEFAULT", ())
     for f in fields(section):
-        out[f.name] = getattr(section, f.name)
+        value = getattr(section, f.name)
+        if f.name in omit and f.default is not MISSING and value == f.default:
+            continue  # keeps the digest of specs that predate the field
+        out[f.name] = value
     return out
 
 

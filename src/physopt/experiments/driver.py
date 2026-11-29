@@ -23,6 +23,7 @@ from physopt.experiments.evidence import RunDir, new_run_id, write_summary
 from physopt.experiments.ledger import RunLedger, platform_name, runs_root, utc_now
 from physopt.experiments.runspec import RunSpec
 from physopt.models.dense import build_dense, dense_spec
+from physopt.optim.build import build_optimizer, plan_from_spec
 from physopt.runtime.checkpoint import (
     collect_provenance,
     find_latest,
@@ -189,7 +190,22 @@ def run_training(
     ledger = ledger or RunLedger()
     platform = platform_name(env.device.type)
 
-    runner = Runner(adapter, source, runner_config(spec), env, event_sink=run.event)
+    # the legacy name ``adamw`` is AdamW built by the Runner itself; every registered name goes
+    # through the optimizer layer (composite optimizer, owner update + broadcast)
+    optimizer = None
+    if spec.optimizer.name != "adamw":
+        optimizer = build_optimizer(
+            adapter, plan_from_spec(spec.optimizer, clip_norm=spec.optimizer.clip_norm), env
+        )
+    runner = Runner(
+        adapter,
+        source,
+        runner_config(spec),
+        env,
+        optimizer=optimizer,
+        group_specs=optimizer.group_specs if optimizer is not None else None,
+        event_sink=run.event,
+    )
     run.step_getter = lambda: runner.clock.successful_steps
 
     resumed_from: str | None = None
@@ -210,6 +226,9 @@ def run_training(
             "params": str(dtype),
             "autocast": runner._autocast_dtype and str(runner._autocast_dtype),
         },
+        "optimizer": (
+            optimizer.describe() if optimizer is not None else {"name": "adamw", "kind": "runner"}
+        ),
         "model": {
             "name": spec.model.name,
             "unique_parameters": adapter.num_parameters(),

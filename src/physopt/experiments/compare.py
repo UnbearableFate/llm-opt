@@ -83,12 +83,23 @@ def compare_states(a_dir: str | Path, b_dir: str | Path) -> dict[str, Any]:
         == mb["optimizer"]["scalar_state"],
         "optimizer_hyper_equal": ma["optimizer"]["param_groups"] == mb["optimizer"]["param_groups"],
         "schedule_equal": ma["schedule"] == mb["schedule"],
+        "optimizer_composite_equal": ma["optimizer"].get("composite")
+        == mb["optimizer"].get("composite"),
     }
+    scalars["optimizer_private_equal"] = all(
+        (ma["rank_state"].get(r) or {}).get("optimizer")
+        == (mb["rank_state"].get(r) or {}).get("optimizer")
+        for r in set(ma["rank_state"]) | set(mb["rank_state"])
+    )
     ranks = {}
     for r in sorted(set(ma["rank_state"]) | set(mb["rank_state"])):
         ra, rb = ma["rank_state"].get(r), mb["rank_state"].get(r)
         ranks[r] = {
             "present_in_both": ra is not None and rb is not None,
+            # owner-private optimizer state (matrix optimizers): per-tensor dtype / shape / digest
+            "optimizer_private_equal": bool(
+                ra and rb and ra.get("optimizer") == rb.get("optimizer")
+            ),
             "rng_equal": bool(ra and rb and ra["rng"] == rb["rng"]),
             "data_cursor_equal": bool(
                 ra
@@ -105,7 +116,10 @@ def compare_states(a_dir: str | Path, b_dir: str | Path) -> dict[str, Any]:
         and scalars["clock_equal"]
         and scalars["optimizer_scalars_equal"]
         and scalars["schedule_equal"]
-        and all(r["rng_equal"] and r["data_cursor_equal"] for r in ranks.values())
+        and all(
+            r["rng_equal"] and r["data_cursor_equal"] and r["optimizer_private_equal"]
+            for r in ranks.values()
+        )
     )
     return {
         "a": str(a_dir),
