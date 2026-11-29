@@ -16,9 +16,9 @@ How the two halves map onto the experiments:
 | half | experiment | operationalisation (pre-registered) |
 |---|---|---|
 | "full sharing reduces basis sensitivity" | E-2 (generator A) | A1 ∧ A2 ∧ A3 below |
-| "online advantage not explained by transport/alignment" | E-3 (generator B) | to be fixed in the E-3 manifest before dispatch (sketch below) |
+| "online advantage not explained by transport/alignment" | E-4 (generator B) | verdict_B below (arms_b.yaml) |
 
-Verdict mapping: E-2 fails → challenged (the static premise does not hold). E-2 passes and E-3 shows
+Verdict mapping: E-2 fails → challenged (the static premise does not hold). E-2 passes and E-4 shows
 the sharing arm ahead of the best of {transport, align, full_ref} on the primary endpoint in the
 predicted cells → supported. E-2 passes and E-3 shows transport (or transport + alignment) matching
 sharing, or no arm differing → challenged. Mixed cells → inconclusive.
@@ -33,7 +33,7 @@ sharing, or no arm differing → challenged. Mixed cells → inconclusive.
    almost never form, the doc's 4×4 B cannot test sharing at all, and B must be made representative
    (lower factor-estimation noise, e.g. more columns, as in a real 1024-wide block) — a design
    choice to settle before E-3, not after.
-3. **E-3 · generator B** (online quadratic), designed from 1-2.
+3. **E-4 · generator B** (online quadratic), designed from 1-2.
 
 ## E-2 pre-registered criteria (gen_a.criteria, arms_a.yaml)
 
@@ -48,21 +48,34 @@ sharing, or no arm differing → challenged. Mixed cells → inconclusive.
 Known in advance (not a finding): in A, alignment also gives S ≈ 0, because the history's basis is
 known. A cannot separate sharing from alignment; that is E-3's job.
 
-## E-3 sketch (provisional; fixed after the trial)
+## Trials (design only, never evidence; research/work/T-0010/trials/)
 
-- Loss f(W) = ½ tr((W−W*)ᵀ H_L (W−W*) H_R), gradient H_L (W−W*) H_R + noise with Kronecker covariance
-  σ² S_R ⊗ S_L; near-degenerate spectra (1, 1+δ, 10, 100)-type; curvature or noise axes rotate by
-  0 / 0.002 / 0.01 rad per step; σ ∈ {0, 0.1, 1}; 4,096 steps; 20 evaluation seeds (common random
-  numbers across arms) + separate tuning seeds; factors estimated from gradients (no oracle).
-- Arms: plain, eo_like (EO v0.5.0 legacy SOAP behaviour, below), transport (B1), align (B2),
-  share (B3 = B2 + sharing, ω = 1, hysteresis, 4-step ramp, none before step 128), full_ref (exact
-  diagonal from the full EMA C); secondary: share ω = 0.5, transport + sharing without alignment,
-  random grouping of the same sizes (a first look at the shrinkage alternative that P2 owns).
-- Same lr grid for every arm, best lr per arm and cell chosen on the tuning seeds.
-- Primary endpoint (to freeze): final excess loss (mean of f − f* over the last 256 steps), paired
-  log-ratio share / best-of{transport, align, full_ref} over the 20 seeds with a bootstrap 95 % CI;
-  advantage = geometric-mean ratio ≤ 0.95 and CI upper < 1. Secondary: online S_basis at refreshes,
-  update jump at refreshes, divergence count, time-to-target.
+- gap_trial (RUN-0011): two-sided 4×n, transport arm. 4×4, shampoo_beta 0.95: the designed pair is
+  never linked (median estimated gap 0.22); 0.99: 4 %. n = 256 without rotation: 70-100 % linked.
+  Random-skew rotation 0.01 rad/step: never (the EMA smears the rotating spectrum).
+- gap_trial2 (RUN-0012): one-sided 4×n, curvature vs noise rotation. Links only at n = 256,
+  sigma = 1 (40-75 %), rotation ≤ 0.002; never at n = 4, never at sigma = 0.1 (the Adam jitter of
+  the deterministic gradient lifts the pair unequally, gap ~0.25), never with noise rotation 0.01.
+- Consequence: the source's 4×4 B cannot exercise sharing. It is kept as specified (doc4x4) and
+  reported; the decision is carried by a one-sided 4×256 family (rep4x256), whose factor sample
+  count is closer to a 1024-wide LLM block. Only engagement was looked at in the trials, no arm
+  comparison of losses (single-seed smoke runs of the final code were engineering checks).
+
+## E-4 pre-registered decision (gen_b.analyse, arms_b.yaml)
+
+- Predicted cells (6): rep4x256, delta ∈ {0, 0.01}, sigma 1, rotation 0 or 0.002 (curvature,
+  noise) — where the trials show the gap rule engaging.
+- advantage(cell): share (B3) vs each of transport (B1), align (B2), full_ref — paired geometric-
+  mean ratio of E_final (mean f over the last 256 steps) over 20 evaluation seeds ≤ 0.95 and
+  bootstrap 95 % CI upper < 1. lr per (cell, arm) from {1e-3 … 1e-1} on 5 separate tuning seeds.
+- verdict_B: online_advantage if ≥ 4 of 6; no_online_advantage if ≤ 1; mixed if 2-3; invalid if
+  any E_final non-finite.
+- H-0010 verdict: E-2 pass ∧ online_advantage → supported; E-2 fail, or no_online_advantage →
+  challenged (with the sub-reading from transport vs plain: "transport alone fixes it" when plain is
+  worse and share adds nothing; "no online problem at all" when all arms tie); mixed → inconclusive.
+- Reported, not gated: het16 (does sharing cost when coordinates differ), share_random (a first look
+  at the shrinkage alternative that P2 owns), share_noalign, share_w0.5, eo_like, online S_basis,
+  refresh update jumps, doc4x4 engagement.
 
 ## Note on the locked baseline (for P1's B0/B1)
 
