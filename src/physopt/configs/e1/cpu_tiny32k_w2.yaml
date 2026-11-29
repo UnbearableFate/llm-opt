@@ -1,0 +1,6 @@
+# Same as cpu_tiny32k.yaml on 2 gloo ranks (torchrun --nproc-per-node 2); global batch unchanged.
+extends: cpu_tiny32k.yaml
+experiment:
+  tag: e1-cpu-tiny32k-w2
+runtime:
+  backend: ddp

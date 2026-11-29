@@ -1,0 +1,190 @@
+{
+ "arm": "l4_resume",
+ "commit": {
+  "dirty": false,
+  "sha": "5aaa1fee43fa4c507b281cce9fa171ea6af3845a"
+ },
+ "compare": {
+  "by_part": {
+   "buffer": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 74,
+    "max_abs": 0.01651691598817706,
+    "max_rel": 1.9999968862128772
+   },
+   "opt": {
+    "differing": 148,
+    "max_abs": 0.0019650215726869646,
+    "max_rel": 1.9999993657937698
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": false,
+  "max_abs": 0.01651691598817706,
+  "max_rel": 1.9999993657937698,
+  "n_differing": 222,
+  "n_tensors": 310,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_b": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_scalars_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "continuous_run": "/home/yu/workspace/llm-opt-runs/e1/l4_repeat/20261129T134212-e1-l4-dense42m-da51c3e0-2651",
+ "cursor_steps": {
+  "continuous": {
+   "0": 100
+  },
+  "first_half": {
+   "0": 50
+  },
+  "resumed": {
+   "0": 100
+  }
+ },
+ "cursor_steps_ok": true,
+ "evidence": [
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134546-e1-l4-dense42m-da51c3e0-a876"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134617-e1-l4-dense42m-da51c3e0-addf"
+  }
+ ],
+ "expected_next_batch_ids": [
+  4398046511128,
+  4398046523536,
+  4398046534762,
+  4398046524643,
+  4398046517689,
+  4398046517747,
+  4398046518263,
+  4398046522274,
+  4398046519279,
+  4398046513496,
+  4398046529363,
+  4398046516047,
+  4398046514841,
+  4398046528548,
+  4398046518637,
+  4398046532338
+ ],
+ "first_half_run": "/home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134546-e1-l4-dense42m-da51c3e0-a876",
+ "loss_first_last": [
+  10.459531307220459,
+  6.835535049438477
+ ],
+ "max_abs_loss_diff_51_100": 0.0044825077056884766,
+ "next_batch_ids": {
+  "0": [
+   4398046511128,
+   4398046523536,
+   4398046534762,
+   4398046524643,
+   4398046517689,
+   4398046517747,
+   4398046518263,
+   4398046522274,
+   4398046519279,
+   4398046513496,
+   4398046529363,
+   4398046516047,
+   4398046514841,
+   4398046528548,
+   4398046518637,
+   4398046532338
+  ]
+ },
+ "next_batch_ids_absolute_ok": true,
+ "next_batch_ids_equal": true,
+ "resumed_run": "/home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134617-e1-l4-dense42m-da51c3e0-addf",
+ "seconds": 64.85676693916321,
+ "split_checkpoint_steps": 50,
+ "started": 1795959941.6586945
+}
