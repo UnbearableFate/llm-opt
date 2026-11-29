@@ -1,0 +1,5 @@
+k10 g0.1 s0.01 n8: x_first mem4 0.0485 nomem 0.0351 ratio 1.383 [1.230, 1.556]  mori0 0.0246 plain4 0.0246 | y_delayed mem4 0.0528 nomem 0.0411 | test mem4 0.0363
+k10 g0.1 s0.01 n32: x_first mem4 0.0289 nomem 0.0266 ratio 1.088 [1.036, 1.143]  mori0 0.0246 plain4 0.0246 | y_delayed mem4 0.0344 nomem 0.0316 | test mem4 0.0193
+k10 g0.1 s0 n8: x_first mem4 8.77e-06 nomem 0.000568 ratio 0.015 [0.014, 0.017]  mori0 0.000471 plain4 9.14e-16 | y_delayed mem4 0.0172 nomem 0.0173 | test mem4 4.19e-06
+k10 g1 s0.01 n16: x_first mem4 0.0325 nomem 0.0543 ratio 0.599 [0.552, 0.649]  mori0 0.0498 plain4 0.0234 | y_delayed mem4 0.0389 nomem 0.05 | test mem4 0.0217
+k10 g0.5 s0.01 n16: x_first mem4 0.0338 nomem 0.0291 ratio 1.162 [1.050, 1.285]  mori0 0.0272 plain4 0.0242 | y_delayed mem4 0.0372 nomem 0.0374 | test mem4 0.0212
