@@ -1,0 +1,84 @@
+experiment: E-0008
+hypothesis: H-0034
+plan: research/work/T-0021/plan.md (branch sr/T-0021, § 2-4; pilot on seeds 0-9 in research/work/T-0021/trials/)
+precision: FP64 numpy on CPU (no GPU)
+command: "OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h07.run_b --out $OUT --workers 8"
+system: >-
+  E-0006's systems unchanged (src/physopt/p0/h07/system.py): x in R^8 observed, y in R^ny hidden (ny 32; 64, 128
+  in the sweep), dx/dt = -A x - B y, dy/dt = -B^T x - C y, A = I + B C^-1 B^T, C = kappa R diag(lam) R^T,
+  lam log-spaced in [1, 4], B = g B0 / ||B0 C^-1/2||_2; system seed 2026 (2027, 2028 in sysrep); dt 0.1.
+test_data: >-
+  E-0006's test set and evaluation unchanged (run.make_data, run.evaluate): per (cell, seed) 8 new initial states,
+  48 steps, relative observation noise sigma; x- and y-kicks at t 16 (eps 1 and 0.1), launches first (x 16, y 17)
+  and delayed (20); D_k on unperturbed test trajectories, R_k on the response r = x_kicked - x_base. Seeds 100-119
+  (fresh; the pilot used 0-9).
+training_routes:
+  U: "E-0006's unperturbed training trajectories (same z0 and observation noise; first n of 32)"
+  Kx: "same initial states and noise, x-kicks at t 20 and 30 (eps 1 of the clean ||x_t||, random direction, stream 21); the observed transition into each x-kick (19->20, 29->30) is dropped from the targets"
+  Ky: "y-kicks at t 20 and 30 (static x-footprint ||B C^-1 delta_y|| = ||x_t||, stream 22); no target dropped"
+  Kxy: "x then y on even trajectories, y then x on odd"
+  P: "full-state OU forcing as E-0006 S4 (stationary x RMS 0.05 per coordinate), streams 31-33, first n of 512"
+  fit_window: "valid transitions n -> n + 1, n in [16, 40): U 192, Kx 176 at 8 trajectories"
+predictors:
+  nomem: "ridge, h = 0 (Markov / DMD): u_hat_{n+1} = b + A_x x_n"
+  mem_h: "ridge, u_hat_{n+1} = b + A_x x_n + sum_{l<h} K_l u_{n-l}, u_n = x_n - x_{n-1}; mem4 is tested"
+  rf: "ridge on [x_n, tanh(standardized W x_n)], W 32x8 fixed seed 2026"
+  ema: "structured kernel: ridge on [x_n, sum_{l<8} rho_j^l u_{n-l}], rho in {e^-1, e^-3}"
+  linext: "x_hat_{n+1} = 2 x_n - x_{n-1}"
+  analytic: "mori0, mori4 (Mori closure, 0 and 4 lags), plain4, plainfull (plain closure, 4 and all lags); known Phi; references"
+  Uparent: "E-0006's exact U fit (lam_rel {1e-4, 1e-2, 1}, 5-step CV at 20, 24, 28), replication"
+  ridge: "standardized inputs, lam = lam_rel * mean diag(Z^T Z), intercept unpenalized; lam_rel in {1e-6, 1e-4, 1e-2, 1} by grouped CV (group = trajectory mod 8; leave-one-trajectory-out at 8): free5 = mean log 5-step free-roll error vs the held-out observations at launches 20, 24, 30, 34 (no kick inside a horizon); one = summed one-step squared error on held-out valid transitions; ties -> larger lam"
+arms:
+  - name: main
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {kappa: [1, 10, 100], g: [0.1, 0.5, 1], sigma: [0, 0.01, 0.1], ny: 32, system_seed: 2026, fits: {U: {n: 8, cv: free5, models: [nomem, rf, mem1, mem2, mem4, mem8]}, Kx: {n: 8, cv: free5, models: [nomem, rf, mem1, mem2, mem4, mem8]}}, extras: [linext, mori0, mori4, plain4, plainfull, Uparent nomem, Uparent mem4]}
+  - name: sysrep
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {cells: SEP, system_seed: [2027, 2028], fits: {U: {n: 8, cv: free5, models: [nomem, rf, mem4]}, Kx: {n: 8, cv: free5, models: [nomem, rf, mem4]}}, extras: [linext, analytic]}
+  - name: data
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {cells: SEP, fits: {Kx: {n: [16, 32], cv: free5, models: [nomem, rf, mem4]}}}
+  - name: crit
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {cells: SEP, fits: {U: {n: 8, cv: one, models: [nomem, rf, mem4]}, Kx: {n: 8, cv: one, models: [nomem, rf, mem4]}}}
+  - name: hidden
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {cells: SEP, fits: {Ky: {n: [8, 32], cv: one, models: [nomem, rf, mem4]}, Kxy: {n: [8, 32], cv: one, models: [nomem, rf, mem4]}}}
+  - name: procnoise
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {cells: SEP, fits: {P: {n: [8, 32, 128, 512], cv: one, models: [nomem, rf, mem4]}}}
+  - name: ema
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {cells: SEP, fits: {U: {n: 8, cv: free5, models: [nomem, ema]}, Kx: {n: 8, cv: free5, models: [nomem, ema]}}}
+  - name: sweep
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+    config: {kappa: 10, g: 1, sigma: [0, 0.01], ny: [32, 64, 128], fits: {Kx: {n: 8, cv: free5, models: [nomem, mem1, mem2, mem4, mem8, rf]}}, extras: [linext]}
+metrics:
+  per_seed: "median over launches; non-finite predictions are numerical failures (never imputed)"
+  statistic: "cell value = geometric mean over 20 seeds; ratio = paired gm ratio with a Student-t 95% interval on the mean paired log-ratio (df 19); the Markov-set ratio (reported) uses E-0006's selection-free max with Bonferroni over 3"
+criteria:
+  SEP: "kappa in {10, 100} x g in {0.5, 1} x sigma in {0, 0.01} (8 cells, main arm, system 2026); eps 1"
+  PRED: "x_first R5 at kappa 10, g 1, sigma in {0, 0.01} (E-0006's G3 cells)"
+  tested: "Kx/8/free5/mem4; its DMD = Kx/8/free5/nomem (same data); control = U/8/free5/mem4 vs U/8/free5/nomem"
+  G1: "tested test D5 <= 0.1 in all 8 SEP cells"
+  G2: "tested R5 <= 0.2 for x_first, x_delayed, y_delayed in all 8 SEP cells. Scope (RV-0021 F2): hidden kicks are gated only after h = 4 post-kick observations (y_delayed, launch 20); y_first (launch 17) is reported, not gated, and a supported verdict covers immediate x-kick and delayed hidden-kick responses only. At kappa 10 no x-only closure can predict y_first (E-0006: analytic Mori/plain closures with the true dynamics R5 0.92-1.03)"
+  G3: "tested / its DMD on PRED <= 0.8 with upper bound < 1 in both cells; G3_excluded = lower bound > 0.8 in both"
+  C: "affirmative failure of the control (RV-0021 F1): it fails G2 in >= 4 SEP cells, or its gain over U nomem is excluded (lower bound > 0.8 in both PRED cells)"
+  contrast_unresolved: "neither C nor no_contrast: the verdict cannot be supported (inconclusive unless a challenge reason holds)"
+  no_contrast: "control passes G2 in all 8 SEP cells and G3"
+  response_fail: "tested: >= 4 SEP cells pass G1 and fail G2"
+  accuracy_loss: "tested fails G1 in >= 4 SEP cells"
+  verdict: "check_code if any gated series (SEP cells; Kx and U, mem4 and nomem; test, x_first, x_delayed, y_delayed) is non-finite; supported = G1 and G2 and G3 and C; challenged = response_fail or accuracy_loss or G3_excluded or no_contrast, each named; else inconclusive (incl. contrast_unresolved)"
+  reported_not_gated: "all 27 cells (kappa 1, g 0.1 incl. the noise-only control k10_g0.1_s0.01, sigma 0.1); eps 0.1; y_first; k 1/10; mem1/2/8; rf; Markov-set, U-nomem and Uparent-nomem ratios; analytic closures; S1 data, S2 crit, S3 hidden, S4 procnoise, S5 ema, S6 sysrep (gates recomputed), S7 sweep"
+pilot: "research/work/T-0021/trials/excite*.out (seeds 0-9): Kx identifies mem4; Ky/Kxy/procnoise/EMA fail; noise-only control mem4/DMD 1.38 at sigma 0.01"
+stop_when: "all eight arms ran once; no retries other than for an infrastructure failure"
+output: "a fresh OUT outside the repository while running; then copy runs.csv.gz, result.json, summary.md, provenance.json to research/work/T-0022/e8/ and commit"
+estimate: "~6 CPU-min (1,780 jobs); 8 workers, ~1 min wall"
