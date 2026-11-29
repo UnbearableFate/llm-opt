@@ -15,15 +15,23 @@ def cmp(identical=True, parts=None):
         "by_part": {
             p: {"max_abs": v, "max_rel": v, "differing": int(v > 0)} for p, v in parts.items()
         },
-        "scalars": {"clock_equal": True, "optimizer_scalars_equal": True, "schedule_equal": True},
+        "scalars": {
+            "clock_equal": True,
+            "optimizer_scalars_equal": True,
+            "optimizer_hyper_equal": True,
+            "schedule_equal": True,
+        },
         "ranks": {"0": {"rng_equal": True, "data_cursor_equal": True}},
     }
 
 
 def resume_arm(c):
     return {
+        "commit": {"sha": "abc", "dirty": False},
         "compare": c,
         "next_batch_ids_equal": True,
+        "next_batch_ids_absolute_ok": True,
+        "cursor_steps_ok": True,
         "split_checkpoint_steps": 50,
         "loss_first_last": [10.4, 7.0],
         "evidence": [{"ok": True}],
@@ -32,11 +40,14 @@ def resume_arm(c):
 
 def repeat_arm(diffs):
     pairs = [{"identical": d == 0.0, **cmp(d == 0.0, {"model": d, "optimizer": d})} for d in diffs]
-    return {"pairs": pairs, "evidence": [{"ok": True}]}
+    return {"pairs": pairs, "evidence": [{"ok": True}], "commit": {"sha": "abc", "dirty": False}}
+
+
+COMMIT = {"sha": "abc", "dirty": False}
 
 
 def good():
-    return {
+    r = {
         "cpu_contracts": {
             "pytest": {"tests": 10, "failures": 0, "errors": 0, "skipped": 0, "returncode": 0}
         },
@@ -47,6 +58,9 @@ def good():
         "l4_repeat_det": repeat_arm([0.0]),
         "l4_resume_det": resume_arm(cmp()),
     }
+    for v in r.values():
+        v["commit"] = dict(COMMIT)
+    return r
 
 
 def test_all_good_passes():
@@ -81,7 +95,12 @@ def test_bitwise_repeats_require_bitwise_resume():
 
 
 def test_exact_items_are_exact_even_on_gpu():
-    for key in ("clock_equal", "optimizer_scalars_equal", "schedule_equal"):
+    for key in (
+        "clock_equal",
+        "optimizer_scalars_equal",
+        "optimizer_hyper_equal",
+        "schedule_equal",
+    ):
         r = good()
         c = copy.deepcopy(r["l4_resume"]["compare"])
         c["scalars"][key] = False
@@ -104,4 +123,22 @@ def test_missing_evidence_fails():
 def test_no_training_progress_fails():
     r = good()
     r["cpu_resume_w1"]["loss_first_last"] = [10.4, 10.5]
+    assert not criteria(r)["pass"]
+
+
+def test_cursor_must_be_absolutely_right():
+    # two runs of the same (wrong) code agree with each other, but not with a fresh data stream
+    for key in ("next_batch_ids_absolute_ok", "cursor_steps_ok"):
+        for arm in ("cpu_resume_w1", "cpu_resume_w2", "l4_resume", "l4_resume_det"):
+            r = good()
+            r[arm][key] = False
+            assert not criteria(r)["pass"], (arm, key)
+
+
+def test_one_clean_commit_for_all_arms():
+    r = good()
+    r["l4_resume"]["commit"] = {"sha": "def", "dirty": False}
+    assert not criteria(r)["pass"]
+    r = good()
+    r["cpu_contracts"]["commit"] = {"sha": "abc", "dirty": True}
     assert not criteria(r)["pass"]

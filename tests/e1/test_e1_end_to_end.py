@@ -6,7 +6,13 @@ import sys
 from pathlib import Path
 
 from physopt.experiments.compare import compare_states
-from physopt.experiments.e1_m1 import evidence_check, final_checkpoint, next_batch_ids
+from physopt.experiments.e1_m1 import (
+    cursor_steps,
+    evidence_check,
+    expected_batch_ids,
+    final_checkpoint,
+    next_batch_ids,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 CFG = "src/physopt/configs/e1/cpu_tiny32k.yaml"
@@ -40,6 +46,23 @@ def test_short_resume_is_bitwise(tmp_path):
     assert next_batch_ids(final_checkpoint(cont), "cpu_tiny32k.yaml") == next_batch_ids(
         final_checkpoint(resumed), "cpu_tiny32k.yaml"
     )
-    assert evidence_check(cont, resumed=False, first=1, last=4)["ok"]
-    assert evidence_check(first, resumed=False, first=1, last=2)["ok"]
-    assert evidence_check(resumed, resumed=True, first=3, last=4)["ok"]
+    # the checkout may be dirty or lack the vendor submodule while developing: those two provenance
+    # items are checked by the real E-1 arms (C0 and the evidence pack), not here
+    for run_dir, resumed_, a, b, stopped in (
+        (cont, False, 1, 4, False),
+        (first, False, 1, 2, True),
+        (resumed, True, 3, 4, False),
+    ):
+        ev = evidence_check(run_dir, resumed=resumed_, first=a, last=b, stopped=stopped)
+        man = {k: v for k, v in ev["manifest"].items() if k not in ("code_clean", "vendor_pinned")}
+        assert all(man.values()), man
+        assert ev["metrics_steps_complete"] and ev["metrics_fields_ok"], ev
+        assert (
+            ev["resume_verification_event"]
+            and ev["complete_checkpoint"]
+            and not ev["missing_files"]
+        )
+    ids = next_batch_ids(final_checkpoint(resumed), "cpu_tiny32k.yaml")
+    assert ids[0] == expected_batch_ids("cpu_tiny32k.yaml", 4)
+    assert cursor_steps(final_checkpoint(resumed)) == {0: 4}
+    assert cursor_steps(final_checkpoint(first)) == {0: 2}

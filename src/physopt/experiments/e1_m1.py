@@ -53,11 +53,14 @@ CONTRACT_TESTS = [
     "tests/runtime/test_clock.py",
     "tests/runtime/test_resume.py",
     "tests/runtime/test_checkpoint.py",
+    "tests/runtime/test_evidence.py",
     "tests/e1",
 ]
 STEPS, SPLIT_AT = 100, 50
 GPU_TOLERANCE_FACTOR = 2.0  # resume diff may be at most 2x the largest repeat-run diff (per part)
 EVIDENCE_FILES = ("manifest.json", "metrics.jsonl", "events.jsonl", "cost.json", "summary.md")
+EO_COMMIT = "78d0548380adb01fcb62455dff0586c5b7a4a32e"  # Emerging-Optimizers v0.5.0 (M0 pin)
+VENDOR_COMMIT = "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d"  # muon-moe-routing (M0 pin)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -123,34 +126,111 @@ def final_checkpoint(run_dir: Path) -> Path:
     return ck
 
 
-def next_batch_ids(ckpt: Path, config: str) -> dict[int, list[int]]:
-    """Per rank: the global batch the restored data cursor would hand out next."""
+def _fresh_source(config: str):
     from physopt.data.runtime_source import open_fixed_tokens
     from physopt.experiments.runspec import load_runspec
-    from physopt.runtime.checkpoint import load_rank_state, read_manifest
 
     spec = load_runspec(str(CONFIGS / config))
     d = spec.data
+    return open_fixed_tokens(
+        domain=d.domain,
+        split=d.split,
+        sequence_length=d.sequence_length,
+        seed=spec.data_seed,
+        global_batch=d.global_batch_sequences,
+        manifest=str(REPO / d.manifest) if d.manifest else None,
+    )
+
+
+def next_batch_ids(ckpt: Path, config: str) -> dict[int, list[int]]:
+    """Per rank: the global batch the restored data cursor would hand out next."""
+    from physopt.runtime.checkpoint import load_rank_state, read_manifest
+
     out: dict[int, list[int]] = {}
     for r in sorted(int(k) for k in read_manifest(ckpt)["rank_state"]):
-        src = open_fixed_tokens(
-            domain=d.domain,
-            split=d.split,
-            sequence_length=d.sequence_length,
-            seed=spec.data_seed,
-            global_batch=d.global_batch_sequences,
-            manifest=str(REPO / d.manifest) if d.manifest else None,
-        )
+        src = _fresh_source(config)
         src.load_state_dict(load_rank_state(ckpt, r)["data_cursor"])
         out[r] = src.peek_global_batch()
     return out
 
 
+def cursor_steps(ckpt: Path) -> dict[int, int]:
+    """Per rank: the data-stream step stored in the checkpoint's cursor."""
+    from physopt.runtime.checkpoint import load_rank_state, read_manifest
+
+    return {
+        int(r): int(load_rank_state(ckpt, int(r))["data_cursor"]["step"])
+        for r in read_manifest(ckpt)["rank_state"]
+    }
+
+
+def expected_batch_ids(config: str, step: int) -> list[int]:
+    """Absolute reference: global batch ``step`` of a fresh data stream (no checkpoint involved)."""
+    src = _fresh_source(config)
+    return [int(x) for x in src._stream.batch_at(step).sample_ids]
+
+
+def manifest_check(
+    run_dir: Path,
+    *,
+    resumed: bool,
+    last: int,
+    commit: str | None,
+    gpu: bool | None,
+    stopped: bool = False,
+) -> dict[str, bool]:
+    """Key fields of the run's manifest.json and cost.json (provenance, pins, platform, cost)."""
+    try:
+        m = json.loads((run_dir / "manifest.json").read_text())
+        c = json.loads((run_dir / "cost.json").read_text())
+    except (OSError, ValueError):
+        return {"readable": False}
+    prov = m.get("provenance") or {}
+    env = prov.get("env") or {}
+    code = prov.get("code") or {}
+    tor = env.get("torch") or {}
+    exit_ok = m.get("exit_reason") == ("stop_after_steps" if stopped else "steps_reached")
+    out = {
+        "readable": True,
+        "finished": m.get("status") == "finished" and exit_ok,
+        "run_id_and_spec_digest": bool(m.get("run_id")) and bool(m.get("spec_digest")),
+        "seed_recorded": (m.get("spec") or {}).get("experiment", {}).get("seed") == 0,
+        "resumed_from_matches": (m.get("resumed_from") is not None) == resumed,
+        "final_clock_steps": (m.get("final_clock") or {}).get("successful_steps") == last,
+        "code_clean": code.get("dirty") is False,
+        "eo_pinned": (env.get("emerging_optimizers") or {}).get("commit") == EO_COMMIT,
+        "vendor_pinned": (env.get("repo") or {}).get("vendor_head") == VENDOR_COMMIT,
+        "torch_recorded": bool(tor.get("version")),
+        "cost_recorded": float(c.get("wall_seconds", 0)) > 0 and "gpu_seconds" in c,
+    }
+    if commit is not None:
+        out["code_commit_matches"] = code.get("commit") == commit
+    if gpu:
+        devs = (env.get("gpu") or {}).get("devices") or []
+        out["gpu_platform_recorded"] = (
+            m.get("platform") == "L4"
+            and bool(devs)
+            and all(d.get("total_memory_bytes") for d in devs)
+            and bool((env.get("gpu") or {}).get("driver_version"))
+            and bool(tor.get("cuda_version"))
+            and bool(tor.get("nccl_version"))
+        )
+    return out
+
+
 def evidence_check(
-    run_dir: Path, *, resumed: bool, first: int = 1, last: int = STEPS
+    run_dir: Path,
+    *,
+    resumed: bool,
+    first: int = 1,
+    last: int = STEPS,
+    commit: str | None = None,
+    gpu: bool | None = None,
+    stopped: bool = False,
 ) -> dict[str, Any]:
     """The evidence pack of one run: files, one metrics row per successful step in
-    ``[first, last]``, a ``resume_verification`` event when resumed, a complete checkpoint."""
+    ``[first, last]``, a ``resume_verification`` event when resumed, a complete checkpoint, and the
+    key manifest/cost fields (:func:`manifest_check`)."""
     missing = [f for f in EVIDENCE_FILES if not (run_dir / f).is_file()]
     rows = []
     if (run_dir / "metrics.jsonl").is_file():
@@ -168,6 +248,9 @@ def evidence_check(
         final_checkpoint(run_dir)
     except RuntimeError:
         ckpt_ok = False
+    man = manifest_check(
+        run_dir, resumed=resumed, last=last, commit=commit, gpu=gpu, stopped=stopped
+    )
     return {
         "run_dir": str(run_dir),
         "missing_files": missing,
@@ -175,11 +258,13 @@ def evidence_check(
         "metrics_fields_ok": fields_ok,
         "resume_verification_event": resume_ok,
         "complete_checkpoint": ckpt_ok,
+        "manifest": man,
         "ok": not missing
         and steps == list(range(first, last + 1))
         and fields_ok
         and resume_ok
-        and ckpt_ok,
+        and ckpt_ok
+        and all(man.values()),
     }
 
 
@@ -225,7 +310,9 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
     log = adir / "commands.log"
     runs = runs_root / "e1" / name
     t0 = time.time()
-    res: dict[str, Any] = {"arm": name, "commit": _commit(), "started": t0}
+    res: dict[str, Any] = {"arm": name, "commit": _commit(exclude=out), "started": t0}
+    sha = res["commit"]["sha"]
+    gpu = "l4_" in name
 
     if arm["kind"] == "pytest":
         xml = adir / "junit.xml"
@@ -252,7 +339,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             {"a": i, "b": j, **_slim(_compare(cks[i], cks[j]))}
             for i, j in combinations(range(len(cks)), 2)
         ]
-        res["evidence"] = [evidence_check(d, resumed=False) for d in dirs]
+        res["evidence"] = [evidence_check(d, resumed=False, commit=sha, gpu=gpu) for d in dirs]
         res["throughput"] = [throughput(d) for d in dirs]
         res["losses"] = [losses(d) for d in dirs]
 
@@ -275,14 +362,28 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
         )
         res["compare"] = _slim(_compare(ck_c, ck_s))
         ids_c, ids_s = next_batch_ids(ck_c, cfg), next_batch_ids(ck_s, cfg)
+        expected = expected_batch_ids(cfg, STEPS)
         res["next_batch_ids_equal"] = ids_c == ids_s
         res["next_batch_ids"] = {str(k): v for k, v in ids_s.items()}
+        res["expected_next_batch_ids"] = expected
+        res["next_batch_ids_absolute_ok"] = (
+            all(v == expected for v in [*ids_c.values(), *ids_s.values()]) and len(ids_s) == ranks
+        )
+        steps_c, steps_f = cursor_steps(ck_c), cursor_steps(final_checkpoint(first))
+        steps_s = cursor_steps(ck_s)
+        res["cursor_steps"] = {"continuous": steps_c, "first_half": steps_f, "resumed": steps_s}
+        res["cursor_steps_ok"] = (
+            all(v == STEPS for v in [*steps_c.values(), *steps_s.values()])
+            and all(v == SPLIT_AT for v in steps_f.values())
+            and len(steps_s) == len(steps_f) == ranks
+        )
+        ev = {"commit": sha, "gpu": gpu}
         res["evidence"] = [
-            evidence_check(first, resumed=False, first=1, last=SPLIT_AT),
-            evidence_check(split, resumed=True, first=SPLIT_AT + 1, last=STEPS),
+            evidence_check(first, resumed=False, first=1, last=SPLIT_AT, stopped=True, **ev),
+            evidence_check(split, resumed=True, first=SPLIT_AT + 1, last=STEPS, **ev),
         ]
         if "ref" not in arm:
-            res["evidence"].insert(0, evidence_check(cont, resumed=False))
+            res["evidence"].insert(0, evidence_check(cont, resumed=False, **ev))
         lc, ls = losses(cont), losses(split)
         res["loss_first_last"] = [lc.get(1), lc.get(STEPS)]
         res["max_abs_loss_diff_51_100"] = max(
@@ -316,12 +417,21 @@ def _read_steps(ckpt: Path) -> int:
     return int(read_manifest(ckpt)["clock"]["successful_steps"])
 
 
-def _commit() -> dict[str, Any]:
+def _commit(exclude: Path | None = None) -> dict[str, Any]:
+    """HEAD and whether the tree is dirty, ignoring the output directory if it is inside the repo."""
+
     def git(*a: str) -> str:
         r = subprocess.run(["git", *a], check=False, cwd=REPO, capture_output=True, text=True)
         return r.stdout.strip()
 
-    return {"sha": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
+    args = ["status", "--porcelain", "--", "."]
+    if exclude is not None:
+        try:
+            rel = Path(exclude).resolve().relative_to(REPO)
+            args.append(f":(exclude){rel.as_posix()}")
+        except ValueError:
+            pass
+    return {"sha": git("rev-parse", "HEAD"), "dirty": bool(git(*args))}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -334,6 +444,7 @@ def _exact_checks(cmp: dict[str, Any]) -> dict[str, bool]:
         "dtypes_equal": bool(cmp["dtype_all_equal"]),
         "clock_equal": bool(s["clock_equal"]),
         "optimizer_scalars_equal": bool(s["optimizer_scalars_equal"]),
+        "optimizer_hyper_equal": bool(s["optimizer_hyper_equal"]),
         "schedule_equal": bool(s["schedule_equal"]),
         "rng_equal": all(r["rng_equal"] for r in cmp["ranks"].values()),
         "data_cursor_equal": all(r["data_cursor_equal"] for r in cmp["ranks"].values()),
@@ -353,6 +464,13 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """M1 acceptance. Every item must hold for E-1 to pass."""
     out: dict[str, Any] = {}
 
+    commits = [r.get("commit") or {} for r in results.values()]
+    shas = {c.get("sha") for c in commits}
+    out["C0_one_clean_commit"] = {
+        "pass": len(shas) == 1 and None not in shas and not any(c.get("dirty") for c in commits),
+        "shas": sorted(str(x) for x in shas),
+    }
+
     c = results["cpu_contracts"]["pytest"]
     out["C1_cpu_contracts"] = {
         "pass": c["returncode"] == 0
@@ -371,11 +489,15 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "pass": bool(r["compare"]["identical"])
             and all(ex.values())
             and r["next_batch_ids_equal"]
+            and r["next_batch_ids_absolute_ok"]
+            and r["cursor_steps_ok"]
             and r["split_checkpoint_steps"] == SPLIT_AT
             and trained,
             "bitwise_identical": r["compare"]["identical"],
             **ex,
             "next_batch_ids_equal": r["next_batch_ids_equal"],
+            "next_batch_ids_absolute_ok": r["next_batch_ids_absolute_ok"],
+            "cursor_steps_ok": r["cursor_steps_ok"],
             "loss_decreased": trained,
         }
 
@@ -394,12 +516,16 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "pass": all(ex.values())
             and all(p["ok"] for p in parts.values())
             and r["next_batch_ids_equal"]
+            and r["next_batch_ids_absolute_ok"]
+            and r["cursor_steps_ok"]
             and r["split_checkpoint_steps"] == SPLIT_AT
             and trained,
             "repeat_runs_bitwise": all(p["identical"] for p in results[rep_arm]["pairs"]),
             **ex,
             "parts": parts,
             "next_batch_ids_equal": r["next_batch_ids_equal"],
+            "next_batch_ids_absolute_ok": r["next_batch_ids_absolute_ok"],
+            "cursor_steps_ok": r["cursor_steps_ok"],
             "loss_decreased": trained,
         }
 
