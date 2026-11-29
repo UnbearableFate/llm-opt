@@ -424,3 +424,25 @@ def test_result_json_is_strict(tmp_path):
         assert cell["arms"]["eo_refresh"]["jump_ratio_med"] is None
         assert cell["arms"]["share"]["S_probe_med"] is None
     assert back["decision"]["verdict_B"] == "invalid"
+
+
+def test_set_up_failure_is_a_recorded_numerical_failure(monkeypatch, tmp_path):
+    """RV-0011#F1: a solver failure while building the problem returns a step-0 failure row, the
+    pool finishes and writes its outputs."""
+    monkeypatch.setattr(gen_b, "STEPS", 300)
+    monkeypatch.setattr(gen_b, "LRS", (1e-2,))
+    monkeypatch.setattr(gen_b, "TUNE_SEEDS", (1000,))
+    monkeypatch.setattr(gen_b, "EVAL_SEEDS", (0,))
+
+    def bad_expm(S):
+        raise np.linalg.LinAlgError("eig did not converge")
+
+    monkeypatch.setattr(gen_b, "expm_skew", bad_expm)
+    r = gen_b.run_one((C_("doc4x4", sigma=1.0), "align", 1e-2, 0, "tune"))
+    assert r["status"] == "numerical_failure" and r["fail_step"] == 0
+    assert "LinAlgError" in r["fail_cause"] and np.isnan(r["E_final"])
+    assert set(r) == set(gen_b.FIELDS)
+    gen_b.run(tmp_path, workers=2, cell_filter=[C_("doc4x4", sigma=1.0)])
+    assert (tmp_path / "runs.csv").exists() and (tmp_path / "provenance.json").exists()
+    rows = (tmp_path / "runs.csv").read_text().splitlines()
+    assert len(rows) == 1 + 2 * len(gen_b.ARMS) and all("numerical_failure" in x for x in rows[1:])

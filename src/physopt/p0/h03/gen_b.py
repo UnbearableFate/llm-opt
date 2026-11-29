@@ -406,6 +406,23 @@ class Soap:
 
 
 def run_one(job: tuple[Cell, str, float, int, str]) -> dict:
+    """One run; a solver or non-finite failure anywhere -- set-up included -- is returned as a
+    numerical_failure row (H03 § 2.2 step 11), so the pool always finishes and analyse invalidates."""
+    t0 = time.time()
+    try:
+        return _run_one(job)
+    except (NumericalFailure, np.linalg.LinAlgError, FloatingPointError) as e:
+        c, arm, lr, seed, phase = job
+        row: dict = {k: float("nan") for k in FIELDS}
+        row.update(
+            cell=c.key, arm=arm, lr=lr, seed=seed, phase=phase, status="numerical_failure",
+            diverged=False, fail_step=0, fail_cause=f"set-up: {type(e).__name__}: {e}", n_probe=0,
+            merges=0, splits=0, n_refresh_steps_2nd_half=0, wall_s=time.time() - t0,
+        )  # fmt: skip
+        return row
+
+
+def _run_one(job: tuple[Cell, str, float, int, str]) -> dict:
     c, arm, lr, seed, phase = job
     t0 = time.time()
     prob = Problem(c, seed)
