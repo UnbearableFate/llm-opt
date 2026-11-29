@@ -1,0 +1,30 @@
+dt 0.02
+ k  1 g0.1: eigM [0.966,0.999|1.01,4.0] rho(Psi)/step 0.980 decay x over 40 steps 4.62e-01 disp5/|x| 0.095 | analytic D5: h0 4.38e-02 h1 4.38e-02 h4 4.38e-02 full 4.40e-02
+ k  1 g0.5: eigM [0.770,0.977|1.03,4.0] rho(Psi)/step 0.980 decay x over 40 steps 5.40e-01 disp5/|x| 0.097 | analytic D5: h0 2.17e-01 h1 2.18e-01 h4 2.18e-01 full 2.25e-01
+ k  1 g1.0: eigM [0.563,0.921|1.04,4.0] rho(Psi)/step 0.980 decay x over 40 steps 6.37e-01 disp5/|x| 0.103 | analytic D5: h0 4.11e-01 h1 4.10e-01 h4 4.10e-01 full 4.27e-01
+ k 10 g0.1: eigM [1.000,1.000|10.00,40.0] rho(Psi)/step 0.819 decay x over 40 steps 4.49e-01 disp5/|x| 0.095 | analytic D5: h0 5.90e-04 h1 5.89e-04 h4 5.89e-04 full 5.88e-04
+ k 10 g0.5: eigM [0.999,1.000|10.00,40.0] rho(Psi)/step 0.819 decay x over 40 steps 4.50e-01 disp5/|x| 0.095 | analytic D5: h0 2.99e-03 h1 2.97e-03 h4 2.95e-03 full 2.92e-03
+ k 10 g1.0: eigM [0.995,1.000|10.00,40.0] rho(Psi)/step 0.819 decay x over 40 steps 4.51e-01 disp5/|x| 0.095 | analytic D5: h0 6.11e-03 h1 6.02e-03 h4 5.88e-03 full 5.76e-03
+ k100 g0.1: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.135 decay x over 40 steps 4.49e-01 disp5/|x| 0.095 | analytic D5: h0 5.44e-08 h1 4.17e-09 h4 6.57e-12 full 3.87e-15
+ k100 g0.5: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.135 decay x over 40 steps 4.49e-01 disp5/|x| 0.095 | analytic D5: h0 1.36e-06 h1 1.04e-07 h4 1.64e-10 full 4.26e-15
+ k100 g1.0: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.135 decay x over 40 steps 4.49e-01 disp5/|x| 0.095 | analytic D5: h0 5.45e-06 h1 4.18e-07 h4 6.59e-10 full 3.09e-15
+dt 0.05
+ k  1 g0.1: eigM [0.966,0.999|1.01,4.0] rho(Psi)/step 0.951 decay x over 40 steps 1.45e-01 disp5/|x| 0.221 | analytic D5: h0 3.05e-02 h1 3.05e-02 h4 3.05e-02 full 3.04e-02
+ k  1 g0.5: eigM [0.770,0.977|1.03,4.0] rho(Psi)/step 0.951 decay x over 40 steps 2.14e-01 disp5/|x| 0.219 | analytic D5: h0 1.54e-01 h1 1.53e-01 h4 1.51e-01 full 1.59e-01
+ k  1 g1.0: eigM [0.563,0.921|1.04,4.0] rho(Psi)/step 0.951 decay x over 40 steps 3.24e-01 disp5/|x| 0.209 | analytic D5: h0 2.99e-01 h1 2.92e-01 h4 2.77e-01 full 3.08e-01
+ k 10 g0.1: eigM [1.000,1.000|10.00,40.0] rho(Psi)/step 0.607 decay x over 40 steps 1.35e-01 disp5/|x| 0.221 | analytic D5: h0 1.30e-05 h1 7.62e-06 h4 3.62e-06 full 3.14e-06
+ k 10 g0.5: eigM [0.999,1.000|10.00,40.0] rho(Psi)/step 0.607 decay x over 40 steps 1.36e-01 disp5/|x| 0.221 | analytic D5: h0 2.99e-04 h1 1.59e-04 h4 3.81e-05 full 1.52e-05
+ k 10 g1.0: eigM [0.995,1.000|10.00,40.0] rho(Psi)/step 0.606 decay x over 40 steps 1.37e-01 disp5/|x| 0.221 | analytic D5: h0 1.21e-03 h1 6.26e-04 h4 1.22e-04 full 2.90e-05
+ k100 g0.1: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.007 decay x over 40 steps 1.35e-01 disp5/|x| 0.221 | analytic D5: h0 2.18e-08 h1 6.13e-11 h4 1.62e-15 full 1.62e-15
+ k100 g0.5: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.007 decay x over 40 steps 1.35e-01 disp5/|x| 0.221 | analytic D5: h0 5.46e-07 h1 1.53e-09 h4 1.47e-15 full 1.55e-15
+ k100 g1.0: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.007 decay x over 40 steps 1.35e-01 disp5/|x| 0.221 | analytic D5: h0 2.18e-06 h1 6.16e-09 h4 1.68e-15 full 1.17e-15
+dt 0.1
+ k  1 g0.1: eigM [0.966,0.999|1.01,4.0] rho(Psi)/step 0.905 decay x over 40 steps 2.10e-02 disp5/|x| 0.393 | analytic D5: h0 1.89e-02 h1 1.89e-02 h4 1.88e-02 full 1.87e-02
+ k  1 g0.5: eigM [0.770,0.977|1.03,4.0] rho(Psi)/step 0.904 decay x over 40 steps 4.60e-02 disp5/|x| 0.375 | analytic D5: h0 9.99e-02 h1 9.67e-02 h4 9.28e-02 full 8.66e-02
+ k  1 g1.0: eigM [0.563,0.921|1.04,4.0] rho(Psi)/step 0.904 decay x over 40 steps 1.05e-01 disp5/|x| 0.333 | analytic D5: h0 2.32e-01 h1 2.11e-01 h4 1.73e-01 full 1.32e-01
+ k 10 g0.1: eigM [1.000,1.000|10.00,40.0] rho(Psi)/step 0.368 decay x over 40 steps 1.83e-02 disp5/|x| 0.393 | analytic D5: h0 7.68e-06 h1 2.20e-06 h4 8.61e-08 full 8.23e-10
+ k 10 g0.5: eigM [0.999,1.000|10.00,40.0] rho(Psi)/step 0.368 decay x over 40 steps 1.84e-02 disp5/|x| 0.393 | analytic D5: h0 1.95e-04 h1 5.53e-05 h4 2.17e-06 full 4.04e-09
+ k 10 g1.0: eigM [0.995,1.000|10.00,40.0] rho(Psi)/step 0.368 decay x over 40 steps 1.87e-02 disp5/|x| 0.393 | analytic D5: h0 7.99e-04 h1 2.21e-04 h4 8.78e-06 full 7.74e-09
+ k100 g0.1: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.000 decay x over 40 steps 1.83e-02 disp5/|x| 0.393 | analytic D5: h0 9.58e-09 h1 1.57e-13 h4 6.04e-16 full 6.04e-16
+ k100 g0.5: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.000 decay x over 40 steps 1.83e-02 disp5/|x| 0.393 | analytic D5: h0 2.40e-07 h1 3.94e-12 h4 5.71e-16 full 5.71e-16
+ k100 g1.0: eigM [1.000,1.000|100.00,400.0] rho(Psi)/step 0.000 decay x over 40 steps 1.83e-02 disp5/|x| 0.393 | analytic D5: h0 9.59e-07 h1 1.59e-11 h4 7.11e-16 full 7.11e-16
