@@ -51,12 +51,24 @@ TRANSIENT_MAX = 1.5  # predicted finite-horizon state amplification vs no pulse 
 TRANSIENT_HORIZON = 20  # steps after the pulse covered by the transient check
 ANDERSON_DEPTH = 5  # Anderson history (residual differences)
 PROBE_WEIGHT = 1.0  # each probe row counts as one ordinary transition row in the fit
-# controller variants: 'doc' = § 2.4 as written (primary); 'open' = mechanism probe (lowest doc threshold, no cap,
-# no transient gate). Identification gates are the same for both.
+WARMUP_FRAC = 0.02  # warm-up = first 2 % of the steps (docs/start/README.md § 2.4), for the cap's low-norm scale
+# controller variants (identification gates are the same for all):
+#   'doc' (PRIMARY) = § 2.4 as written: per-step cap 10 % of the current momentum norm, and in the low-norm case
+#       (current norm below the warm-up RMS momentum norm) 10 % of the warm-up RMS: scale = max(||m_t0||, rms_wu)
+#   'doc_cur' = same with the stricter reading scale = ||m_t0|| (reported, not decisive)
+#   'open' = mechanism probe: lowest doc controllability check, no cap, no transient gate (not decisive)
 VARIANTS = {
-    "doc": {"ctrl": 0.1, "cap": 0.1, "transient": True},
-    "open": {"ctrl": 0.05, "cap": float("inf"), "transient": False},
+    "doc": {"ctrl": 0.1, "cap": 0.1, "cap_scale": "warmup_floor", "transient": True},
+    "doc_cur": {"ctrl": 0.1, "cap": 0.1, "cap_scale": "current", "transient": True},
+    "open": {"ctrl": 0.05, "cap": float("inf"), "cap_scale": "current", "transient": False},
 }
+
+
+def cap_abs(v: dict, m_t0: np.ndarray, m_wu_rms: float) -> float:
+    scale = float(np.linalg.norm(m_t0))
+    if v["cap_scale"] == "warmup_floor":
+        scale = max(scale, float(m_wu_rms))
+    return v["cap"] * scale
 
 
 # ---------------------------------------------------------------- problem and base dynamics
@@ -169,6 +181,24 @@ def block_eigs(lam: float, eta: float, beta: float):
     return w, L, V, J
 
 
+def mode_stationary_sd(cell: Cell, lam_b: float, mu: float) -> float:
+    """Stationary SD of the amplitude of the block mode mu (unit left vector of the 2x2 block) under the gradient
+    noise: Sigma = Jb Sigma Jb^T + N, N = sigma^2 (1-beta)^2 [[eta^2, -eta], [-eta, 1]] (xi projected on the
+    eigen-direction is N(0, 1)). Measurement only (N2 qualification)."""
+    if cell.sigma == 0:
+        return 0.0
+    w, Lb, _, Jb = block_eigs(lam_b, cell.eta, cell.beta)
+    k = int(np.argmin(np.abs(w - mu)))
+    lb = Lb[k].real / np.linalg.norm(Lb[k].real)
+    N = (
+        cell.sigma**2
+        * (1 - cell.beta) ** 2
+        * np.array([[cell.eta**2, -cell.eta], [-cell.eta, 1.0]])
+    )
+    Sig = np.linalg.solve(np.eye(4) - np.kron(Jb, Jb), N.ravel()).reshape(2, 2)
+    return float(np.sqrt(max(float(lb @ Sig @ lb), 0.0)))
+
+
 def full_J(cell: Cell, H: np.ndarray) -> np.ndarray:
     d = cell.d
     eta, beta = cell.eta, cell.beta
@@ -228,6 +258,8 @@ def simulate(cell: Cell, inst: Instances, iv: Intervention, record_hist: bool = 
     extra = np.zeros(n)
     chunk = 256
     buf = None
+    n_wu = max(1, round(WARMUP_FRAC * cell.T))
+    wu_acc = np.zeros(n)
     for t in range(cell.T):
         if record_hist and lo <= t <= cell.t0:
             hist_th.append(theta.copy())
@@ -252,11 +284,13 @@ def simulate(cell: Cell, inst: Instances, iv: Intervention, record_hist: bool = 
             theta, m = base_step(theta, m, inst, cell, xi, mult, He)
         if iv.kind == "pulse" and cell.t0 <= t < cell.t0 + iv.dm.shape[0]:
             m = m + iv.dm[t - cell.t0]
+        if t + 1 <= n_wu:
+            wu_acc += (m**2).sum(1)
         if t + 1 == cell.t0 + H_PULSE:
             snap = np.concatenate([theta - inst.theta_star, m], axis=1)
         He = hvp(inst, theta)
         L[t + 1] = loss(theta, inst, He)
-    out = {"L": L, "snap": snap, "extra": extra}
+    out = {"L": L, "snap": snap, "extra": extra, "m_wu_rms": np.sqrt(wu_acc / n_wu)}
     if record_hist:
         out["hist_theta"] = np.stack(hist_th, 1)  # (n, W+1, d), last = state at t0
         out["hist_m"] = np.stack(hist_m, 1)
@@ -365,7 +399,9 @@ def transient_ratio(Jm, dev0, B, u, horizon) -> float:
     return worst
 
 
-def plan_exact(cell: Cell, inst: Instances, j: int, theta_t0, m_t0, variants: dict) -> dict:
+def plan_exact(
+    cell: Cell, inst: Instances, j: int, theta_t0, m_t0, variants: dict, m_wu_rms: float = 0.0
+) -> dict:
     """Oracle controller (true J, x*, modes; full momentum space through the actuator) with the same target
     rule, gamma, clip and gates as the estimated group. Controllability is normalised by the spectral norm of
     C_H: the doc's Frobenius ratio is defined for the r-dim model, and in the full d-dim space it would shrink
@@ -394,7 +430,9 @@ def plan_exact(cell: Cell, inst: Instances, j: int, theta_t0, m_t0, variants: di
         "lam": float(inst.lam[blk]),
         "a": a,
         "ctrl": ctrl,
+        "stat_sd": mode_stationary_sd(cell, float(inst.lam[blk]), mu),
         "m_norm": float(np.linalg.norm(m_t0)),
+        "m_wu_rms": float(m_wu_rms),
         "lv": lv,
     }
     out = {}
@@ -402,7 +440,8 @@ def plan_exact(cell: Cell, inst: Instances, j: int, theta_t0, m_t0, variants: di
         diag = dict(base_diag)
         gamma = (v["ctrl"] * C2) ** 2
         u = solve_pulse(c, mu, a, gamma, H_PULSE, d)
-        u = clip_steps(u, lambda q: P @ q, v["cap"] * np.linalg.norm(m_t0))
+        cap = cap_abs(v, m_t0, m_wu_rms)
+        u = clip_steps(u, lambda q: P @ q, cap)
         pred = mu**H_PULSE * a + c @ u.ravel()
         drop = 1 - abs(pred) / abs(mu**H_PULSE * a) if a != 0 else 0.0
         tr = transient_ratio(Jm, z, B, u, H_PULSE + TRANSIENT_HORIZON)
@@ -410,6 +449,7 @@ def plan_exact(cell: Cell, inst: Instances, j: int, theta_t0, m_t0, variants: di
         diag.update(
             pred_drop=float(drop),
             transient=float(tr),
+            cap_abs=float(cap),
             pulse_norms=[float(np.linalg.norm(q)) for q in dm],
         )
         if ctrl < v["ctrl"]:
@@ -538,19 +578,25 @@ def fit_order(Xall, p, nfit, ridge, Ep, Yp, rows=None):
     return A, b, S, Y, t
 
 
-def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variants: dict) -> dict:
+def plan_estimated(
+    cell: Cell, inst: Instances, j: int, hist_th, hist_m, variants: dict, m_wu_rms: float = 0.0
+) -> dict:
     """Doc § 2 pipeline from the trajectory window and the checkpoint only. hist_* (FIT_WIN+1+ADJ_SHIFT, d), last
     row = state at t0. Identification (§ 2.1-2.3) is shared; each controller variant (name -> dict(ctrl, cap,
     transient)) applies its own controllability threshold, clip and transient gate (§ 2.4). Every gate is
-    evaluated for the diagnostics; the first failing one is the reason. Probes and shadows are always collected
-    (§ 2.4 steps 3-6), so prep_evals is charged to every instance. Returns {variant: Plan}."""
+    evaluated for the diagnostics; the first failing one is the reason. Probes and shadows are collected before
+    the fit (§ 2.4 steps 3-4); prep_evals counts the map evaluations actually made. Returns {variant: Plan}."""
     d = cell.d
     zero = np.zeros((H_PULSE, d))
     rng = np.random.default_rng([int(inst.aux_seed[j]), 5])
     H, ts = inst.H[j], inst.theta_star[j]  # used ONLY inside the black-box map F below
     P = np.eye(d) if inst.P is None else inst.P[j]  # the method knows its own actuator
 
+    n_calls = 0
+
     def F(theta, m, xi):
+        nonlocal n_calls
+        n_calls += 1
         return base_step_one(theta, m, H, ts, cell, xi)
 
     def noise():
@@ -573,26 +619,32 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
     def all_fail(why):
         return {v: Plan(False, why, zero, diag) for v in variants}
 
-    if co.rm == 0:
-        diag["prep_evals"] = K_SHADOW
+    if co.rm == 0:  # nothing to probe or control: stop before any evaluation
+        diag["prep_evals"] = n_calls
         return all_fail("no_momentum_basis")
 
-    # symmetric momentum probes at the checkpoint (common noise draw for +/-): fit probes on the momentum basis
-    # directions, held-out validation probes on random unit directions of the momentum subspace
-    def probe(direction_scaled):
+    # symmetric momentum probes at the checkpoint (common noise draw for +/-), written through the actuator P:
+    # fit probes along the momentum basis directions, held-out validation probes along random unit directions of
+    # the momentum subspace. The fit and validation use the actual input, i.e. the scaled projection of P dm.
+    def probe(u_scaled):
         xi = noise()
-        dm = co.Qm @ (co.sm * direction_scaled[co.rt :]) * PROBE_EPS
+        dm = P @ co.raw_dm(u_scaled) * PROBE_EPS
         yp = co.x(*F(theta_t0, m_t0 + dm, xi))
         ym = co.x(*F(theta_t0, m_t0 - dm, xi))
-        return (yp - ym) / (2 * PROBE_EPS)
+        inp = np.concatenate([np.zeros(co.rt), co.Qm.T @ (dm / PROBE_EPS) / co.sm])
+        return inp, (yp - ym) / (2 * PROBE_EPS)
 
-    Ep = np.eye(r)[co.rt :]
-    Yp = np.array([probe(e) for e in Ep])
-    Ev = np.zeros((N_VAL_PROBES, r))
-    Ev[:, co.rt :] = rng.standard_normal((N_VAL_PROBES, co.rm))
-    Ev /= np.linalg.norm(Ev, axis=1, keepdims=True)
-    Yv = np.array([probe(e) for e in Ev])
-    diag["prep_evals"] = K_SHADOW + 2 * (co.rm + N_VAL_PROBES)
+    pr_fit = [probe(e) for e in np.eye(co.rm)]
+    Ep = np.array([q[0] for q in pr_fit])  # actual probe inputs (scaled state coordinates)
+    Yp = np.array([q[1] for q in pr_fit])
+    uv = rng.standard_normal((N_VAL_PROBES, co.rm))
+    pr_val = [probe(u / np.linalg.norm(u)) for u in uv]
+    Ev = np.array([q[0] for q in pr_val])
+    Yv = np.array([q[1] for q in pr_val])
+    # K independent shadow updates at the checkpoint (§ 2.3), collected with the probes before the fit
+    x0 = Xall[-1]
+    shadow_dx = np.array([co.x(*F(theta_t0, m_t0, noise())) - x0 for _ in range(K_SHADOW)])
+    diag["prep_evals"] = n_calls
 
     # order 1, or order 2 (one lagged state) only if it lowers the one-step validation error (§ 2.2) and its
     # design passes the condition-number gate (a lagged slow state is nearly collinear with the current one)
@@ -601,13 +653,26 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
         A, b, S, Y, t = fit_order(Xall, p, nfit, RIDGE, Ep, Yp)
         val = np.nonzero(t >= nfit)[0]
         fr = np.nonzero(t < nfit)[0]
-        sv = np.linalg.svd(S[fr] - S[fr].mean(0), compute_uv=False)
+        # condition number of the actual (unregularised) design: centred transitions + weighted probe rows
+        Xp = np.hstack([Ep] + [np.zeros_like(Ep)] * (p - 1))
+        D = np.vstack([S[fr] - S[fr].mean(0), PROBE_WEIGHT * Xp])
+        sv = np.linalg.svd(D, compute_uv=False)
         cond = float(sv[0] / sv[-1]) if sv[-1] > 0 else float("inf")
-        fits[p] = (A, b, S, Y, t, float(np.sqrt(((S[val] @ A.T + b - Y[val]) ** 2).mean())), cond)
+        svt = np.linalg.svd(S[fr] - S[fr].mean(0), compute_uv=False)
+        cond_traj = float(svt[0] / svt[-1]) if svt[-1] > 0 else float("inf")
+        e1p = float(np.sqrt(((S[val] @ A.T + b - Y[val]) ** 2).mean()))
+        fits[p] = (A, b, S, Y, t, e1p, cond, cond_traj)
     p = 2 if (fits[2][5] < fits[1][5] and fits[2][6] <= COND_MAX) else 1
-    A, b, S, Y, t, e1, cond = fits[p]
+    A, b, S, Y, t, e1, cond, cond_traj = fits[p]
     J, bJ = companion(A, b, p)
-    diag.update(order=p, err1_order1=fits[1][5], err1_order2=fits[2][5], cond_order2=fits[2][6])
+    diag.update(
+        order=p,
+        err1_order1=fits[1][5],
+        err1_order2=fits[2][5],
+        cond_order1=fits[1][6],
+        cond_order2=fits[2][6],
+        cond_traj=cond_traj,
+    )
     fit_rows = np.nonzero(t < nfit)[0]
     val = np.nonzero(t >= nfit)[0]
     diag["cond"] = cond
@@ -631,7 +696,7 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
     diag.update(err10=e10, pers10=p10)
     if not e10 <= p10:
         fail("pred_10step")
-    Evp = np.hstack([Ev] + [np.zeros_like(Ev)] * (p - 1))
+    Evp = np.hstack([Ev] + [np.zeros_like(Ev)] * (p - 1))  # actual held-out inputs
     ev = float(np.sqrt(((Evp @ A.T - Yv) ** 2).sum()))
     pv = float(np.sqrt(((Ev - Yv) ** 2).sum()))
     diag.update(probe_err=ev, probe_pers=pv)
@@ -644,10 +709,9 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
     diag.update(resid_ac=ac, resid_rel=rel)
     if ac > RESID_AC and rel >= RESID_REL:
         fail("residual_correlated")
-    diag["ridge_err1"] = {}
     for rs in RIDGE_CHECK:  # ridge sensitivity (diagnostic only)
         Ar, br, *_ = fit_order(Xall, p, nfit, rs, Ep, Yp)
-        diag["ridge_err1"][f"{rs:g}"] = float(np.sqrt(((S[val] @ Ar.T + br - Y[val]) ** 2).mean()))
+        diag[f"ridge_err1_{rs:g}"] = float(np.sqrt(((S[val] @ Ar.T + br - Y[val]) ** 2).mean()))
 
     # candidate: the slowest real eigenvalue in the window (no fallback to faster modes)
     w, L = left_modes(J)
@@ -698,15 +762,9 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
     if not (np.min(coss) >= MATCH_COS and fin.all() and mus.min() > WIN_LO and mus.max() < WIN_HI):
         fail("bootstrap")
 
-    # amplitude from K independent shadow updates at the checkpoint (§ 2.3): a = l^T rbar / (mu - 1)
-    x0 = Xall[-1]
+    # amplitude from the K shadow updates at the checkpoint (§ 2.3): a = l^T rbar / (mu - 1)
     lagpart = [x0 - Xall[-2]] if p == 2 else []
-    rs_ = np.array(
-        [
-            np.concatenate([co.x(*F(theta_t0, m_t0, noise())) - x0] + lagpart)
-            for _ in range(K_SHADOW)
-        ]
-    )
+    rs_ = np.array([np.concatenate([dx] + lagpart) for dx in shadow_dx])
     ak = rs_ @ lv / (mu - 1)
     a = float(ak.mean())
     se = float(ak.std(ddof=1) / np.sqrt(K_SHADOW))
@@ -718,11 +776,18 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
     half = K_SHADOW // 2
     if not (np.sign(ak[:half].mean()) == np.sign(a) == np.sign(ak[half:].mean())):
         fail("amplitude_sign_batches")
-    # adjacent window (shifted back by ADJ_SHIFT; same basis, scales, order and probes)
+    # adjacent window (shifted back by ADJ_SHIFT; same basis, scales, order and probes): its own mode and its
+    # own amplitude at its end, from the trajectory's last K_SHADOW transitions before that earlier checkpoint
+    # (passive data, no extra evaluation; a real positive mode keeps its sign along the trajectory)
     Xa = co.x(hist_th[: FIT_WIN + 1], hist_m[: FIT_WIN + 1])
     Aa, ba, *_ = fit_order(Xa, p, nfit, RIDGE, Ep, Yp)
     csa, mua, lva = match(lv, *left_modes(companion(Aa, ba, p)[0]))
-    a_adj = float(lva @ rbar / (mua - 1)) if mua is not None and mua != 1 else float("nan")
+    ra = []
+    for s_ in range(FIT_WIN - K_SHADOW, FIT_WIN):
+        parts = [Xa[s_ + 1] - Xa[s_]] + ([Xa[s_] - Xa[s_ - 1]] if p == 2 else [])
+        ra.append(np.concatenate(parts))
+    ok_adj = mua is not None and mua != 1 and lva is not None
+    a_adj = float(np.mean(np.array(ra) @ lva) / (mua - 1)) if ok_adj else float("nan")
     diag.update(adj_cos=csa, adj_mu=mua, a_adj=a_adj)
     if not (csa >= MATCH_COS and np.sign(a_adj) == np.sign(a)):
         fail("amplitude_sign_adjacent")
@@ -738,6 +803,7 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
     diag["ctrl"] = ctrl
     dev0 = np.linalg.pinv(J - np.eye(J.shape[0])) @ rbar
     diag["m_norm"] = float(np.linalg.norm(m_t0))
+    diag["m_wu_rms"] = float(m_wu_rms)
     out = {}
     for name, v in variants.items():
         dg = dict(diag)
@@ -746,7 +812,8 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
             why = "uncontrollable"
         gamma = (v["ctrl"] * CF) ** 2
         u = solve_pulse(c, mu, a, gamma, H_PULSE, co.rm)
-        u = clip_steps(u, lambda q: P @ co.raw_dm(q), v["cap"] * np.linalg.norm(m_t0))
+        cap = cap_abs(v, m_t0, m_wu_rms)
+        u = clip_steps(u, lambda q: P @ co.raw_dm(q), cap)
         pred = mu**H_PULSE * a + c @ u.ravel()
         drop = 1 - abs(pred) / abs(mu**H_PULSE * a) if a != 0 else 0.0
         tr = transient_ratio(J, dev0, B, u, H_PULSE + TRANSIENT_HORIZON)
@@ -754,6 +821,7 @@ def plan_estimated(cell: Cell, inst: Instances, j: int, hist_th, hist_m, variant
         dg.update(
             pred_drop=float(drop),
             transient=float(tr),
+            cap_abs=float(cap),
             pulse_norms=[float(np.linalg.norm(q)) for q in dm],
         )
         if why is None and drop < DROP_MIN:

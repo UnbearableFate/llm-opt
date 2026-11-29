@@ -27,9 +27,11 @@ echo "$OUT" > research/work/T-0020/e7/OUT.txt
 - Register one run per set (main, iso, n2, n3; seeds 0-19 = instance index per cell, split none). Commit
   research/work/T-0020/e7/ (not the per-cell json files).
 - Report in the delivery: the printed verdict (status of the primary arm est_doc and of each pulse arm with its
-  kappas_with_S and negatives), the summary.md tables (rejection reasons per set and arm; context arms), and the
-  S-cells, as they come out, pass or fail.
+  kappas_with_S, n2/n3 qualified counts, execution shares and refusal rates), the summary.md tables (rejection
+  reasons per set and arm; context arms; descriptive S_fixed counts), and the S-cells, as they come out, pass
+  or fail.
 
 Interpretation limits (state them in the report): `open` relaxes the doc's cap and transient gate and uses the
-lowest controllability check; it is a mechanism probe, not the doc's algorithm. Anderson is uncapped. Only the
+lowest controllability check; it is a mechanism probe, not the doc's algorithm. `doc_cur` is the stricter cap
+reading (current norm only), reported beside the primary `doc`. S_fixed is descriptive, not part of the rule. Anderson is uncapped. Only the
 fixed-preconditioner momentum stage is run here; Adam's second moment is a later step.

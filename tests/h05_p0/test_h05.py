@@ -95,6 +95,45 @@ def test_near_orthogonal_actuator_rejected_by_both_groups():
         assert pe["open"].diag["ctrl"] < 0.05
 
 
+def test_warmup_floor_cap():
+    c = cell(beta=0.9, etalam=0.2)
+    inst, b = base_and_hist(c, n=2)
+    n_wu = max(1, round(C.WARMUP_FRAC * c.T))
+    m = np.zeros((2, c.d))
+    acc = np.zeros(2)
+    th = inst.theta0.copy()
+    for _ in range(n_wu):  # sigma = 0: replay the first n_wu base steps
+        for j in range(2):
+            th[j], m[j] = C.base_step_one(
+                th[j], m[j], inst.H[j], inst.theta_star[j], c, np.zeros(c.d)
+            )
+        acc += (m**2).sum(1)
+    assert np.allclose(b["m_wu_rms"], np.sqrt(acc / n_wu))
+    small = np.full(c.d, 1e-6)
+    assert C.cap_abs(C.VARIANTS["doc"], small, 2.0) == pytest.approx(0.2)  # warm-up floor
+    assert C.cap_abs(C.VARIANTS["doc_cur"], small, 2.0) == pytest.approx(
+        0.1 * np.linalg.norm(small)
+    )
+    assert C.cap_abs(C.VARIANTS["doc"], np.full(c.d, 10.0), 2.0) == pytest.approx(np.sqrt(c.d))
+    assert C.cap_abs(C.VARIANTS["open"], small, 2.0) == np.inf
+
+
+def test_stationary_sd_matches_simulated_block():
+    c = cell(d=2, kappa=10, beta=0.9, etalam=0.2, sigma=0.3)
+    lam = 0.3
+    w, Lb, _, Jb = C.block_eigs(lam, c.eta, c.beta)
+    k = int(np.argmax(w.real))
+    sd = C.mode_stationary_sd(c, lam, w[k].real)
+    lb = Lb[k].real / np.linalg.norm(Lb[k].real)
+    rng = np.random.default_rng(0)
+    z = np.zeros((4000, 2))
+    noise_dir = c.sigma * (1 - c.beta) * np.array([-c.eta, 1.0])
+    for _ in range(600):  # >> 1 / (1 - mu) steps
+        z = z @ Jb.T + rng.standard_normal((4000, 1)) * noise_dir
+    assert np.std(z @ lb) == pytest.approx(sd, rel=0.05)
+    assert C.mode_stationary_sd(cell(sigma=0.0), lam, w[k].real) == 0.0
+
+
 def test_clip_steps_caps_each_step():
     u = np.array([[3.0, 4.0], [0.3, 0.4]])
     out = C.clip_steps(u, lambda v: v, 1.0)
@@ -113,6 +152,28 @@ def test_estimator_recovers_slow_mode_in_closed_2d_case():
         z0 = np.concatenate([b["hist_theta"][j, -1] - inst.theta_star[j], b["hist_m"][j, -1]])
         assert dg["a_hat"] == pytest.approx(dg["w"] @ z0, rel=0.02)
         assert dg["prep_evals"] == C.K_SHADOW + 2 * (dg["rm"] + C.N_VAL_PROBES)
+
+
+@pytest.mark.parametrize("kw", [{}, {"d": 16, "kappa": 100, "sigma": 1e-3, "eps": 0.02}])
+def test_prep_evals_counts_actual_map_calls_and_probes_use_the_actuator(monkeypatch, kw):
+    c = cell(**kw)
+    inst, b = base_and_hist(c, n=2)
+    calls = []
+    orig = C.base_step_one
+
+    def spy(theta, m, *a, **k):
+        calls.append(m.copy())
+        return orig(theta, m, *a, **k)
+
+    monkeypatch.setattr(C, "base_step_one", spy)
+    for j in range(2):
+        calls.clear()
+        ps = C.plan_estimated(c, inst, j, b["hist_theta"][j], b["hist_m"][j], C.VARIANTS)
+        assert ps["doc"].diag["prep_evals"] == len(calls) > 0
+        P = np.eye(c.d) if inst.P is None else inst.P[j]
+        for m in calls:  # every probe perturbation is inside the actuator range
+            dm = m - b["hist_m"][j, -1]
+            assert np.allclose(P @ dm, dm, atol=1e-12)
 
 
 def test_estimator_reads_no_oracle_fields():
@@ -199,10 +260,28 @@ def test_anderson_reduces_residual_on_linear_map():
     assert (a["L"][c.t0 + 100] < b["L"][c.t0 + 100]).all()
 
 
-def test_run_cell_is_deterministic():
+def test_run_cell_is_deterministic_and_persists_scalar_diagnostics():
     c = cell(sigma=1e-3)
     r1, r2 = R.run_cell(c)["rows"], R.run_cell(c)["rows"]
     assert r1 == r2
+    est = [r for r in r1 if r["arm"] == "est_doc"]
+    for k in ("prep_evals", "resolved", "gt_sd", "rt", "rm"):
+        assert all(k in r for r in est), k
+    for k in (
+        "cond_order1",
+        "cond_order2",
+        "cond_traj",
+        "err1_order2",
+        "ridge_err1_0.0001",
+        "a_adj",
+        "adj_cos",
+        "cap_abs",
+        "m_wu_rms",
+    ):  # reached only by instances that get that far
+        assert any(k in r for r in est), k
+    assert all(not isinstance(v, (list, np.ndarray, dict)) for r in r1 for v in r.values())
+    with pytest.raises(TypeError):
+        R.flat_diag({"x": np.zeros(3)})
 
 
 # ---------------------------------------------------------------- decision rule
@@ -217,10 +296,14 @@ def _rows(
     drop=0.9,
     prep=20,
     T=1000,
+    resolved=True,
+    logL=None,
+    rand_logL=None,
 ):
     rows = []
     for i in range(n):
         common = {
+            "set": "main",
             "inst": i,
             "T": T,
             "prehit": i < prehit,
@@ -228,47 +311,115 @@ def _rows(
             "logL_100": None,
             "logL_300": None,
             "logL_500": None,
+            "gt_mu": 0.95,
+            "gt_ctrl": 0.5,
+            "gt_a": 1.0,
+            "gt_sd": 0.0,
         }
+        acted = i < executed
         rows.append(dict(common, arm="base", hit=base_hit, prep=0, executed=None))
         rows.append(
             dict(
                 common,
                 arm=arm,
-                hit=arm_hit if i < executed else base_hit,
+                hit=arm_hit if acted else base_hit,
                 prep=prep,
-                executed=i < executed,
+                executed=acted,
+                resolved=resolved,
                 drop_est_true=drop,
                 drop_exact_target=drop,
+                logL_500=logL if acted else 0.0,
             )
         )
-        rows.append(dict(common, arm=f"rand_{arm}", hit=rand_hit, prep=0, executed=i < executed))
+        rows.append(
+            dict(
+                common,
+                arm=f"rand_{arm}",
+                hit=rand_hit if acted else base_hit,
+                prep=0,
+                executed=acted,
+                logL_500=rand_logL if acted else 0.0,
+            )
+        )
     return rows
 
 
 def test_cell_eval_s_cell_and_failures():
     assert R.cell_eval(_rows("est_doc"), "est_doc")["S"]
     assert not R.cell_eval(_rows("est_doc", drop=0.3), "est_doc")["S"]  # mode not reduced
-    assert not R.cell_eval(_rows("est_doc", arm_hit=590), "est_doc")[
-        "S"
-    ]  # gain eaten by preparation
-    assert not R.cell_eval(_rows("est_doc", rand_hit=450), "est_doc")[
-        "S"
-    ]  # random pulse does as well
+    assert not R.cell_eval(_rows("est_doc", arm_hit=590), "est_doc")["S"]  # eaten by preparation
+    assert not R.cell_eval(_rows("est_doc", rand_hit=450), "est_doc")["S"]  # random does as well
     assert not R.cell_eval(_rows("est_doc", executed=4), "est_doc")["S"]  # not repeatable
     # many instances already at the target before t0: 6 open instances, all acted
     e = R.cell_eval(_rows("est_doc", prehit=14), "est_doc")
     assert e["n_open"] == 6 and e["S"]
 
 
-def _pc(main_S_kappas, neg_exec=0.0):
+def test_cell_eval_unresolved_est_mode_counts_zero_drop():
+    e = R.cell_eval(_rows("est_doc", resolved=False), "est_doc")
+    assert e["drop_med"] == 0.0 and not e["S"]
+    assert R.cell_eval(_rows("exact_doc", resolved=False), "exact_doc")[
+        "S"
+    ]  # exact: its own target
+
+
+def test_cell_eval_is_over_all_open_instances():
+    # acting in 12 of 20: the 8 refusals still pay preparation; mean net (12*80 - 8*20)/20 > 0, median 80
+    e = R.cell_eval(_rows("est_doc", executed=12), "est_doc")
+    assert e["S"] and e["net_mean"] == pytest.approx(40.0) and e["pos"] == 1.0
+    # acting in 10 of 20 with a small gain: every acted instance is positive, the policy is not
+    e = R.cell_eval(_rows("est_doc", executed=10, arm_hit=575), "est_doc")
+    assert e["pos"] == 1.0 and e["net_mean"] < 0 and not e["S"]
+    # 9 of 20: below the 0.5 |O| repeat share
+    assert not R.cell_eval(_rows("est_doc", executed=9, arm_hit=100), "est_doc")["S"]
+
+
+def test_cell_eval_censors_misses_and_fixed_horizon_is_descriptive():
+    # base never reaches the target, the arm does at 500: censored gross gain 1001 - 500
+    e = R.cell_eval(_rows("est_doc", base_hit=-1), "est_doc")
+    assert e["S"] and e["gross_mean"] == pytest.approx(501.0)
+    # arm misses, base hits at 600: censored loss
+    assert R.cell_eval(_rows("est_doc", arm_hit=-1), "est_doc")["gross_mean"] == -401.0
+    # nobody reaches the target: a lower loss at the fixed horizon is S_fixed only, never S
+    e = R.cell_eval(
+        _rows("est_doc", base_hit=-1, arm_hit=-1, rand_hit=-1, logL=-0.5, rand_logL=0.0), "est_doc"
+    )
+    assert e["S_fixed"] and not e["S"] and e["net_mean"] == -20.0
+
+
+def test_neg_qualified():
+    r = {"set": "n3", "gt_mu": 0.95, "gt_ctrl": 0.01, "gt_a": 1.0, "gt_sd": 0.1}
+    assert R.neg_qualified(r)
+    assert not R.neg_qualified(dict(r, gt_ctrl=0.2))
+    assert not R.neg_qualified(dict(r, gt_mu=None))
+    assert not R.neg_qualified(dict(r, set="n2"))  # amplitude above the stationary spread
+    assert R.neg_qualified(dict(r, set="n2", gt_a=-0.05))
+    assert not R.neg_qualified(dict(r, set="main"))
+
+
+def _pc(main_S_kappas, neg_exec=0.0, n_qual=20, main_S_fixed=()):
     pc = {}
     for k in (10, 100, 1000, 10000):
         pc[("main", f"loguniform_d2_k{k}_b0.9_e0.05_s0")] = {
-            a: {"S": (k in main_S_kappas and a == R.PRIMARY), "n_exec": 0} for a in R.PULSE_ARMS
+            a: {
+                "S": (k in main_S_kappas and a == R.PRIMARY),
+                "S_fixed": k in main_S_fixed,
+                "n_exec": 0,
+                "n_qual": 0,
+                "n_qual_exec": 0,
+            }
+            for a in R.PULSE_ARMS
         }
     for s in ("n2", "n3"):
         pc[(s, f"loguniform_d2_k10_b0.9_e0.05_s0.1_{s}")] = {
-            a: {"S": False, "n_exec": int(neg_exec * R.N_INST)} for a in R.PULSE_ARMS
+            a: {
+                "S": False,
+                "S_fixed": False,
+                "n_exec": int(neg_exec * R.N_INST),
+                "n_qual": n_qual,
+                "n_qual_exec": int(neg_exec * n_qual),
+            }
+            for a in R.PULSE_ARMS
         }
     return pc
 
@@ -278,6 +429,14 @@ def test_verdict_rule():
     assert R.verdict(_pc({10}))["status"] == "inconclusive"
     assert R.verdict(_pc(set()))["status"] == "challenged"
     assert R.verdict(_pc({10, 100}, neg_exec=0.5))["status"] == "challenged"
+    assert (
+        R.verdict(_pc({10, 100}, n_qual=19))["status"] == "challenged"
+    )  # too few genuine negatives
+    v = R.verdict(_pc(set(), main_S_fixed={10, 100}))  # fixed-horizon cells never count
+    assert v["status"] == "challenged" and v["by_arm"][R.PRIMARY]["kappas_with_S_fixed"] == [
+        10.0,
+        100.0,
+    ]
 
 
 def test_run_and_summarize_end_to_end(tmp_path, monkeypatch):
@@ -297,8 +456,9 @@ def test_run_and_summarize_end_to_end(tmp_path, monkeypatch):
     summ = R.summarize(tmp_path)
     v = summ["verdict"]["by_arm"]
     assert v["est_open"]["kappas_with_S"] == [10.0] and v["est_doc"]["kappas_with_S"] == []
+    n3 = v["est_doc"]["negatives"]["n3"]
+    assert n3["n_qual"] > 0 and n3["n_qual_exec"] == 0 and n3["refusal_rate"] == 1.0
     assert v["est_open"]["negatives"]["n3"]["exec_share"] <= R.NEG_EXEC
-    assert v["est_doc"]["negatives"]["n3"]["exec_share"] == 0.0
     assert summ["verdict"]["status"] == "challenged"
     for f in ("summary.json", "summary.md", "per_cell.csv.gz", "runs.csv.gz"):
         assert (tmp_path / f).exists()

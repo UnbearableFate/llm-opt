@@ -33,27 +33,35 @@ arms:
     split: none (synthetic)
     config: {set: n3, d: [2, 16], kappa: [10, 100], beta: [0.9, 0.99], etalam: [0.05, 0.2, 0.5], sigma: [0, 0.001],
              actuator_eps: 0.02, cells: 48}
-treatments: [base, mzero, lr1.5, lr2, anderson, exact_doc, exact_open, est_doc, est_open,
-             rand_exact_doc, rand_exact_open, rand_est_doc, rand_est_open]
+treatments: [base, mzero, lr1.5, lr2, anderson, exact_doc, exact_doc_cur, exact_open, est_doc, est_doc_cur,
+             est_open, rand_exact_doc, rand_exact_doc_cur, rand_exact_open, rand_est_doc, rand_est_doc_cur,
+             rand_est_open]
 controller_variants:
-  doc: {ctrl: 0.1, cap: 0.1, transient: 1.5, drop: 0.5, H: 3}      # PRIMARY (doc § 2.4 as written)
+  doc: {ctrl: 0.1, cap: "0.1 x max(||m_t0||, warm-up RMS of ||m||, first 2 % of steps)", transient: 1.5, drop: 0.5, H: 3}  # PRIMARY (doc § 2.4)
+  doc_cur: {ctrl: 0.1, cap: "0.1 x ||m_t0||", transient: 1.5, drop: 0.5, H: 3}  # stricter cap reading, reported
   open: {ctrl: 0.05, cap: none, transient: none, drop: 0.5, H: 3}  # mechanism probe, not decisive
 identification: {r: 4, window: 256, fit_frac: 0.75, ridge: "1e-3 x mean squared design entry", lag: "if it lowers val error and cond <= 1e4",
                  eig_window: [0.90, 0.995], pred_gain: 0.2, cond_max: 1.0e4, resid_ac: 0.5, degenerate: 0.2,
                  bootstrap: {n: 20, block: 16, match_cos: 0.9}, shadows: 8, amp_relse: 0.3, adjacent_shift: 32,
-                 probes: "rm fit + 2 held-out, eps 1e-3, weight 1"}
+                 cond: "actual unregularised design (centred transitions + probe input rows)",
+                 probes: "rm fit + 2 held-out, eps 1e-3, through the actuator P, actual input rows, weight 1",
+                 adjacent_amplitude: "last 8 passive transitions of the adjacent window",
+                 prep: "counted base-map evaluations (probes + shadows)"}
 metrics:
-  - "per instance x arm: hit (first t >= t0 with L/L0 <= 1e-3), prehit, logL ratio to base at t0+100/300/500, true mode drop at t0+3 (exact target; est-matched true mode), prep evaluations, all gate diagnostics, reason"
-  - "per cell x pulse arm: n_open, n_exec, n_eval, drop_med, metric (time|fixed), med, pos, vs_rand, S"
+  - "per instance x arm: hit (first t >= t0 with L/L0 <= 1e-3), prehit, logL ratio to base at t0+100/300/500, true mode drop at t0+3 (exact target; est-matched true mode), resolved, gt_mu/gt_ctrl/gt_a/gt_sd, prep evaluations, all scalar gate diagnostics, reason"
+  - "per cell x pulse arm: n_exec, n_open, n_eval, n_resolved, n_qual, n_qual_exec, drop_med, net_mean, net_med, pos, gross_mean, vs_rand, S, fixed_med, fixed_vs_rand, S_fixed"
 criteria:
   S_cell: >-
-    n_eval >= 5 and >= 0.5 n_open; median true drop >= 0.5; time metric (>= 5 computable): median net steps > 0,
-    >= 75% positive, median gross gain over matched random pulse > 0; else fixed horizon: median log10 L ratio
-    <= -0.1, >= 75% negative, below the random pulse
-  negatives_ok: execution share <= 10% in n2 and in n3, no S-cell there
+    O = open (not pre-hit) instances, E = O where the arm acted; misses censored at T+1, net = gross - prep,
+    refusals gross 0; |E| >= 5 and >= 0.5|O|; median over E of the true drop >= 0.5 (unresolved est mode = 0);
+    mean_O net > 0, median_O net > 0, >= 75% of E net > 0, mean_O (gross - gross of matched random pulse) > 0.
+    Fixed-horizon S_fixed is descriptive and never counts
+  negatives_ok: >-
+    per set n2, n3: >= 20 qualified instances (n3: exact target, exact ctrl < 0.05; n2: exact target,
+    |a_true(t0)| <= stationary SD), execution share among them <= 10%, no S-cell in the set
   status: "primary est_doc: S-cells at >= 2 kappa and negatives ok -> supported; exactly 1 kappa and negatives ok -> inconclusive; else challenged"
 stop_when: "all four sets ran once (one retry for an infrastructure failure, all four again in a new OUT); then summarize"
 output: >-
   a fresh OUT outside the repository per attempt (BRIEF.md); copy summary.json, summary.md, per_cell.csv.gz and
   runs.csv.gz into research/work/T-0020/e7/ (the per-cell json files stay under OUT)
-estimate: "0.3 cpu·h (trial timings: heaviest cell 4.5 s single thread; about 10 min wall with 3 workers)"
+estimate: "0.3 cpu·h (trial timings: heaviest cell 5.3 s single thread with doc_cur arms; about 10 min wall with 3 workers)"

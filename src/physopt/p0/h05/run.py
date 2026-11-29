@@ -8,7 +8,7 @@ src/physopt/configs/h05_p0/arms.yaml; brief src/physopt/configs/h05_p0/BRIEF.md.
 
 Arms per instance (all paired: same Q, theta*, theta0 and main noise stream):
     base; mzero (m = 0 at t0); lr1.5 / lr2 (eta x c for 3 steps at t0); anderson (one safeguarded depth-5
-    extrapolation at t0; sigma > 0 on the K-averaged map); {exact, est} x {doc, open} pulses; rand_<pulse arm>
+    extrapolation at t0; sigma > 0 on the K-averaged map); {exact, est} x {doc, doc_cur, open} pulses; rand_<pulse arm>
     (same per-step raw norms, random direction in the actuator range, only where that pulse executed).
 """
 
@@ -150,6 +150,38 @@ def true_match(cell, inst, j, w, w_lag):
     return best
 
 
+def resolved(em) -> bool:
+    """An estimated mode counts as the target only if it is resolved: its lifted functional is matched to a real
+    true mode with |cos| >= 0.9 whose eigenvalue lies in the window (0.90, 0.995)."""
+    return em is not None and em[0] >= C.MATCH_COS and C.WIN_LO < em[1] < C.WIN_HI
+
+
+DIAG_ARRAYS = (
+    "lv",
+    "w",
+    "w_lag",
+    "eigs",
+    "pulse_norms",
+)  # not persisted (pulse_norms -> pulse_norm)
+
+
+def flat_diag(dg: dict) -> dict:
+    """All scalar diagnostics of a plan, nested dicts flattened as key_sub; anything else is an error."""
+    out = {}
+    for k, v in dg.items():
+        if k in DIAG_ARRAYS:
+            continue
+        items = v.items() if isinstance(v, dict) else [(None, v)]
+        for kk, vv in items:
+            name = k if kk is None else f"{k}_{kk}"
+            if isinstance(vv, (np.floating, np.integer, np.bool_)):
+                vv = vv.item()
+            if not (vv is None or isinstance(vv, (bool, int, float, str))):
+                raise TypeError(f"diagnostic {name} is not a scalar: {type(vv)}")
+            out[name] = vv
+    return out
+
+
 def mode_drop(lv, snap_arm, snap_base):
     if lv is None:
         return None
@@ -165,9 +197,10 @@ def run_cell(cell: C.Cell) -> dict:
     sims = {"base": C.simulate(cell, inst, C.Intervention("none"), record_hist=True)}
     hth, hm = sims["base"]["hist_theta"], sims["base"]["hist_m"]
     plans = {f"exact_{v}": [] for v in C.VARIANTS} | {f"est_{v}": [] for v in C.VARIANTS}
+    m_wu = sims["base"]["m_wu_rms"]
     for j in range(n):
-        pe = C.plan_exact(cell, inst, j, hth[j, -1], hm[j, -1], C.VARIANTS)
-        ps = C.plan_estimated(cell, inst, j, hth[j], hm[j], C.VARIANTS)
+        pe = C.plan_exact(cell, inst, j, hth[j, -1], hm[j, -1], C.VARIANTS, float(m_wu[j]))
+        ps = C.plan_estimated(cell, inst, j, hth[j], hm[j], C.VARIANTS, float(m_wu[j]))
         for v in C.VARIANTS:
             plans[f"exact_{v}"].append(pe[v])
             plans[f"est_{v}"].append(ps[v])
@@ -195,8 +228,17 @@ def run_cell(cell: C.Cell) -> dict:
     hit_b, pre_b = first_hit(Lb, cell.t0)
     snap_b = sims["base"]["snap"]
     floor = float(np.median(Lb[int(0.9 * cell.T) :] / Lb[0])) if cell.sigma > 0 else None
-    # ground-truth targets per instance
+    # ground-truth targets per instance (the identification is shared by the est variants)
     ex_lv = [p.diag.get("lv") for p in plans["exact_doc"]]
+    gt = [
+        {
+            "gt_mu": p.diag.get("mu"),
+            "gt_ctrl": p.diag.get("ctrl"),
+            "gt_a": p.diag.get("a"),
+            "gt_sd": p.diag.get("stat_sd"),
+        }
+        for p in plans["exact_doc"]
+    ]
     est_match = []
     for j in range(n):
         dg = plans["est_doc"][j].diag
@@ -246,41 +288,18 @@ def run_cell(cell: C.Cell) -> dict:
                 drop_exact_target=mode_drop(ex_lv[j], s["snap"][j], snap_b[j]),
                 drop_est_true=mode_drop(None if em is None else em[2], s["snap"][j], snap_b[j]),
                 base_floor=floor,
+                **gt[j],
             )
             if pl is not None and not arm.startswith("rand_"):
                 dg = pl.diag
-                row.update(
-                    reason=pl.reason,
-                    **{
-                        k: dg.get(k)
-                        for k in (
-                            "mu",
-                            "ctrl",
-                            "pred_drop",
-                            "transient",
-                            "order",
-                            "cond",
-                            "err1",
-                            "pers1",
-                            "err10",
-                            "pers10",
-                            "probe_err",
-                            "probe_pers",
-                            "resid_ac",
-                            "resid_rel",
-                            "rel_gap",
-                            "boot_cos_min",
-                            "boot_mu_min",
-                            "boot_mu_max",
-                            "a_hat",
-                            "a_relse",
-                            "a",
-                            "lam",
-                            "m_norm",
-                        )
-                    },
-                )
+                flat = flat_diag(dg)
+                clash = set(flat) & set(row)
+                if clash:
+                    raise KeyError(f"diagnostic names clash with row fields: {sorted(clash)}")
+                row.update(reason=pl.reason, **flat)
                 row["pulse_norm"] = float(np.sqrt(np.sum(np.square(dg.get("pulse_norms", [0.0])))))
+                if arm.startswith("est_"):
+                    row["resolved"] = resolved(em)
                 if arm.startswith("est_") and em is not None:
                     row.update(match_cos=em[0], mu_true=em[1])
                     w, wl = dg.get("w"), dg.get("w_lag")
@@ -329,27 +348,32 @@ def run_set(set_name: str, out: Path, workers: int) -> None:
 
 
 # ---------------------------------------------------------------- decision rule (pre-registered; protected)
-MIN_EVAL = 5  # instances where the controller acted and the target was not already met at t0
-EXEC_SHARE = (
-    0.5  # ... and it acted in at least this share of the instances not already at the target
+# O = instances not already at the target at t0 (open); E = O where the arm acted. The policy is evaluated on
+# all of O: an instance where it declined runs the base iteration (gross 0) and still pays its preparation.
+MIN_EVAL = 5  # |E| >= 5 ...
+EXEC_SHARE = 0.5  # ... and |E| >= 0.5 |O| (repeatable reduction)
+DROP_REQ = (
+    0.5  # median over E of the true drop of the targeted mode (an unresolved est mode counts 0)
 )
-DROP_REQ = 0.5  # median true drop of the targeted mode
-POS_FRAC = 0.75  # share of evaluated instances with a positive net effect
-MIN_TIME = 5  # instances with a computable time-to-target difference to use the time metric
-LOG_GAIN = -0.1  # fixed-horizon alternative: median log10 loss ratio at t0 + 500 (or T)
-NEG_EXEC = 0.10  # max execution share in N2 / N3
+POS_FRAC = 0.75  # share of E with a positive net time saving
+LOG_GAIN = -0.1  # descriptive fixed-horizon check (S_fixed): reported, never counted in the verdict
+NEG_EXEC = 0.10  # max execution share among the qualified instances of N2 and of N3
+NEG_MIN = 20  # qualified instances needed in each negative set
+NEG_CTRL = 0.05  # N3 qualifies when the exact controllability of the target is below the doc's lowest check
 
 
-def net_steps(r: dict) -> float | None:
-    """Steps saved to the error target net of preparation. Base or arm missing the target: bounded by T."""
-    hb, ha, T = r["base_hit"], r["hit"], r["T"]
-    if hb >= 0 and ha >= 0:
-        return hb - ha - r["prep"]
-    if hb < 0 and ha >= 0:
-        return (T - ha) - r["prep"]
-    if hb >= 0 and ha < 0:
-        return -(T - hb) - r["prep"]
-    return None
+def cens(h: int, T: int) -> int:
+    """First hit time, a miss censored at T + 1."""
+    return h if h >= 0 else T + 1
+
+
+def gross_steps(r: dict) -> int:
+    """Steps to the target saved against the paired base run (0 if both miss)."""
+    return cens(r["base_hit"], r["T"]) - cens(r["hit"], r["T"])
+
+
+def net_steps(r: dict) -> int:
+    return gross_steps(r) - r["prep"]
 
 
 def fixed_logL(r: dict) -> float | None:
@@ -359,92 +383,118 @@ def fixed_logL(r: dict) -> float | None:
     return None
 
 
+def target_drop(r: dict, arm: str) -> float:
+    """True drop of the targeted mode; an est mode that is not resolved (or not measurable) counts as 0."""
+    if arm.startswith("est_"):
+        v = r.get("drop_est_true") if r.get("resolved") else None
+    else:
+        v = r.get("drop_exact_target")
+    return 0.0 if v is None else float(v)
+
+
+def neg_qualified(r: dict) -> bool:
+    """Instance is a genuine negative (ground truth): N3 - the exact target exists and its controllability through
+    the actuator is < 0.05; N2 - the exact target exists and its t0 amplitude is within the stationary noise SD."""
+    if r.get("gt_mu") is None:
+        return False
+    if r["set"] == "n3":
+        return r["gt_ctrl"] < NEG_CTRL
+    if r["set"] == "n2":
+        return abs(r["gt_a"]) <= r["gt_sd"]
+    return False
+
+
 def cell_eval(rows: list[dict], arm: str) -> dict:
     """S-cell test for one controller arm in one cell (rows of that cell only)."""
     by = {(r["arm"], r["inst"]): r for r in rows}
     insts = sorted({r["inst"] for r in rows})
-    ex = [i for i in insts if by[(arm, i)]["executed"]]
-    ev = [i for i in ex if not by[(arm, i)]["prehit"]]
-    dkey = "drop_est_true" if arm.startswith("est_") else "drop_exact_target"
-    drops = [by[(arm, i)][dkey] for i in ev if by[(arm, i)][dkey] is not None]
-    n_open = sum(1 for i in insts if not by[(arm, i)]["prehit"])
-    out = {
-        "n_exec": len(ex),
-        "n_eval": len(ev),
-        "n_open": n_open,
-        "drop_med": float(np.median(drops)) if drops else None,
-    }
-    nets = [(i, net_steps(by[(arm, i)])) for i in ev]
-    nets = [(i, v) for i, v in nets if v is not None]
+    acted = {i: bool(by[(arm, i)]["executed"]) for i in insts}
+    O = [i for i in insts if not by[(arm, i)]["prehit"]]
+    E = [i for i in O if acted[i]]
+    Q = [i for i in insts if neg_qualified(by[(arm, i)])]
     rand = f"rand_{arm}"
-    if len(nets) >= MIN_TIME:
-        vals = np.array([v for _, v in nets], float)
-        gross = np.array(
-            [
-                by[("base", i)]["hit"] - by[(arm, i)]["hit"]
-                if by[(arm, i)]["hit"] >= 0 and by[("base", i)]["hit"] >= 0
-                else v + by[(arm, i)]["prep"]
-                for i, v in nets
-            ],
-            float,
-        )
-        rgross = []
-        for i, _ in nets:
-            rr = dict(by[(rand, i)])
-            rr["prep"] = 0
-            rgross.append(net_steps(rr) if net_steps(rr) is not None else 0.0)
-        out.update(
-            metric="time",
-            med=float(np.median(vals)),
-            pos=float((vals > 0).mean()),
-            vs_rand=float(np.median(gross - np.array(rgross))),
-            gross_med=float(np.median(gross)),
-        )
-        gain_ok = out["med"] > 0 and out["pos"] >= POS_FRAC and out["vs_rand"] > 0
-    else:
-        lr = [(i, fixed_logL(by[(arm, i)]), fixed_logL(by[(rand, i)])) for i in ev]
-        lr = [(i, a, b) for i, a, b in lr if a is not None]
-        if lr:
-            a = np.array([x[1] for x in lr])
-            b = np.array([x[2] for x in lr])
-            out.update(
-                metric="fixed",
-                med=float(np.median(a)),
-                pos=float((a < 0).mean()),
-                vs_rand=float(np.median(a - b)),
-            )
-            gain_ok = out["med"] <= LOG_GAIN and out["pos"] >= POS_FRAC and out["vs_rand"] < 0
-        else:
-            out.update(metric=None)
-            gain_ok = False
-    repeat = len(ev) >= MIN_EVAL and len(ev) >= EXEC_SHARE * n_open
-    out["S"] = bool(
-        repeat and out["drop_med"] is not None and out["drop_med"] >= DROP_REQ and gain_ok
+    out = {
+        "n_exec": sum(acted.values()),
+        "n_open": len(O),
+        "n_eval": len(E),
+        "n_resolved": sum(1 for i in E if by[(arm, i)].get("resolved", True)),
+        "n_qual": len(Q),
+        "n_qual_exec": sum(1 for i in Q if acted[i]),
+        "drop_med": float(np.median([target_drop(by[(arm, i)], arm) for i in E])) if E else None,
+        "S": False,
+        "S_fixed": False,
+    }
+    if not O:
+        return out
+
+    def gross(a, i):  # an arm that did not act in i ran the base iteration
+        return gross_steps(by[(a, i)]) if acted[i] else 0
+
+    g = np.array([gross(arm, i) for i in O], float)
+    net = g - np.array([by[(arm, i)]["prep"] for i in O], float)
+    gr = np.array([gross(rand, i) for i in O], float)
+    net_e = np.array([net[O.index(i)] for i in E], float)
+    out.update(
+        net_mean=float(net.mean()),
+        net_med=float(np.median(net)),
+        pos=float((net_e > 0).mean()) if E else None,
+        gross_mean=float(g.mean()),
+        vs_rand=float((g - gr).mean()),
     )
+    repeat = len(E) >= MIN_EVAL and len(E) >= EXEC_SHARE * len(O)
+    drop_ok = out["drop_med"] is not None and out["drop_med"] >= DROP_REQ
+    time_ok = (
+        out["net_mean"] > 0
+        and out["net_med"] > 0
+        and out["pos"] is not None
+        and out["pos"] >= POS_FRAC
+        and out["vs_rand"] > 0
+    )
+    out["S"] = bool(repeat and drop_ok and time_ok)
+    # descriptive only: fixed-horizon loss ratio over E against base and the matched random pulse
+    lr = [(fixed_logL(by[(arm, i)]), fixed_logL(by[(rand, i)])) for i in E]
+    lr = [(x, y) for x, y in lr if x is not None and y is not None]
+    if lr:
+        a = np.array([x for x, _ in lr])
+        b = np.array([y for _, y in lr])
+        out.update(fixed_med=float(np.median(a)), fixed_vs_rand=float(np.median(a - b)))
+        out["S_fixed"] = bool(
+            repeat
+            and drop_ok
+            and out["fixed_med"] <= LOG_GAIN
+            and (a < 0).mean() >= POS_FRAC
+            and out["fixed_vs_rand"] < 0
+        )
     return out
 
 
+def kappa_of(cell_key: str) -> float:
+    return float(cell_key.split("_k")[1].split("_")[0])
+
+
 def verdict(per_cell: dict) -> dict:
-    """per_cell[(set, cell)][arm] = cell_eval; returns the rule outcome for each controller arm and the verdict."""
+    """per_cell[(set, cell)][arm] = cell_eval; returns the rule outcome for each controller arm and the verdict.
+    Only time-to-target S-cells count; S_fixed is descriptive."""
     res = {}
     for arm in PULSE_ARMS:
-        ks = sorted(
-            {
-                float(k.split("_k")[1].split("_")[0])
-                for (s, k), v in per_cell.items()
-                if s == "main" and v[arm]["S"]
-            }
-        )
+        main = [(k, v[arm]) for (s, k), v in per_cell.items() if s == "main"]
+        ks = sorted({kappa_of(k) for k, e in main if e["S"]})
         neg = {}
         for s in ("n2", "n3"):
             ce = [v[arm] for (ss, _), v in per_cell.items() if ss == s]
-            n_ex = sum(c["n_exec"] for c in ce)
+            nq = sum(c["n_qual"] for c in ce)
+            nqe = sum(c["n_qual_exec"] for c in ce)
+            n_all = sum(c["n_exec"] for c in ce)
             neg[s] = {
-                "exec_share": n_ex / (N_INST * len(ce)) if ce else None,
+                "n_qual": nq,
+                "n_qual_exec": nqe,
+                "exec_share": nqe / nq if nq else None,
+                "refusal_rate": 1 - nqe / nq if nq else None,
+                "exec_share_all": n_all / (N_INST * len(ce)) if ce else None,
                 "S_cells": sum(c["S"] for c in ce),
             }
         neg_ok = all(
-            v["exec_share"] is not None and v["exec_share"] <= NEG_EXEC and v["S_cells"] == 0
+            v["n_qual"] >= NEG_MIN and v["exec_share"] <= NEG_EXEC and v["S_cells"] == 0
             for v in neg.values()
         )
         status = (
@@ -454,7 +504,9 @@ def verdict(per_cell: dict) -> dict:
         )
         res[arm] = {
             "kappas_with_S": ks,
-            "n_S_cells": sum(v[arm]["S"] for (s, _), v in per_cell.items() if s == "main"),
+            "n_S_cells": sum(e["S"] for _, e in main),
+            "n_S_fixed_cells": sum(e["S_fixed"] for _, e in main),
+            "kappas_with_S_fixed": sorted({kappa_of(k) for k, e in main if e["S_fixed"]}),
             "negatives": neg,
             "negatives_ok": neg_ok,
             "status": status,
@@ -493,9 +545,7 @@ def summarize(out: Path) -> dict:
         ce = {key: cell_eval_baseline(rs, arm) for key, rs in by_cell.items() if key[0] == "main"}
         context[arm] = {
             "cells_with_gain": sum(v["gain"] for v in ce.values()),
-            "kappas": sorted(
-                {float(k.split("_k")[1].split("_")[0]) for (s, k), v in ce.items() if v["gain"]}
-            ),
+            "kappas": sorted({kappa_of(k) for (s, k), v in ce.items() if v["gain"]}),
         }
     summary = {
         "verdict": ver,
@@ -510,15 +560,21 @@ def summarize(out: Path) -> dict:
             "cell",
             "arm",
             "n_exec",
-            "n_eval",
             "n_open",
+            "n_eval",
+            "n_resolved",
+            "n_qual",
+            "n_qual_exec",
             "drop_med",
-            "metric",
-            "med",
+            "net_mean",
+            "net_med",
             "pos",
+            "gross_mean",
             "vs_rand",
-            "gross_med",
             "S",
+            "fixed_med",
+            "fixed_vs_rand",
+            "S_fixed",
         ]
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
@@ -536,42 +592,44 @@ def summarize(out: Path) -> dict:
 
 
 def cell_eval_baseline(rows: list[dict], arm: str) -> dict:
-    """Context arms (always act): median net steps (or fixed-horizon) over non-pre-hit instances."""
+    """Context arms (always act): the same net time metric over the open instances (all of them act)."""
     by = {(r["arm"], r["inst"]): r for r in rows}
-    insts = [i for i in sorted({r["inst"] for r in rows}) if not by[(arm, i)]["prehit"]]
-    nets = [net_steps(by[(arm, i)]) for i in insts]
-    nets = [v for v in nets if v is not None]
-    if len(nets) >= MIN_TIME:
-        v = np.array(nets, float)
-        return {
-            "gain": bool(np.median(v) > 0 and (v > 0).mean() >= POS_FRAC),
-            "med": float(np.median(v)),
-        }
-    lr = [fixed_logL(by[(arm, i)]) for i in insts]
-    lr = np.array([x for x in lr if x is not None], float)
-    if lr.size == 0:
-        return {"gain": False, "med": None}
+    O = [i for i in sorted({r["inst"] for r in rows}) if not by[(arm, i)]["prehit"]]
+    if not O:
+        return {"gain": False, "net_mean": None, "net_med": None}
+    v = np.array([net_steps(by[(arm, i)]) for i in O], float)
     return {
-        "gain": bool(np.median(lr) <= LOG_GAIN and (lr < 0).mean() >= POS_FRAC),
-        "med": float(np.median(lr)),
+        "gain": bool(v.mean() > 0 and np.median(v) > 0 and (v > 0).mean() >= POS_FRAC),
+        "net_mean": float(v.mean()),
+        "net_med": float(np.median(v)),
     }
 
 
 def render_md(summary: dict, per_cell: dict) -> str:
     v = summary["verdict"]
+
+    def f(x):
+        return "-" if x is None else f"{x:.3f}"
+
     lines = [
         "# H05-P0 summary\n",
-        f"Primary arm {v['primary']}: **{v['status']}** (pre-registered rule, plan.md).\n",
-        "| arm | status | kappas with S-cells | S-cells (main) | N2 exec share | N3 exec share | negatives ok |",
-        "|---|---|---|---|---|---|---|",
+        f"Primary arm {v['primary']}: **{v['status']}** (pre-registered rule, DESIGN.md § 6).\n",
+        (
+            "| arm | status | kappas with S-cells | S-cells (main) | N2 qualified / exec share / refusal | "
+            "N3 qualified / exec share / refusal | negatives ok | S_fixed cells (descriptive) |"
+        ),
+        "|---|---|---|---|---|---|---|---|",
     ]
     for arm, r in v["by_arm"].items():
+        n2, n3 = r["negatives"]["n2"], r["negatives"]["n3"]
         lines.append(
             f"| {arm} | {r['status']} | {r['kappas_with_S']} | {r['n_S_cells']} | "
-            f"{r['negatives']['n2']['exec_share']:.3f} | {r['negatives']['n3']['exec_share']:.3f} | {r['negatives_ok']} |"
+            f"{n2['n_qual']} / {f(n2['exec_share'])} / {f(n2['refusal_rate'])} | "
+            f"{n3['n_qual']} / {f(n3['exec_share'])} / {f(n3['refusal_rate'])} | {r['negatives_ok']} | "
+            f"{r['n_S_fixed_cells']} at kappa {r['kappas_with_S_fixed']} |"
         )
     lines.append(
-        "\nContext arms (main grid, cells with a net gain by the same metric): "
+        "\nContext arms (main grid, cells with a net time gain by the same metric): "
         + ", ".join(
             f"{a}: {c['cells_with_gain']} cells at kappa {c['kappas']}"
             for a, c in summary["context"].items()
@@ -589,7 +647,8 @@ def render_md(summary: dict, per_cell: dict) -> str:
         for arm, x in e.items():
             if x["S"]:
                 lines.append(
-                    f"- {k} {arm}: n_eval {x['n_eval']}, drop {x['drop_med']:.2f}, {x['metric']} med {x['med']:.3g}, "
+                    f"- {k} {arm}: open {x['n_open']}, acted {x['n_eval']}, resolved {x['n_resolved']}, "
+                    f"drop {x['drop_med']:.2f}, net mean {x['net_mean']:.3g} med {x['net_med']:.3g}, "
                     f"pos {x['pos']:.2f}, vs rand {x['vs_rand']:.3g}"
                 )
     return "\n".join(lines) + "\n"
