@@ -1,0 +1,40 @@
+{
+ "gpu_seconds": 6.725950797030237,
+ "n_gpus": 1,
+ "peaks": [
+  {
+   "cpu_peak_rss": 2494881792,
+   "max_allocated": 1974454272,
+   "max_reserved": 2113929216,
+   "rank": 0
+  }
+ ],
+ "platform": "L4",
+ "time_s": {
+  "clip": 0.012798822950571775,
+  "data": 0.012440750084351748,
+  "forward_backward": 0.4119295059936121,
+  "optimizer": 0.10334749997127801,
+  "other": 0.0003821730497293174
+ },
+ "tokens": {
+  "committed_main_tokens": 25484,
+  "consumed_tokens": 25484,
+  "cumulative_decay": 0.0005747563184693805,
+  "macro_steps": 0,
+  "param_version": 10,
+  "rejected_steps": 0,
+  "shadow_steps": 0,
+  "successful_steps": 10
+ },
+ "wall_seconds": 8.636015676020179,
+ "work": {
+  "backward_passes": 20,
+  "dummy_microbatches": 0,
+  "forward_passes": 20,
+  "forward_tokens_rank": 12266,
+  "microbatches": 20,
+  "shadow_microbatches": 0,
+  "shadow_tokens_rank": 0
+ }
+}
