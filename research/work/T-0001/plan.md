@@ -1,0 +1,63 @@
+# T-0001 测试计划：H-0001（公共框架，原生 torch.distributed）
+
+scientist-H1 · 2026-11-29 · 参考：docs/start/H00 § 10（M0–M2）、docs/constraints.md
+
+## 1. 判定规则（照 H-0001 原文使用）
+
+- 支持 = M0、M1、M2 全部验收通过（含 Miyabi aarch64/GH200 部分）。
+- 受挑战 = 任一项在不改变基线算法语义的前提下无法满足；记录阻塞项，由用户决定替代方案。
+- 本节点 envelope：只用本机 L4 + CPU；不向 Miyabi 提交作业。
+
+因此本计划分两段：
+- **本地段（现在）**：M0 的 x86 部分、M1 全部、M2 中除 GH200/NCCL 之外的全部。
+- **Miyabi 段（待用户决定迁移）**：aarch64 锁导入并训练、GH200 doctor（HBM/驱动/CUDA/NCCL）、同一 commit 100–200 稳定步吞吐与内存、2 节点 NCCL 单卡对 2-rank 配对。本地段完成后用 `rl request` 交用户决定（附预算估计）；在那之前不能给出“支持”。
+
+## 2. 验收项 → 在哪里检验
+
+| 验收项 | 检验位置 | 本地/Miyabi |
+| --- | --- | --- |
+| M0 锁定 EO v0.5.0（78d0548）与 muon-moe-routing（7c5c66a）；x86/L4 可导入并训练；doctor 记录 | T-A（环境）+ E-1 | 本地 |
+| M0 aarch64/GH200 锁可导入并训练；HBM/驱动/CUDA/NCCL | Miyabi 段 | Miyabi |
+| M1 Dense 42M + 固定 token 数据 + AdamW 跑通 | T-B + T-C → E-1 | 本地 L4 |
+| M1 变长有效 token 多 microbatch 累积（W×S/N）= 单个全量 batch | T-C 测试 → E-1 | 本地 CPU（gloo W=1/2） |
+| M1 宏步、拒绝步、影子 step 不推进 LR 时钟 | T-C 测试 → E-1 | 本地 CPU |
+| M1 连续 100 步 vs 50+50 恢复（下一批样本 ID、参数、状态 dtype、计数）；CPU 紧容差，GPU 容差由无方法重复运行校准；完整证据包 | T-C → E-1 | 本地 CPU + L4 |
+| M2 EO Muon/SOAP/Shampoo stock 与 adapter 逐步等价；参数唯一分组 | T-D → E-2 | 本地 CPU + L4 |
+| M2 common MoE 与 reference_reproduction 两个 recipe 分开；路由计数/裁剪核验 | T-E → E-2 | 本地 CPU + L4 |
+| M2 gloo 2-rank：参数更新、按层 owner 更新+广播、跨 rank 一致决策、rank 私有状态保存/恢复 = 单进程 | T-D（+T-C）→ E-2 | 本地 CPU |
+| M2 GH200 100–200 稳定步吞吐/内存；2 节点 NCCL 配对 | Miyabi 段 | Miyabi |
+| 用途：本机 L4 实测吞吐/内存（Dense 42M/110M、M67） | E-2 计时臂 | 本地 L4 |
+
+## 3. 任务图（本地段）
+
+```
+T-A 环境与包骨架 (prep)
+ ├─ T-B 固定数据流 (prep)           ─┐
+ └─ T-C 运行时核心 (prep)            ├─ E-1 M1 验收 (execute)
+     ├─ T-D 优化器层 + 按层 owner    ─┐
+     └─ T-E MoE 两个 recipe          ─┴─ E-2 M2 验收 + L4 计时 (execute)
+```
+
+- T-B 与 T-C 并行：两者只通过 §4 的数据接口相接；T-C 用合成数据测试。
+- T-D 与 T-E 并行：文件所有权分开（见各任务书）；T-C 先提供“步内统计归约”接口与裁剪策略 `global | per_group`，T-E 只用接口不改 runtime。
+- E-1、E-2 在依赖合入后由我开实验（manifest、保护符号、语义测试），再派给研究者执行。
+- pyproject/uv.lock 只由 T-A 修改；之后任务需要新依赖时作为 blocker 提出，由我统一处理。
+
+## 4. 固定的约定（各任务共享）
+
+- 包：`src/physopt/`（uv_build `module-name = "physopt"`，CLI `physopt`）。测试在 `tests/<area>/`。配置在 `src/physopt/configs/`。
+- 数据根目录：环境变量 `PHYSOPT_DATA_ROOT`，默认 `/home/yu/workspace/llm-opt-data`（不进 git）；数据清单（revision、文件列表、过滤规则、校验和、种子）作为 JSON 进 git：`src/physopt/configs/data/`。
+- 精度：FP32 主参数与优化器状态；CUDA 上 BF16 autocast 前后向。CPU 契约测试用 FP32，需要紧容差的数学参照用 FP64。
+- 数据接口（T-B 实现、T-C 消费）：`SequenceSource` 给出第 t 步全局 batch 的序列 ID 列表（与 W、microbatch 数无关）；rank r、microbatch j 取固定切片；每个样本字段 `input_ids`、`targets`（已做一次 causal shift）、`loss_mask`、`domain_id`、`group_id`、`sample_id`；`state_dict()/load_state_dict()` 保存游标（epoch、位置）。
+- 损失：模型外部算 CE（不用模型内置 labels 的 shift），按 loss_mask 求和 S；全局有效 token 数 N 在 backward 前归约；microbatch 用 `W × S / N` 反传。
+- 时钟：Runner 唯一拥有 LR/scheduler；按已提交的主训练 token（`committed_main_tokens`）推进；拒绝步、影子 step、宏步不推进。
+- MoE 层位置约定：common_hypotheses 的“偶数层”按 1 起计数，即 0 起编号的奇数层（1,3,5,7）为 MoE，第 0 层为 Dense。写入配置并在参数清单中打印。
+
+## 5. E-1 / E-2 预设（到时写成 manifest）
+
+- E-1（M1）：臂 = CPU 累积等价（FP64，W=1/2，变长 mask）、CPU 时钟不变量、CPU 100 vs 50+50（W=1/2）、L4 42M 无方法重复运行×2（校准容差）、L4 42M 100 vs 50+50。判据预先写死：CPU 逐位相等（或 FP64 ≤1e-12 相对）；GPU 恢复差 ≤ 重复运行差的上界（若重复运行逐位一致则要求逐位一致）。
+- E-2（M2）：臂 = EO stock vs adapter（Muon/SOAP/Shampoo，CPU + L4，各 20 步）、唯一分组检查（Dense/M67/reference）、gloo 2-rank owner 更新 vs 单进程（10 步 + 5+5 恢复）、MoE 路由计数（microbatch×rank 求和 = 单进程；Σn_e=kN）、两种裁剪规则、L4 计时（Dense 42M/110M、M67，AdamW 与一个矩阵优化器，200 步，丢弃前 20 步）。
+
+## 6. 成本
+
+本地段只用 CPU 与本机 L4（不计入 Miyabi 预算，但写入 RunLedger）。Miyabi 段粗估 ≤10 GPU·h（doctor + 3 配置×200 步计时 + 2 节点配对短跑），远低于 H00 节点 100 GPU·h 上限；提交前需用户批准迁移。
