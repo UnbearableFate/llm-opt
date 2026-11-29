@@ -24,6 +24,10 @@ import torch
 
 Scalar = (int, float, bool, str, type(None))
 
+# Spelling of state keys in the flat layout. The marker is stored in the manifest; a checkpoint
+# without it (written before keys were escaped) holds literal names and is read literally.
+KEY_ENCODING = "percent-v1"
+
 
 class StateTypeError(TypeError):
     pass
@@ -96,11 +100,21 @@ def unflatten_entry(
     scalars: Mapping[str, Any],
     structure: Mapping[str, Any],
     tensors: Mapping[str, torch.Tensor],
+    encoded: bool = True,
 ) -> dict[str, Any]:
     """Inverse of :func:`flatten_entry` (``tensors`` may hold more keys than this entry's: only
-    the entry's own are read). Key order is tensors, scalars, containers."""
+    the entry's own are read). Key order is tensors, scalars, containers.
+
+    ``encoded=False`` reads an older checkpoint: every key under ``prefix`` is a literal top-level
+    state key (no escaping, no containers existed), whatever characters it contains."""
     out: dict[str, Any] = {}
     lead = f"{prefix}/"
+    if not encoded:
+        for key, t in tensors.items():
+            if key.startswith(lead):
+                out[key[len(lead) :]] = t
+        out.update(scalars)
+        return out
     for key, t in tensors.items():
         if key.startswith(lead) and "/" not in key[len(lead) :]:
             out[unquote(key[len(lead) :])] = t

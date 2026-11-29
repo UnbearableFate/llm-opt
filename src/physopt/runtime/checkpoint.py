@@ -35,13 +35,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import torch
 import torch.distributed.checkpoint as dcp
 
 from physopt.runtime.clock import CosineSchedule, capture_rng, restore_rng, rng_digests
 from physopt.runtime.dist import decide_on_rank0
-from physopt.runtime.opt_state import flatten_entry, unflatten_entry
+from physopt.runtime.opt_state import KEY_ENCODING, flatten_entry, unflatten_entry
 from physopt.runtime.runner import Runner
 
 FORMAT = "physopt-checkpoint-v1"
@@ -231,6 +232,9 @@ def _collect(runner: Runner) -> _Collected:
     }
     if structure:  # only present for state values that are containers (lists, nested dicts)
         opt_meta["structure"] = structure
+    # how state keys are spelled in the flat layout; manifests without this marker (T-0004) hold
+    # literal key names and are read literally
+    opt_meta["key_encoding"] = KEY_ENCODING
     meta_hook = getattr(opt, "checkpoint_meta", None)
     if meta_hook is not None:  # registered names, expanded configuration, owner table
         opt_meta["composite"] = meta_hook()
@@ -765,9 +769,16 @@ def load_checkpoint(
             "mismatches": [f"verification failed: {type(exc).__name__}: {exc}"],
             "ok": False,
         }
+    # every rank learns every rank's verdict first (a barrier would not carry it); the persisted
+    # event and the returned report then say what ALL ranks found, with the offending rank and item
+    verdicts = env.all_gather_object(list(report["mismatches"]))
+    combined = [f"rank {r}: {m}" for r, ms in enumerate(verdicts) for m in ms]
+    report = {**report, "mismatches": combined, "ok": not combined}
     runner.emit("resume_verification", path=str(d), mode=mode, **report)
-    # every rank learns every rank's verdict (a barrier would not carry it)
-    _agree(env, report["mismatches"], "verification after loading")
+    if combined:
+        raise CheckpointMismatchError(
+            f"verification after loading: {len(combined)} item(s) differ: {combined[:5]}"
+        )
     return report
 
 
@@ -810,6 +821,7 @@ def _apply_optimizer(
                 meta["scalar_state"].get(name, {}),
                 meta.get("structure", {}).get(name, {}),
                 own,
+                encoded=meta.get("key_encoding") == KEY_ENCODING,
             )
             if entry:
                 state[g_cur["params"][pos]] = entry
@@ -833,10 +845,17 @@ def _apply_private_optimizer(
             saved["scalars"].get(n, {}),
             saved["structure"].get(n, {}),
             {k: t for k, t in tensors.items() if k.startswith(f"opt/{n}/")},
+            encoded=manifest["optimizer"].get("key_encoding") == KEY_ENCODING,
         )
         for n in sorted(names)
     }
     runner.optimizer.load_private_state(entries)
+
+
+def _literal_key(key: str) -> str:
+    """``opt/<name>/<escaped state key>`` -> the same with the state key spelled literally."""
+    _, name, rest = key.split("/", 2)
+    return f"opt/{name}/{unquote(rest)}"
 
 
 def _canon_opt(keys: list[str]) -> list[str]:
@@ -861,10 +880,17 @@ def _verify_loaded(
     table = _table(wanted)
     mismatches: list[str] = []
     checked = 0
+    # a manifest without the key-encoding marker holds literal optimizer key names (T-0004)
+    legacy_opt = manifest["optimizer"].get("key_encoding") != KEY_ENCODING
+    live_name: dict[str, str] = {}  # key as spelled in the manifest -> live key
     for part in parts:
         saved_keys = manifest["parts"][part]
         live_keys = live.parts[part]
-        if part == "optimizer":  # canonical order inside each parameter's state (see _canon_opt)
+        if part == "optimizer":
+            if legacy_opt:
+                live_name = {_literal_key(k): k for k in live_keys}
+                live_keys = list(live_name)
+            # canonical order inside each parameter's state (see _canon_opt)
             saved_keys, live_keys = _canon_opt(saved_keys), _canon_opt(live_keys)
         if saved_keys != live_keys:
             if sorted(saved_keys) != sorted(live_keys):
@@ -874,7 +900,7 @@ def _verify_loaded(
             continue
         for key in saved_keys:
             checked += 1
-            want, got = manifest["tensors"][key], table[key]
+            want, got = manifest["tensors"][key], table[live_name.get(key, key)]
             for field in ("dtype", "shape", "blake2b"):
                 if want[field] != got[field]:
                     mismatches.append(f"{key}: {field} {got[field]} != saved {want[field]}")

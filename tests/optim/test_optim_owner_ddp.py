@@ -139,3 +139,12 @@ def test_fp32_second_order_is_sensitive_to_gradient_rounding():
     for name in FP32_SENSITIVE:
         assert spread(name) > 1e-2, name
     assert spread("shampoo_eo_stock") < 1e-5
+
+
+def test_waiting_for_a_slow_owner_is_booked_as_communication():
+    """Rank 1's update takes 0.8 s longer; rank 0, which waits for the outcome and the broadcasts,
+    must show that wait in the communication segment (and not in its optimizer time)."""
+    out = run_ranks(H.job_comm_wait, 2, name="muon_eo_stock", delay=0.8)
+    assert out[0]["communication"] >= 0.6, out[0]
+    assert out[0]["popped"] == out[0]["communication"]
+    assert out[0]["total"] >= out[0]["communication"]

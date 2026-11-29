@@ -149,6 +149,10 @@ def test_a_bad_private_digest_on_one_rank_rejects_the_checkpoint_on_every_rank(t
     assert all(r["rejected"] for r in out)  # on BOTH ranks
     for r in out:
         assert "rank 1" in r["message"] and key in r["message"]
+        # and the persisted event says the same on both ranks (not rank 0's local ok=true)
+        ver = r["verification"]
+        assert ver is not None and ver["ok"] is False
+        assert any(m.startswith("rank 1:") and key in m for m in ver["mismatches"])
 
 
 def _final_checkpoint(tmp_path, tag, plan):
@@ -214,3 +218,72 @@ def test_plain_adamw_checkpoints_compare_equal_across_writer_versions(tmp_path):
     m["rank_state"]["0"]["optimizer"] = {"tensors": {}, "scalars": {}, "structure": {}}
     (other / "manifest.json").write_text(json.dumps(m))
     assert compare_states(new, other)["identical"]
+
+
+class LiteralKeyOpt(torch.optim.Optimizer):
+    """State keys that are not identifiers: ``factor%2F0`` and ``a/b``."""
+
+    def __init__(self, params, lr):
+        super().__init__(params, {"lr": lr})
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        for g in self.param_groups:
+            for p in g["params"]:
+                if p.grad is None:
+                    continue
+                st = self.state[p]
+                if not st:
+                    st["factor%2F0"] = torch.zeros_like(p)
+                    st["a/b"] = torch.zeros_like(p)
+                st["factor%2F0"].add_(p.grad)
+                st["a/b"].add_(p.grad, alpha=2.0)
+                p.add_(st["factor%2F0"], alpha=-g["lr"])
+
+
+def _literal_runner(seed=0):
+    from physopt.models.dense import build_dense
+    from physopt.runtime.dist import DistEnv
+    from physopt.runtime.runner import Runner, RunnerConfig
+
+    ad = build_dense(H.MICRO, seed=seed)
+    opt = LiteralKeyOpt([{"params": ad.params, "lr": 0.01, "group_name": "all"}], lr=0.01)
+    cfg = RunnerConfig(microbatch_size=2, lr=0.01, target_tokens=10_000)
+    return Runner(ad, H.make_source(), cfg, DistEnv(), optimizer=opt)
+
+
+def test_state_keys_of_a_checkpoint_without_the_encoding_marker_are_read_literally(
+    tmp_path, monkeypatch
+):
+    """T-0004 wrote flat keys unescaped. A checkpoint without the new ``key_encoding`` marker must
+    give back ``factor%2F0`` and ``a/b`` exactly, not their decoded spellings."""
+    from physopt.runtime import opt_state
+    from physopt.runtime.checkpoint import save_checkpoint
+
+    runner = _literal_runner()
+    runner.train_step()
+    runner.train_step()
+    # new writer: keys are escaped, the marker is in the manifest, the round trip is exact
+    new = save_checkpoint(runner, tmp_path / "new")
+    assert read_manifest(new)["optimizer"]["key_encoding"] == "percent-v1"
+    fresh = _literal_runner(seed=3)
+    load_checkpoint(fresh, new)
+    state = next(iter(fresh.optimizer.state.values()))
+    assert set(state) == {"factor%2F0", "a/b"}
+
+    # old writer, simulated: no escaping and no marker
+    monkeypatch.setattr(opt_state, "_q", lambda c: str(c))
+    old = save_checkpoint(runner, tmp_path / "old")
+    monkeypatch.undo()
+    mpath = old / "manifest.json"
+    manifest = json.loads(mpath.read_text())
+    del manifest["optimizer"]["key_encoding"]
+    mpath.write_text(json.dumps(manifest))
+    # (manifest.json is not covered by manifest["files"], so this edit does not trip file checks)
+    fresh = _literal_runner(seed=5)
+    report = load_checkpoint(fresh, old)
+    assert report["ok"]
+    state = next(iter(fresh.optimizer.state.values()))
+    assert set(state) == {"factor%2F0", "a/b"}
+    ref = next(iter(runner.optimizer.state.values()))
+    assert all(torch.equal(state[k], ref[k]) for k in ref)

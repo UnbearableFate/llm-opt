@@ -499,16 +499,49 @@ def job_identical_grads(env: DistEnv, name: str, dtype_name: str, steps: int) ->
 def job_resume_rejected(
     env: DistEnv, name: str, root: str, first: int, owner_rule: str = "round_robin"
 ) -> dict[str, Any]:
-    """Load the checkpoint into a runner whose owner table (rule) differs; report the outcome."""
+    """Load the checkpoint into a runner whose owner table (rule) differs; report the outcome and
+    the ``resume_verification`` event this rank emitted (if it got that far)."""
     from physopt.runtime.checkpoint import CheckpointMismatchError
 
     plan = make_plan(name, owner_rule=owner_rule)
     runner = make_runner(env, name, plan=plan)
+    events: list[tuple[str, dict]] = []
+    runner.event_sink = lambda n, payload: events.append((n, payload))
+    verification = None
     try:
         load_checkpoint(runner, f"{root}/step-{first}")
+        rejected, message = False, ""
     except CheckpointMismatchError as exc:
-        return {"rejected": True, "message": str(exc)}
-    return {"rejected": False, "message": ""}
+        rejected, message = True, str(exc)
+    for n, payload in events:
+        if n == "resume_verification":
+            verification = {"ok": payload["ok"], "mismatches": payload["mismatches"]}
+    return {"rejected": rejected, "message": message, "verification": verification}
+
+
+def job_comm_wait(env: DistEnv, name: str, delay: float) -> dict[str, Any]:
+    """Rank 1's update is slow (``delay`` seconds): rank 0 pays for it while it waits for the
+    outcome and the broadcasts, and that wait must be booked as communication."""
+    adapter = build_dense(MICRO, seed=0, device=env.device)
+    comp = build_optimizer(adapter, make_plan(name), env)
+    grads = gradient_sequence(adapter, 1)[0]
+    for p, g in zip(adapter.params, grads, strict=True):
+        p.grad = g.clone()
+    if env.rank == 1:
+        real = comp.parts[0].opt.step
+
+        def slow(closure=None):
+            time.sleep(delay)
+            return real(closure)
+
+        comp.parts[0].opt.step = slow  # type: ignore[method-assign]
+    comp.set_lr(1e-3)
+    comp.step()
+    return {
+        "communication": comp.last_step["communication"],
+        "total": comp.last_step["total"],
+        "popped": comp.pop_comm_seconds(),
+    }
 
 
 def job_nonfinite(env: DistEnv, name: str) -> dict[str, Any]:

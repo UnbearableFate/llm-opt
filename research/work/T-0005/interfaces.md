@@ -1,6 +1,6 @@
 # T-0005 · 优化器层：公开接口与交付说明
 
-代码：`src/physopt/optim/`（新）；对 runtime 的最小改动：`runtime/checkpoint.py`（rank 私有优化器状态、容器状态扁平化、复合优化器身份核对）、`runtime/opt_state.py`（新，扁平化）、`runtime/runner.py`（只多一个 `communication` 计时段，7 行）；对 experiments 的最小改动：`experiments/runspec.py`（`optimizer` 节新增 3 个可选字段）、`experiments/driver.py`（非 `adamw` 的名字走优化器层）；三个冒烟配置 `configs/smoke_tiny_{muon,shampoo,soap}_cpu.yaml`。
+代码：`src/physopt/optim/`（新）；对 runtime 的最小改动：`runtime/checkpoint.py`（rank 私有优化器状态、容器状态扁平化、复合优化器身份核对）、`runtime/opt_state.py`（新，扁平化）、`runtime/runner.py`（只多一个 `communication` 计时段，7 行）；对 experiments 的最小改动：`experiments/runspec.py`（`optimizer` 节新增 3 个可选字段）、`experiments/driver.py`（非 `adamw` 的名字走优化器层）、`experiments/compare.py`（`compare_states` 的等价判定含优化器身份与 owner 私有状态）；三个冒烟配置 `configs/smoke_tiny_{muon,shampoo,soap}_cpu.yaml`。
 测试：`tests/optim/`。完成判据：`uv run --frozen pytest -q tests/optim tests/runtime`（结果见 §7）。
 
 ## 1. 注册表与适配（`optim/registry.py`、`optim/eo_adapter.py`）
@@ -48,6 +48,7 @@
 - 子优化器在某个 rank 上抛异常：本地结果先经一次 `any_flag` 共享（在第一个 broadcast 之前），所有 rank 都抛 `OptimizerStepError`（失败的那个 rank 链上原异常），梯度已还原，不会有 rank 卡在 broadcast；参数/状态可能已部分写入，按 H00 §6.1 从完整 checkpoint 重启。
 - `load_state_dict` 直接赋值状态，**不经 torch 的 dtype 策略**（torch 会把 FP32 的 EO 状态转成 FP64 参数的 dtype，改变轨迹）。
 - 权重衰减各参数只由其所属的优化器执行一次（测试：零梯度下一步，每组恰好 `1 - lr·wd`）。
+- `communication` 段 = 本地更新结束到最后一个 broadcast 结束（含“更新结果共享”这次 `any_flag` 里等最慢 owner 的时间，CUDA 在边界同步）；
 - 广播与等待时间写入 `cost.time_s["communication"]`（Runner 用 `pop_comm_seconds()` 取，CUDA 在边界同步）；`optimizer` 段扣掉这一部分，各段之和仍是步时间。
 - `consolidated_state_dict()`（集体调用）：把各 owner 的矩阵状态汇总成单进程等价的 state_dict（W 改变时受控分叉用；本期不要求跨 W 完整恢复）。
 
@@ -64,7 +65,9 @@
 - `manifest["optimizer"]["composite"]`：`parts`（注册名、种类、逐项展开的构造参数、组名）、`roles`、`owners`（规则、W、表）。进入 `state_digest`，所以保存时跨 rank 一致性检查也覆盖它。
 - 加载：身份检查先于一切读取：注册名 / 构造参数 / owner 表 / W / 角色覆盖任一不同 → 拒绝完整恢复（消息指出是哪一项）；再 DCP 加载复制状态 → `load_state_dict`（清空并设置）→ 私有状态 `load_private_state`；最后逐张量核对（含私有）与标量，结果进 `resume_verification` 事件。
 - 恢复的错误与核对结果是集体的：rank 私有状态的应用、逐张量核对的结论经 `all_gather_object` 共享，任一 rank 有问题则**所有 rank** 抛 `CheckpointMismatchError`（消息给出出问题的 rank 与条目）；不再靠 barrier。核对时同一参数内的 key 按规范顺序比较（状态的构建顺序不是状态的一部分）。
-- 扁平化的 key 路径对 `/`、`%` 转义（顶层键 `"history/0"` 与列表 `history` 的第 0 项互不覆盖）。
+- 扁平化的 key 路径对 `/`、`%` 转义；manifest 的 `optimizer.key_encoding = "percent-v1"` 标记这种拼写，**没有该标记的 checkpoint（T-0004 写的）按字面 key 读取与核对**（测试：`factor%2F0`、`a/b`）。
+- 恢复的 `resume_verification` 事件（写入 `events.jsonl`、进入 summary）是各 rank 汇总后的结论：`ok` 与 `mismatches`（带 `rank r:` 前缀）。
+- （顶层键 `"history/0"` 与列表 `history` 的第 0 项互不覆盖。）
 - 一个 rank 没有私有状态时，`rank_state[r]` 不写 `optimizer` 项（与 T-0004 的 manifest 一致，纯 AdamW 的 checkpoint 在 `compare-states` 下新旧写法等价）。
 - `physopt compare-states` 的 `identical` 现在还包含：优化器类、各组超参数、复合优化器身份（注册名 / 构造参数 / 角色 / owner 表）、复制状态的容器结构、各 rank 的私有状态摘要。
 - 状态按参数序号排序后收集（不再依赖状态创建的先后；首步无梯度的参数后来才有状态时，续跑的顺序检查不会误报）。

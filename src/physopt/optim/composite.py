@@ -197,29 +197,34 @@ class CompositeOptimizer:
         finally:
             for p, g in stash:
                 p.grad = g
-        # The outcome of the local update is shared before the first broadcast: a rank whose
-        # update raised must not leave the others waiting in a collective. Every rank raises.
-        if self.env.any_flag(failure is not None):
+        self._sync(failure)
+        t1 = time.perf_counter()
+        self.last_step = {"total": t1 - t0, "communication": self._last_comm}
+
+    def _sync(self, failure: Exception | None) -> None:
+        """Share the outcome of the local update, then broadcast every matrix from its owner (spec
+        order). The outcome is shared *before* the first broadcast: a rank whose update raised must
+        not leave the others waiting in a collective, so every rank raises. Everything from the
+        end of the local update to the last broadcast is booked as ``communication``: that includes
+        the wait for the slowest owner, which is what the step pays for the imbalance."""
+        self._last_comm = 0.0
+        cuda = self.env.device.type == "cuda"
+        if self.env.is_distributed:
+            if cuda:
+                torch.cuda.synchronize(
+                    self.env.device
+                )  # local kernels end here (not communication)
+            t0 = time.perf_counter()
+        failed = self.env.any_flag(failure is not None)
+        if failed:
             raise OptimizerStepError(
                 "optimizer update failed on at least one rank (this rank: "
                 f"{'failed: ' + repr(failure) if failure is not None else 'ok'}); parameters and "
                 "optimizer state may be partially written: restart from the last complete "
                 "checkpoint"
             ) from failure
-        self._sync()
-        t1 = time.perf_counter()
-        self.last_step = {"total": t1 - t0, "communication": self._last_comm}
-
-    def _sync(self) -> None:
-        """Broadcast every matrix from its owner (spec order). Timed on its own: the time includes
-        waiting for the slowest owner, which is what the step pays for the imbalance."""
-        self._last_comm = 0.0
         if not self.env.is_distributed or not self._matrix:
             return
-        cuda = self.env.device.type == "cuda"
-        if cuda:
-            torch.cuda.synchronize(self.env.device)
-        t0 = time.perf_counter()
         for _name, p, owner in self._matrix:
             data = p.data
             if data.is_contiguous():
