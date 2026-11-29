@@ -5,31 +5,37 @@ experiment: E-0002
 hypothesis: H-0010
 command: OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h03.gen_a --out $OUT --seeds 50
 precision: FP64 numpy on CPU (no GPU, no TF32)
-split: synthetic (no data)
 grid:
   size: [4, 8]          # 4x4: left spectrum (100, 10, 1+d, 1), cluster k=2; 8x8: (300,100,30,10,1+3d,1+2d,1+d,1), k=4
   delta: [0.0, 1.0e-4, 1.0e-2, 1.0e-1]   # relative gap ~delta; 0.1 is the no-cluster control (> tau_out)
   ratio: [1, 4, 16]     # in-cluster second-moment ratio (max/min) at the smallest right column
   rho: [0.0, 0.5]       # in-cluster correlation at that column, cancelled in L (diag-transport error)
   theta_deg: [0, 15, 45, 90]  # rotation angle of the refreshed basis inside the near-degenerate subspace
-seeds: 50 per config (0..49); every arm and angle of a seed uses the same physical state
+# seeds: 50 physical states per config (0..49); every variant and angle of a seed uses the same state
 state: >-
   Factors L, R are exactly the partial traces of the full second moment C (original coordinates);
   M ~ N(0, C); the stored V is the exact diagonal of C in the canonical eigenbasis (U_L, U_R); the
   refresh returns Q_theta = U_L with the cluster columns rotated by theta; right basis fixed.
   Clusters/alignment groups: relative gap < 0.03 on the factor spectrum (steady state, hysteresis
   already satisfied); at most 8 per axis.
-arms:
-  - {name: plain,          config: {transport: none,  align: false, omega: 0}}
-  - {name: transport,      config: {transport: diag,  align: false, omega: 0}}     # B1
-  - {name: full_ref,       config: {transport: exact, align: false, omega: 0}}     # full-C reference
-  - {name: align,          config: {transport: diag,  align: procrustes, omega: 0}} # B2
-  - {name: share_w0.25,    config: {transport: diag,  align: false, omega: 0.25}}
-  - {name: share_w0.5,     config: {transport: diag,  align: false, omega: 0.5}}
-  - {name: share_w1,       config: {transport: diag,  align: false, omega: 1}}     # full sharing
-  - {name: align_share,    config: {transport: diag,  align: procrustes, omega: 1}} # B3
-  - {name: plain_share,    config: {transport: none,  align: false, omega: 1}}
-  - {name: full_ref_share, config: {transport: exact, align: false, omega: 1}}
+arms:   # one run covers the whole grid and every update variant (paired on the same states)
+  - name: gen_a_grid
+    seeds: [0]   # run index; the run itself draws physical-state seeds 0..49 (config.n_seeds)
+    split: synthetic
+    config:
+      command: OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h03.gen_a --out $OUT --seeds 50
+      n_seeds: 50
+      variants:  # gen_a.ARMS
+        - {name: plain,          transport: none,  align: false,      omega: 0}
+        - {name: transport,      transport: diag,  align: false,      omega: 0}     # B1
+        - {name: full_ref,       transport: exact, align: false,      omega: 0}     # full-C reference
+        - {name: align,          transport: diag,  align: procrustes, omega: 0}     # B2
+        - {name: share_w0.25,    transport: diag,  align: false,      omega: 0.25}
+        - {name: share_w0.5,     transport: diag,  align: false,      omega: 0.5}
+        - {name: share_w1,       transport: diag,  align: false,      omega: 1}     # full sharing
+        - {name: align_share,    transport: diag,  align: procrustes, omega: 1}     # B3
+        - {name: plain_share,    transport: none,  align: false,      omega: 1}
+        - {name: full_ref_share, transport: exact, align: false,      omega: 1}
 metrics:
   - S_basis(theta) = ||U(theta) - U(0)||_F / (||U(0)||_F + 1e-12) per arm, seed (median, p90, max over seeds)
   - transport_err = diag-approx vs exact V on the cluster rows
