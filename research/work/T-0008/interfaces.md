@@ -30,7 +30,7 @@
 
 1. `runner.step_tokens`：本步全局有效 token 数 N，只在 `train_step` 内有效（之外访问抛 `RuntimeError`，步内异常 / 拒绝步后也已清除）。`build_common_runner` 的辅助损失缩放改用它；`RoutingStatsModule.step_tokens(runner)`（时钟推导）保留，`after_backward` 每步核对 推导值 = `runner.step_tokens` = `ctx.n_tokens`（测试：1 与 2 个 rank、mb 2/3；并证明把推导函数弄坏后训练数字不变）。
 2. `Runner.evaluate` 在每个 microbatch 前向期间绑定 `current_microbatch`（与训练同一对象：mask、`is_dummy`、sample_ids），退出即还原（含前向抛错）。hash 路由模型可直接 `runner.evaluate`；`recipes.common_hypotheses.evaluate` 现在是对它的薄包装（保留“hash 模型没有 `doc_key_fn` 就拒绝”）。测试：`Runner.evaluate` = 新包装 = T-0006 旧 helper 的逐字拷贝 = 单批定义（W=1/2，mb 2/3/5，hash 与 learned_top2；前三者逐位相等）；Dense 评估与改动前（测试里放一份旧 `evaluate` 的逐字拷贝）在 W=1/2、FP32/FP64、mb 2/3/5 下逐位相同。
-   - 这使 `tests/moe/test_runner_integration.py::test_runner_evaluate_cannot_run_hash_but_the_helper_can` 里“`Runner.evaluate` 对 hash 报错”的断言失效（那正是本改动要去掉的限制）：该测试改名为 `test_runner_evaluate_runs_hash_and_the_helper_is_a_thin_wrapper`，断言改为两条路径给同一结果；另一处只改了 docstring。其余 tests/moe 未动。
+   - 这使 `tests/moe/test_runner_integration.py::test_runner_evaluate_cannot_run_hash_but_the_helper_can` 里“`Runner.evaluate` 对 hash 报错”的断言失效（那正是本改动要去掉的限制）：该测试改名为 `test_runner_evaluate_runs_hash_and_the_helper_is_a_thin_wrapper`，断言改为两条路径给同一结果；另两处：`test_runner_integration.py` 一个 docstring；`tests/moe/test_modes.py::test_common_non_train_forwards_do_not_count` 手工模拟“Runner 在前向前把 N 加进 `consumed_tokens`”来触发一次 TRAIN 前向，现在还要同时设 `runner._step_tokens`（`learned_top2` 的辅助损失缩放读 `runner.step_tokens`，它只在 `train_step` 内有定义；首次完整跑完成判据时这三个 `learned_top2` 参数化用例因此失败，已改）。其余 tests/moe 未动。
 
 ## 4. 示例配置 `configs/e2_ready/`（只为“能跑”；资源字段是真实上限；每个 `extends` 若干层）
 
