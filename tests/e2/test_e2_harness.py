@@ -462,3 +462,50 @@ def test_l4_runs_arm_end_to_end_on_cpu(tmp_path, monkeypatch):
     ok = E._l4_run_ok(r)
     assert ok["count_check_every_step"] and ok["soap_refresh_events"], (ok, r["routing_rows"])
     assert "contended" in r["gpu"]
+
+
+def _two_saves(tmp_path, cfg, between):
+    """A real Runner: 2 steps, save A; ``between(runner)``; save B."""
+    from physopt.runtime.checkpoint import save_checkpoint
+
+    _, _, _adapter, asm = E.assemble_spec(cfg, E.steps_sets(cfg, [], 4))
+    for _ in range(2):
+        asm.runner.train_step()
+    save_checkpoint(asm.runner, tmp_path / "a")
+    between(asm.runner)
+    save_checkpoint(asm.runner, tmp_path / "b")
+    return tmp_path / "a", tmp_path / "b"
+
+
+def test_a_nan_from_the_last_update_is_caught(tmp_path):
+    """Negative control (RV-0026 F14): one model.norm.weight entry set to NaN between two genuine saves. The
+    finiteness check reads every tensor back and fails; the model rel-L2 is infinite, not 0."""
+    from physopt.experiments.compare import compare_states
+
+    def poison(runner):
+        with torch.no_grad():
+            runner.adapter.parameter("model.norm.weight")[0] = float("nan")
+
+    a, b = _two_saves(tmp_path, E.ready("cpu_moe_tiny32k_hash_adamw_torch"), poison)
+    assert E.checkpoint_finite(a)["finite"]
+    fb = E.checkpoint_finite(b)
+    assert not fb["finite"] and "model/model.norm.weight" in fb["nonfinite"]
+    assert E._model_rel_l2(compare_states(a, b)["items"]) == float("inf")
+    assert not E.checkpoint_finite(b)[
+        "finite"
+    ]  # the same NaN on both sides (digest-equal) is caught too
+
+
+def test_resume_structure_sees_cleared_module_counters(tmp_path):
+    """Negative control (RV-0026 F15): clearing RoutingStatsModule.last_check between two saves leaves every
+    tensor identical; the rank-private module counters differ."""
+
+    def clear(runner):
+        mod = next(m for m in runner.modules if getattr(m, "name", "") == "moe_routing")
+        mod.last_check = None
+
+    a, b = _two_saves(tmp_path, E.ready("cpu_moe_tiny32k_hash_adamw_torch"), clear)
+    rs = E.resume_structure(a, b)
+    e = rs["private"]["0"]
+    assert rs["replicated_layout_equal"] and e["layout_equal"]
+    assert not e["module_counters_equal"] and not e["module_state_equal"]

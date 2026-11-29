@@ -19,6 +19,10 @@ def _ev(ok=True):
     return {"ok": ok}
 
 
+def _fin(ok=True):
+    return {"finite": ok, "n_checked": 40, "nonfinite": [] if ok else ["model/model.norm.weight"]}
+
+
 def _side(differing=None, bitwise=None, finite=True):
     differing = dict(differing or {})
     return {
@@ -85,6 +89,7 @@ def _owner_case(name):
         "exposure_keys": [[key], [key]] if moe else [[], []],
         "exposure_shapes": [[[1, 8]], [[1, 8]]] if moe else [[], []],
         "exposure_max_abs": 0.0 if moe else None,
+        "finite": [_fin(), _fin()],
         "evidence": [_ev(), _ev()],
     }
 
@@ -132,6 +137,7 @@ def _owner_resume_case():
     return {
         "compare": _cmp(),
         "exact": _exact(),
+        "finite": [_fin(), _fin()],
         "module_private_state_equal": True,
         "next_ids_equal": True,
         "next_ids_absolute_ok": True,
@@ -228,6 +234,8 @@ def _private(n=4, max_abs=0.0):
         "layout_equal": True,
         "scalars_equal": True,
         "structure_equal": True,
+        "module_layout_equal": True,
+        "module_counters_equal": True,
         "module_state_equal": True,
         "max_abs": max_abs,
         "finite": True,
@@ -246,7 +254,8 @@ def _l4_resume(soap):
         "optimizer": "soap_eo_stock" if soap else "muon_eo_stock",
         "routing_expect": None if soap else HASH,
         "soap_expected": names,
-        "pairs": [{"a": 0, "b": 1, **_cmp()}],
+        "pairs": [{"a": 0, "b": 1, **_cmp(), "module_private_state_equal": True}],
+        "finite": {k: _fin() for k in E.FINITE_CHECKPOINTS},
         "pairs_default_mode": [{"a": 0, "b": 1, **_cmp(identical=False, max_abs=0.3)}],
         "split_vs_continuous_at_split": _cmp(),
         "split_module_state_equal": True,
@@ -304,6 +313,7 @@ def _l4_run(name):
         "optimizer": opt,
         "routing_expect": expect,
         "evidence": _ev(),
+        "final_checkpoint_finite": _fin(),
         "loss": {"finite": True, "decreased": True},
         "throughput": {
             "tokens_per_second": 5e4,
@@ -346,13 +356,19 @@ def good():
     res["grouping"]["cases"] = {
         k: _group_case(k.split("/")[1].split(":")[0]) for k in E.GROUP_CASES
     }
-    common = {"ok": True, "identity": {"recipe": "common_hypotheses"}, "tfg_modules": {}}
+    common = {
+        "ok": True,
+        "identity": {"recipe": "common_hypotheses"},
+        "vendor_root": VDIR,
+        "tfg_modules": {},
+    }
     res["recipes"].update(
         common={**common, "vendor_files": []},
         common_top2={**common, "vendor_files": []},
         reference={
             "ok": True,
             "identity": {"recipe": "reference_reproduction"},
+            "vendor_root": VDIR,
             "tfg_modules": {
                 "tfg": f"{VDIR}/code/tfg/__init__.py",
                 "tfg.model": f"{VDIR}/code/tfg/model.py",
@@ -668,9 +684,78 @@ CASES = {
     ),
     "deterministic repeats differ": (
         lambda r: _resume(r, "l4_resume_m67_hash_muon_det").update(
-            pairs=[{"a": 0, "b": 1, **_cmp(identical=False, max_abs=1e-6)}]
+            pairs=[
+                {
+                    "a": 0,
+                    "b": 1,
+                    **_cmp(identical=False, max_abs=1e-6),
+                    "module_private_state_equal": True,
+                }
+            ]
         ),
         "C9_l4_resume",
+    ),
+    # F15
+    "repeats differ only in rank-private module state": (
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det")["pairs"][0].update(
+            module_private_state_equal=False
+        ),
+        "C9_l4_resume",
+    ),
+    "resumed module counters differ": (
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det")["resume_structure"]["private"][
+            "0"
+        ].update(module_counters_equal=False, module_state_equal=False),
+        "C9_l4_resume",
+    ),
+    "resumed module keys differ": (
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det")["resume_structure"]["private"][
+            "0"
+        ].update(module_layout_equal=False, module_state_equal=False),
+        "C9_l4_resume",
+    ),
+    # F14
+    "NaN written by the last update of the resumed run": (
+        lambda r: _resume(r)["finite"].update(resumed=_fin(False)),
+        "C9_l4_resume",
+    ),
+    "a resume checkpoint not checked for finiteness": (
+        lambda r: _resume(r)["finite"].pop("inprocess_restored"),
+        "C9_l4_resume",
+    ),
+    "NaN in a W2 checkpoint": (
+        lambda r: r["owner_w2"]["cases"]["moe_hash_adamw_torch_fp64"]["finite"].__setitem__(
+            1, _fin(False)
+        ),
+        "C5_owner_w2_equals_w1",
+    ),
+    "NaN in both W2 resume checkpoints": (
+        lambda r: r["owner_resume_w2"]["cases"]["dense_soap_eo_stock"].update(
+            finite=[_fin(False), _fin(False)]
+        ),
+        "C6_owner_resume_w2",
+    ),
+    "NaN in an L4 run's final checkpoint": (
+        lambda r: r["l4_runs"]["runs"]["dense42m_soap_eo_stock"].update(
+            final_checkpoint_finite=_fin(False)
+        ),
+        "C10_l4_runs",
+    ),
+    # F16
+    "probes from different checkouts": (
+        lambda r: r["recipes"]["common"].update(vendor_root="/elsewhere/vendor/muon-moe-routing"),
+        "C4_recipes_apart",
+    ),
+    "vendor root is not a vendor checkout": (
+        lambda r: [
+            x.update(vendor_root="/tmp/shadow")
+            for x in (
+                r["recipes"]["common"],
+                r["recipes"]["common_top2"],
+                r["recipes"]["reference"],
+            )
+        ],
+        "C4_recipes_apart",
     ),
     "soap refresh does not cross the split": (
         lambda r: _resume(r)["soap_refresh_counts"].update(first={n: 100 for n in SOAP_DENSE}),
@@ -761,7 +846,30 @@ def test_l4_resume_drift_after_the_split_is_reported_not_judged():
     r = good()
     r["l4_resume_dense_soap_det"]["compare"] = _cmp(identical=False, max_abs=0.9)
     r["l4_resume_dense_soap_det"]["resume_structure"]["private"]["0"]["max_abs"] = 0.8
+    # floating module telemetry may drift too, as long as keys and exact counters match
+    r["l4_resume_m67_hash_muon_det"]["resume_structure"]["private"]["0"]["module_state_equal"] = (
+        False
+    )
     assert E.criteria(r)["C9_l4_resume"]["pass"]
+
+
+def test_recipes_judge_the_same_after_relocation():
+    """RV-0026 F16: archived recipe results re-summarized from another checkout judge by the vendor root the
+    probe recorded, not by the summarizer's checkout."""
+    r = good()
+    other = "/archive/llm-opt/vendor/muon-moe-routing"
+    rc = r["recipes"]
+    for x in (rc["common"], rc["common_top2"], rc["reference"]):
+        x["vendor_root"] = other
+    rc["reference"]["tfg_modules"] = {
+        "tfg": f"{other}/code/tfg/__init__.py",
+        "tfg.model": f"{other}/code/tfg/model.py",
+    }
+    assert E.criteria(r)["C4_recipes_apart"]["pass"]
+    rc["reference"]["tfg_modules"]["tfg.model"] = (
+        f"{VDIR}/code/tfg/model.py"  # not under the recorded root
+    )
+    assert not E.criteria(r)["C4_recipes_apart"]["pass"]
 
 
 def test_l4_floor_nonzero_allows_matching_noise():

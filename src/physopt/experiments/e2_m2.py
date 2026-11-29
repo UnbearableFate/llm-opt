@@ -77,6 +77,18 @@ CLIP_STEPS = 10
 L4_STEPS, TIMING_SKIP = 200, 20
 RESUME_STEPS, RESUME_SPLIT = 100, 50
 GPU_SAMPLE_SECONDS = 2.0  # nvidia-smi sampling interval while an L4 run is in flight (contention)
+# the checkpoints of an L4 resume arm whose every tensor is read back and checked finite
+FINITE_CHECKPOINTS = (
+    "continuous_0",
+    "continuous_1",
+    "first_half",
+    "resumed",
+    "reloaded",
+    "inprocess_continuous",
+    "inprocess_restored",
+    "default_0",
+    "default_1",
+)
 GPU_TOLERANCE_FACTOR = e1.GPU_TOLERANCE_FACTOR  # 2x the largest repeat difference (E-1 rule)
 FLOOR_FACTOR = (
     2.0  # L4 stock-vs-adapter difference may be at most 2x the stock-vs-stock floor of that step
@@ -570,6 +582,47 @@ def routing_rows_ok(run_dir: Path, first: int, last: int, expect: dict[str, int]
     }
 
 
+def checkpoint_finite(ckpt: Path) -> dict[str, Any]:
+    """Every floating-point tensor of a checkpoint is finite: all replicated tensors (read back, including those
+    whose digest equals another checkpoint's) and every rank's owner-private optimizer tensors."""
+    import torch
+
+    from physopt.runtime.checkpoint import load_rank_state, load_tensors, read_manifest
+
+    m = read_manifest(ckpt)
+    keys = list(m["tensors"])
+    bad: list[str] = []
+    n = 0
+    for i in range(0, len(keys), 64):
+        for k, t in load_tensors(ckpt, keys[i : i + 64]).items():
+            n += 1
+            if t.is_floating_point() and not bool(torch.isfinite(t).all()):
+                bad.append(k)
+    for r in sorted(m["rank_state"], key=int):
+        for k, t in (
+            (load_rank_state(ckpt, int(r)).get("optimizer") or {}).get("tensors") or {}
+        ).items():
+            n += 1
+            if t.is_floating_point() and not bool(torch.isfinite(t).all()):
+                bad.append(f"rank{r}/{k}")
+    return {"finite": not bad and n > 0, "n_checked": n, "nonfinite": bad[:8]}
+
+
+def _layout_of(x: Any) -> Any:
+    """The shape of a nested state record: keys, list lengths and leaf types (values left out)."""
+    if isinstance(x, dict):
+        return {k: _layout_of(v) for k, v in sorted(x.items())}
+    if isinstance(x, (list, tuple)):
+        return [_layout_of(v) for v in x]
+    return type(x).__name__
+
+
+def _module_counters(modules: Any) -> list[Any]:
+    """Per module: the exact count record of the last committed step (``last_check``: k, N, k N, per-layer sums);
+    floating telemetry (``last_metrics``) is left out."""
+    return [m.get("last_check") if isinstance(m, dict) else None for m in (modules or [])]
+
+
 def resume_structure(a: Path, b: Path) -> dict[str, Any]:
     """What a resumed checkpoint must match exactly even where FP32 values drift: the layout (key, dtype, shape) of
     every replicated tensor and of every rank's owner-private optimizer tensors, the private scalars (SOAP refresh
@@ -595,6 +648,11 @@ def resume_structure(a: Path, b: Path) -> dict[str, Any]:
             "layout_equal": la == lb,
             "scalars_equal": oa.get("scalars") == ob.get("scalars"),
             "structure_equal": oa.get("structure") == ob.get("structure"),
+            # rank-private module state: keys and leaf types, and the exact counters, must match; the whole
+            # record (floating telemetry included) is reported
+            "module_layout_equal": _layout_of(sa.get("modules")) == _layout_of(sb.get("modules")),
+            "module_counters_equal": _module_counters(sa.get("modules"))
+            == _module_counters(sb.get("modules")),
             "module_state_equal": sa.get("modules") == sb.get("modules"),
             "max_abs": None,
             "finite": None,
@@ -1032,14 +1090,15 @@ import json, sys
 from pathlib import Path
 from physopt.experiments import e2_m2 as E
 spec, env, adapter, asm = E.assemble_spec(sys.argv[1], [], device="cpu")
-vendor = str(E.VENDOR_DIR.resolve()) + "/"
+root = str(E.VENDOR_DIR.resolve())
+vendor = root + "/"
 def where(mod):
     f = getattr(mod, "__file__", None)
     return str(Path(f).resolve()) if f else None
 mods = list(sys.modules.items())
 tfg = {m: where(mod) for m, mod in mods if m == "tfg" or m.startswith("tfg.")}
 vendor_files = sorted({w for _, mod in mods if (w := where(mod)) and w.startswith(vendor)})
-print("E2-RECIPE " + json.dumps({"identity": asm.identity, "tfg_modules": tfg, "vendor_files": vendor_files}, default=str))
+print("E2-RECIPE " + json.dumps({"identity": asm.identity, "vendor_root": root, "tfg_modules": tfg, "vendor_files": vendor_files}, default=str))
 """
 
 
@@ -1337,8 +1396,12 @@ def reload_state(config: str, sets: list[str], ckpt: Path, work: Path) -> dict[s
 # arms
 # ---------------------------------------------------------------------------------------------
 def _model_rel_l2(cmp_items: list[dict[str, Any]]) -> float:
-    model = [i for i in cmp_items if i["key"].startswith("model/")]
-    return max(float(i.get("rel_l2", 0.0)) for i in model) if model else float("inf")
+    """The largest model rel-L2; an invalid (NaN / infinite) distance of any tensor makes it infinite (Python's
+    ``max`` would drop a NaN)."""
+    model = [float(i.get("rel_l2", 0.0)) for i in cmp_items if i["key"].startswith("model/")]
+    if not model or not all(math.isfinite(x) for x in model):
+        return float("inf")
+    return max(model)
 
 
 def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
@@ -1450,6 +1513,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "owner_ranks": owners,
                 "private_state_on_rank": private,
                 "is_matrix_optimizer": "adamw_torch" not in case,
+                "finite": [checkpoint_finite(c1), checkpoint_finite(c2)],
                 "routing_expect": expect,
                 "exposure_keys": exp_keys,
                 # MoE: one exposure table [routed layers, experts] on both sides, as the size tables state
@@ -1488,6 +1552,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "runs": [str(cont), str(first), str(resumed)],
                 "compare": e1._slim(rep),
                 "exact": e1._exact_checks(rep),
+                "finite": [checkpoint_finite(cc), checkpoint_finite(cr)],
                 "module_private_state_equal": mods,
                 "next_ids_equal": ids_c == ids_r,
                 "next_ids_absolute_ok": all(
@@ -1635,7 +1700,15 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
         c_at_split = step_checkpoint(reps[0], RESUME_SPLIT)
         res["runs"] = [str(d) for d in reps]
         res["first_half_run"], res["resumed_run"] = str(first), str(resumed)
-        res["pairs"] = [{"a": 0, "b": 1, **e1._slim(e1._compare(cks[0], cks[1]))}]
+        res["pairs"] = [
+            {
+                "a": 0,
+                "b": 1,
+                **e1._slim(e1._compare(cks[0], cks[1])),
+                "module_private_state_equal": load_rank_state(cks[0], 0)["modules"]
+                == load_rank_state(cks[1], 0)["modules"],
+            }
+        ]
         # exact restore: the saved split state is the continuous trajectory's state at the split, and the
         # cold-process reload reproduces it in full
         res["split_vs_continuous_at_split"] = e1._slim(e1._compare(c_at_split, cf))
@@ -1657,6 +1730,18 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             math.isfinite(v) for st, v in lr_.items() if st > RESUME_SPLIT
         ) and sorted(lr_) == list(range(RESUME_SPLIT + 1, RESUME_STEPS + 1))
         cks_def = [e1.final_checkpoint(d) for d in reps_def]
+        ipw = Path(res["inprocess_resume"]["work"])
+        res["finite"] = {
+            "continuous_0": checkpoint_finite(cks[0]),
+            "continuous_1": checkpoint_finite(cks[1]),
+            "first_half": checkpoint_finite(cf),
+            "resumed": checkpoint_finite(cr),
+            "reloaded": checkpoint_finite(Path(res["reload"]["reloaded"])),
+            "inprocess_continuous": checkpoint_finite(ipw / "continuous"),
+            "inprocess_restored": checkpoint_finite(ipw / "restored"),
+            "default_0": checkpoint_finite(cks_def[0]),
+            "default_1": checkpoint_finite(cks_def[1]),
+        }
         res["runs_default_mode"] = [str(d) for d in reps_def]
         res["pairs_default_mode"] = [
             {"a": 0, "b": 1, **e1._slim(e1._compare(cks_def[0], cks_def[1]))}
@@ -1726,6 +1811,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "evidence": e1.evidence_check(
                     d, resumed=False, last=L4_STEPS, commit=sha, gpu=True
                 ),
+                "final_checkpoint_finite": checkpoint_finite(ck),
                 "loss": loss_trend(d),
                 "throughput": e1.throughput(d, skip=TIMING_SKIP),
                 "segments_mean_seconds": segments(d, TIMING_SKIP),
@@ -1833,6 +1919,8 @@ def _owner_ok(c: dict[str, Any]) -> bool:
             or (c["owner_ranks"] == [0, 1] and all(c["private_state_on_rank"].values()))
         )
         and _exposure_ok(c)
+        and len(c["finite"]) == 2
+        and all(f["finite"] for f in c["finite"])
         and all(e["ok"] for e in c["evidence"])
     )
 
@@ -1842,6 +1930,8 @@ def _owner_resume_ok(c: dict[str, Any]) -> bool:
     return (
         bool(c["compare"]["identical"])
         and all(c["exact"].values())
+        and len(c["finite"]) == 2
+        and all(f["finite"] for f in c["finite"])
         and c["module_private_state_equal"]
         and c["next_ids_equal"]
         and c["next_ids_absolute_ok"]
@@ -1911,6 +2001,7 @@ def _clip_ok(c: dict[str, Any]) -> dict[str, bool]:
 def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
     out = {
         "evidence_pack": bool(r["evidence"]["ok"]),
+        "final_checkpoint_finite": bool(r["final_checkpoint_finite"]["finite"]),
         "loss_finite_and_decreased": bool(r["loss"]["finite"] and r["loss"]["decreased"]),
     }
     if r["routing_expect"] is not None or r["model"].startswith("moe") or "ref" in r["config"]:
@@ -1965,11 +2056,18 @@ def _l4_resume_ok(r: dict[str, Any]) -> dict[str, bool]:
             and e["structure_equal"]
             for e in private
         ),
-        "final_values_finite": math.isfinite(float(cmp["max_abs"]))
+        "module_layout_and_counters_equal": bool(private)
+        and all(e["module_layout_equal"] and e["module_counters_equal"] for e in private),
+        # every tensor of every checkpoint of the arm read back and finite (a NaN written by the last update
+        # included), private values finite, every resumed loss finite
+        "all_values_finite": set(r["finite"]) == set(FINITE_CHECKPOINTS)
+        and all(f["finite"] for f in r["finite"].values())
         and all(e["finite"] in (None, True) for e in private)
         and bool(r["resumed_losses_finite"]),
         "deterministic_repeats_bitwise": bool(r["pairs"])
-        and all(bool(p["identical"]) for p in r["pairs"]),
+        and all(
+            bool(p["identical"]) and p["module_private_state_equal"] is True for p in r["pairs"]
+        ),
         "split_state_equals_continuous_at_split": bool(
             r["split_vs_continuous_at_split"]["identical"]
         )
@@ -2029,7 +2127,15 @@ def _l4_resume_ok(r: dict[str, Any]) -> dict[str, bool]:
 
 def _recipes_ok(rc: dict[str, Any]) -> dict[str, bool]:
     com, com2, ref = rc.get("common") or {}, rc.get("common_top2") or {}, rc.get("reference") or {}
-    vdir = str(VENDOR_DIR.resolve()) + "/"
+    # the vendor checkout of the checkout that ran the probe (recorded by the probe itself), so that the
+    # results judge the same way when summarized from another checkout
+    root = ref.get("vendor_root")
+    root_ok = (
+        isinstance(root, str)
+        and Path(root).parts[-2:] == ("vendor", "muon-moe-routing")
+        and all(x.get("vendor_root") == root for x in (com, com2))
+    )
+    vdir = f"{root}/"
     ref_tfg = ref.get("tfg_modules") or {}
     rec = {
         "probes_ran": all(x.get("ok") for x in (com, com2, ref)),
@@ -2038,7 +2144,8 @@ def _recipes_ok(rc: dict[str, Any]) -> dict[str, bool]:
             for x in (com, com2)
         ),
         # every tfg module the reference recipe used was loaded from the pinned, clean vendor checkout
-        "reference_loads_tfg_from_vendor": bool(ref_tfg)
+        "reference_loads_tfg_from_vendor": root_ok
+        and bool(ref_tfg)
         and all(isinstance(f, str) and f.startswith(vdir) for f in ref_tfg.values()),
         "vendor_at_pin": rc.get("vendor_head") == VENDOR_COMMIT and rc.get("vendor_clean") is True,
         "identities_differ": all(
