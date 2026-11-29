@@ -1,7 +1,7 @@
 [project]
 name = "llm-opt"
 version = "0.1.0"
-description = "Add your description here"
+description = "Physics-inspired optimizer research framework (physopt) on top of Emerging-Optimizers"
 readme = "README.md"
 authors = [
     { name = "unbearablefate", email = "tylov.ohno@gmail.com" }
@@ -11,11 +11,54 @@ dependencies = [
     "latticedb==0.15.0",
     "pypdf>=6.21.4",
     "pyyaml>=6.0",
+    "torch==2.12.1",
+    "emerging-optimizers",
+    "transformers",
+    "datasets",
+    "tokenizers",
+    "huggingface-hub",
+    "numpy",
+    "pyarrow",
+    "datasketch",
 ]
 
 [project.scripts]
-llm-opt = "llm_opt:main"
+physopt = "physopt.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+# Both platforms are locked; only x86_64 is imported/trained on in M0 (aarch64 = lock resolution only).
+# Layout follows /home/yu/workspace/bb-muon/pyproject.toml (torch 2.12.1+cu130 / EO sources), but EO is
+# pinned to the v0.5.0 commit instead of bb-muon's main snapshot 5e094bd.
+[tool.uv]
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+emerging-optimizers = { git = "https://github.com/NVIDIA-NeMo/Emerging-Optimizers", rev = "78d0548380adb01fcb62455dff0586c5b7a4a32e" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.build-backend]
+module-name = "physopt"
 
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+# vendor/muon-moe-routing is NOT installed as a package; adapters import it via this path.
+pythonpath = ["vendor/muon-moe-routing/code"]
+testpaths = ["tests"]
+# -ra: show skip reasons in the summary so a skipped GPU test is visible.
+addopts = ["-ra"]
+
+[tool.ruff]
+line-length = 100
