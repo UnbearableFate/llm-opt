@@ -1,0 +1,8 @@
+{
+  "commit": "1c7ef405a908ba264e480f9e46cbbce25147e104",
+  "dirty": false,
+  "numpy": "2.5.5",
+  "wall_seconds": 13.40680742263794,
+  "n_seeds": 50,
+  "omp_num_threads": "1"
+}
