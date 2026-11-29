@@ -1,0 +1,55 @@
+{
+  "cpu": {
+    "arch": "x86_64",
+    "cores": {
+      "logical": 32,
+      "usable": 32
+    }
+  },
+  "emerging_optimizers": {
+    "commit": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "requested_revision": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "url": "https://github.com/NVIDIA-NeMo/Emerging-Optimizers",
+    "vcs": "git",
+    "version": "0.5.0"
+  },
+  "gpu": {
+    "devices": [
+      {
+        "compute_capability": "8.9",
+        "index": 0,
+        "name": "NVIDIA L4",
+        "total_memory_bytes": 23659151360
+      }
+    ],
+    "driver_version": "580.178.04"
+  },
+  "hostname": "fern02",
+  "memory_total_bytes": 270005800960,
+  "packages": {
+    "datasets": "5.2.0",
+    "tokenizers": "0.23.3",
+    "transformers": "5.24.1"
+  },
+  "python": "3.13.14",
+  "repo": {
+    "commit": "5aaa1fee43fa4c507b281cce9fa171ea6af3845a",
+    "dirty": false,
+    "root": "/home/yu/workspace/llm-opt-worktrees/T-0007",
+    "vendor_head": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d"
+  },
+  "schema_version": 1,
+  "torch": {
+    "cuda_available": true,
+    "cuda_version": "13.0",
+    "cudnn_version": 92000,
+    "distributed_backends": {
+      "gloo": true,
+      "mpi": false,
+      "nccl": true
+    },
+    "nccl_version": "2.29.7",
+    "version": "2.12.1+cu130"
+  },
+  "unavailable": {}
+}
