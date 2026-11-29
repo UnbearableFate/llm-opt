@@ -52,9 +52,18 @@ def _synthetic_source(spec: RunSpec, vocab: int) -> SequenceSource:
 
 
 def _fixed_tokens_source(spec: RunSpec, vocab: int) -> SequenceSource:
-    raise NotImplementedError(
-        "data.kind 'fixed_tokens' is connected to the data stream (task T-B) in experiment E-1: "
-        "register a factory with physopt.experiments.driver.register_source('fixed_tokens', fn)"
+    """The pinned fixed-token data stream (T-0003) through its runtime adapter (E-1)."""
+    from physopt.data.runtime_source import open_fixed_tokens
+
+    d = spec.data
+    return open_fixed_tokens(
+        domain=d.domain,
+        split=d.split,
+        sequence_length=d.sequence_length,
+        seed=spec.data_seed,
+        global_batch=d.global_batch_sequences,
+        manifest=d.manifest,
+        vocab_size=vocab,
     )
 
 

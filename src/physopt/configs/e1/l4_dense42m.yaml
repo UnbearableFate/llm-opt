@@ -1,0 +1,23 @@
+# E-1 L4 arm: Dense 42M, P1 shape (seq 1024, 16 sequences = 16,384 target tokens per update),
+# microbatch 8 x 2 accumulation, FP32 params/states + BF16 autocast, 100 steps.
+extends: base_text.yaml
+experiment:
+  tag: e1-l4-dense42m
+model:
+  name: dense_42m
+  precision: fp32_params_bf16_autocast
+data:
+  sequence_length: 1024
+  global_batch_sequences: 16
+runtime:
+  device: cuda
+  microbatch_size: 8
+  deterministic: false
+protocol:
+  target_main_tokens: 1638400  # 100 x 16,384: LR horizon of the 100-step check
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.5
+  max_gpu_hours: 0.5
+  max_main_tokens: 1638400
+  max_trials: 12

@@ -1,0 +1,35 @@
+# E-1 base layer: pinned v1 text data (FineWeb-Edu, TinyLlama tokenizer), AdamW, runner-owned
+# accumulation. Values from docs/plan.md §2.4 (AdamW start: lr in {1e-4, 3e-4, 1e-3}, betas
+# (0.9, 0.95), eps 1e-8, wd 0.1, global clip 1.0, 2% warmup, cosine to 10%).
+experiment:
+  hypothesis: H-0001
+  stage: M1
+  recipe: common_hypotheses
+  seed: 0
+  matched_baseline: adamw_torch
+data:
+  kind: fixed_tokens
+  domain: text
+  split: train
+  manifest: src/physopt/configs/data/v1.json  # relative to the repository root (launch from there)
+optimizer:
+  name: adamw
+  lr: 0.001
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.1
+  decay_rule: ndim_lt_2
+  warmup_fraction: 0.02
+  min_lr_ratio: 0.1
+  clip_policy: global
+  clip_norm: 1.0
+runtime:
+  backend: single
+  nonfinite_policy: fail_run
+  accumulation_owner: runner
+  schedule_clock: committed_main_tokens
+  resume_mode: resume
+protocol:
+  steps: 100
+  final_checkpoint: true
+  log_every: 1

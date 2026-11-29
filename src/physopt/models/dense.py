@@ -41,6 +41,8 @@ DENSE_SPECS: dict[str, DenseSpec] = {
     "dense_1p3b": DenseSpec("dense_1p3b", 24, 2048, 5504, 32),
     # CPU-test configuration (not a research model): head dim 16.
     "tiny": DenseSpec("tiny", 2, 64, 128, 4, vocab=512, head_dim=16, max_positions=128),
+    # CPU checks on the real 32k-token data (E-1): tiny body, full vocabulary
+    "tiny32k": DenseSpec("tiny32k", 2, 64, 128, 4, head_dim=16, max_positions=1024),
 }
 
 

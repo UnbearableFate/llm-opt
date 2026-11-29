@@ -83,7 +83,9 @@ class DataSpec:
     num_sequences: int = 4096
     seed: int | None = None  # None: experiment.seed
     min_valid_fraction: float = 0.25
-    manifest: str | None = None  # data manifest for fixed_tokens (wired by the data task)
+    manifest: str | None = None  # data manifest for fixed_tokens (None: the default v1 manifest)
+    domain: str = "text"  # fixed_tokens: text | code
+    split: str = "train"  # fixed_tokens: train | dev | probe (test stays closed)
     global_target_tokens: int | None = None  # informational
 
 

@@ -1,0 +1,56 @@
+# E-1 (H-0001, M1 acceptance) manifest. Code: src/physopt/experiments/e1_m1.py. Decision rule:
+# e1_m1.criteria (fixed before the runs). Every arm runs once from the sealed commit; an
+# infrastructure failure (crash before any comparison, e.g. a busy GPU) may be retried once and is
+# reported; nothing is tuned.
+experiment: E-0001
+hypothesis: H-0001
+data: {manifest: src/physopt/configs/data/v1.json, domain: text, split: train}
+seeds: {init: 0, data: 0}
+run_order: [cpu_contracts, cpu_resume_w1, cpu_resume_w2, l4_repeat, l4_resume, l4_repeat_det, l4_resume_det]
+arms:
+  - name: cpu_contracts
+    what: pytest of runtime contract tests (accumulation W*S/N FP64/FP32 at W=1/2, LR clock under
+      rejected/shadow/macro steps, 100 vs 50+50 resume W=1/2 on synthetic variable-length masks,
+      load identity checks) + tests/e1
+    command: python -m physopt.experiments.e1_m1 run-arm --arm cpu_contracts --out OUT
+  - name: cpu_resume_w1
+    config: src/physopt/configs/e1/cpu_tiny32k.yaml   # tiny32k, real text, seq 128, 8 seq/step, CPU FP32
+    ranks: 1
+    runs: [continuous 100, 50 + resume 50]
+  - name: cpu_resume_w2
+    config: src/physopt/configs/e1/cpu_tiny32k_w2.yaml   # same, torchrun 2 ranks, gloo
+    ranks: 2
+    runs: [continuous 100, 50 + resume 50]
+  - name: l4_repeat
+    config: src/physopt/configs/e1/l4_dense42m.yaml   # Dense 42M, seq 1024, 16 seq/step, BF16 autocast
+    repeats: 4
+    runs: [4 x continuous 100]
+  - name: l4_resume
+    config: src/physopt/configs/e1/l4_dense42m.yaml
+    reference: l4_repeat run 0
+    runs: [50 + resume 50]
+  - name: l4_repeat_det
+    config: src/physopt/configs/e1/l4_dense42m_det.yaml   # deterministic algorithms
+    repeats: 2
+  - name: l4_resume_det
+    config: src/physopt/configs/e1/l4_dense42m_det.yaml
+    reference: l4_repeat_det run 0
+    runs: [50 + resume 50]
+metrics:
+  - compare_states(continuous step 100, resumed step 100): bitwise identity, per-part max_abs, dtypes,
+    clock, optimizer scalars, schedule, per-rank RNG and data cursor
+  - next global batch ids from the restored cursors
+  - evidence pack per run (manifest, metrics rows per step, events with resume_verification, cost,
+    summary, complete checkpoint)
+  - report only: L4 tokens/s and median step time over steps 11-100, peak allocated/reserved
+criteria:   # e1_m1.criteria
+  C1_cpu_contracts: all selected tests pass, none skipped
+  C2_cpu_resume_w1/w2: bitwise identical + all exact items + same next batch ids + split at 50 + loss decreased
+  C3_l4_resume(_det): exact items (keys, dtypes, clock, optimizer scalars, schedule, RNG, cursor, next ids)
+    equal; per part, resume max_abs <= 2 x largest repeat-pair max_abs (= 0, i.e. bitwise, when all
+    repeats are bitwise identical); split at 50; loss decreased
+  C4_evidence_pack: every run's evidence pack complete
+  pass: C1 and C2 and C3 and C4
+stop_when: all arms ran once (one retry for an infrastructure failure); then summarize --out OUT
+output: OUT = research/work/T-0007/e1 (result.json per arm, summary.json, summary.md); runs under
+  $PHYSOPT_RUNS_ROOT/e1/<arm>/ (not in git)
