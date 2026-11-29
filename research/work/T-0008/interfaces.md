@@ -72,7 +72,7 @@
 
 - `tests/driver/`：校验（22 个示例配置的 `validate`、recipe/模型类别不符、hash 缺文档边界、未知优化器名、MoE / reference 选项的必填与互斥、tfg 分片的目录与 revision 进 digest、E-1 与冒烟配置 digest 钉死）；CLI 子进程（tiny MoE hash + `muon_eo_stock`：W=1 与 torchrun W=2 的 4 步连续 vs 2+2 恢复逐位一致——参数、复合优化器与 owner 私有状态、MoE 模块状态与 rank 私有遥测、计数、RNG、游标；`learned_top2` + `soap_eo_stock` W=1 同样；每步 Σn_e=kN 与遥测写入 metrics；遥测可关且不改任何数字）；Dense tiny32k × {adamw_torch, muon, soap, shampoo, kl_shampoo, kl_soap_v3}：W=2 owner 路径对 W=1 的 4 步参数相对差（FP64：≤1e-10；Muon 无 FP64，用 FP32 + `highest`：≤1e-5，同 T-0005）；reference 经 CLI（tfg 分片，3 步：bias 更新数 = 成功步数、驱动层里一个被拒绝步不动 bias 与暴露量、裁剪按 adamw / matrix 两个单元分别执行、EO Muon 按 partition 的组分配、W=1 与 W=2 的 4 步 vs 2+2 逐位恢复）；Runner 两处改动（§3）；影子步在装配出的 Runner 上恢复一切（W=1，W=2 含 owner 私有状态）；GPU smoke。
 - 手动确认：`mpirun -np 2 python -m physopt.cli run`（Open MPI，gloo）在 MoE 配置上跑通（`topology.launcher = mpirun`）；没有写成测试（`tests/runtime/test_launchers.py` 已覆盖启动器本身）。
-- 完成判据（`rl task test T-0008`）：在 `2a1700e` 通过。第一次完整跑（`c7e8fec`）是 3 failed / 643 passed / 0 skipped（23 分钟），失败的是 `tests/moe/test_modes.py` 里 `learned_top2` 的三个手工 TRAIN 前向用例（见 §3.2 的说明），已修并整套重跑。
+- 完成判据（`rl task test T-0008`）：在 `41f3f10` 通过。此前的完整跑：`c7e8fec` 3 failed / 643 passed / 0 skipped（`tests/moe/test_modes.py` 里 `learned_top2` 的三个手工 TRAIN 前向用例，见 §3.2，已修）；`6e72ade` 1 failed / 660 passed（`tests/runtime/test_evidence.py::test_fixed_tokens_data_is_wired_to_the_data_stream`：RV-0022#F4 的词表校验一度也加到了 Dense 的 `tiny` + `fixed_tokens` 上，而这个 T-0004 测试正用这个组合走“数据层报 FileNotFoundError”的路径；校验改为只对 MoE / reference 模型生效，Dense 保持原行为，测试未改）。
 
 ## 8. 边界与没做的（如实）
 
@@ -82,3 +82,7 @@
 - 多 GPU NCCL 路径仍未测（本机一张 L4）；W=2 的测试都是 gloo CPU。
 - SOAP 在 CPU 上第一步有 ~12 s 的一次性编译；`learned_top2 + soap` 与 Dense 的 SOAP 测试因此较慢（整套 `tests/driver` 约 8 分钟）。
 - E-2 的评估协议与节点、计时臂与 NCCL 通信量都不在本任务内。
+
+## 9. 审查 RV-0022（`T-0008` 设计审查，2 轮）
+
+第一轮 7 条意见全部按意见修改（`tfg_shards` 的 split 限定、每步路由证据不受 `log_every` 抽样影响、被拒绝步不带上一步的遥测、模型词表与数据的校验、数值项的有限性校验、`last_check` 进入 rank 私有状态使影子步不外泄、用真实的两文档打包序列测驱动绑定的文档键回调），无一驳回；复查关闭了这 7 条并新提 F8（因梯度非有限被拒绝的步其计数检查被置 null）。F8 在轮次结束后修了（`6e72ade`：`RoutingStatsModule.attempt_check` 记录进行中那一步的检查，驱动每步前复位、步后读取；没有有效 token 的步仍为 null，遥测对被拒绝步仍为 null），测试 `test_a_step_rejected_for_a_nonfinite_gradient_keeps_its_own_count_check`，说明已记在 RV-0022#F8（MSG-0014）；该轮已结束，没有对 F8 的复查，所以它在记录上仍是 open（flag）。F4 的后续调整见 §7。
