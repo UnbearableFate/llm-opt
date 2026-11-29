@@ -408,6 +408,14 @@ def test_decision_rule_mapping():
     d = R.decide(R.Index(_fake_rows(gain_h={(0.0, 2026): grow, (0.0, 2027): none32})))
     assert d["G4_detail"]["by_sigma"]["s0"]["status"] == "inconclusive"
     assert not d["G4"] and not d["balloon"] and d["verdict"] == "inconclusive"
+    # RV-0013#F5 boundary: one balloon (2, 4, None) and two not evaluable at both sigmas -> inconclusive
+    f5 = {}
+    for s in (0.0, 0.01):
+        f5[(s, 2026)] = {32: 2, 64: 4, 128: None}
+        f5[(s, 2027)] = f5[(s, 2028)] = none32
+    d = R.decide(R.Index(_fake_rows(gain_h=f5)))
+    assert not d["G4"] and not d["balloon"] and d["verdict"] == "inconclusive"
+    assert {v["status"] for v in d["G4_detail"]["by_sigma"].values()} == {"inconclusive"}
     # one-step growth is flat; no gain at the smallest size in every system: not evaluable -> inconclusive
     flat = {32: 1, 64: 2, 128: 2}
     d = R.decide(R.Index(_fake_rows(gain_h={(0.01, ss): flat for ss in R.SWEEP_SYSTEM_SEEDS})))
