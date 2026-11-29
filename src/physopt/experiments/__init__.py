@@ -1,1 +1,1 @@
-"""Forks, paired baselines, stopping rules and result aggregation (never copies the training loop)."""
+"""RunSpec, RunLedger, evidence packs, the training driver and checkpoint comparison."""

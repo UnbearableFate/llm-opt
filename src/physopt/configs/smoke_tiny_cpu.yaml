@@ -1,0 +1,10 @@
+# `physopt smoke --config smoke_tiny_cpu.yaml`: tiny model on CPU, a few steps + one save/resume.
+extends: base/synthetic_adamw.yaml
+experiment:
+  tag: smoke-tiny-cpu
+  matched_baseline: smoke-tiny-cpu
+runtime:
+  device: cpu
+protocol:
+  steps: 8
+  target_main_tokens: 2000

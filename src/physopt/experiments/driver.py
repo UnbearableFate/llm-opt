@@ -1,0 +1,419 @@
+"""Run a :class:`RunSpec` to its end point and leave the evidence pack behind.
+
+``run_training`` is the one training loop the CLI (``physopt run`` / ``smoke``) and the experiments
+use; it contains no optimisation logic: it builds the model, source and :class:`Runner`, steps
+the Runner, enforces the resource limits, checkpoints, and records metrics / events / cost.
+Normal stops (all recorded as ``exit_reason``): ``steps_reached``, ``target_reached``,
+``max_main_tokens``, ``max_wall_hours``, ``max_gpu_hours``, ``stop_after_steps``.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from physopt.experiments.evidence import RunDir, new_run_id, write_summary
+from physopt.experiments.ledger import RunLedger, platform_name, runs_root, utc_now
+from physopt.experiments.runspec import RunSpec
+from physopt.models.dense import build_dense, dense_spec
+from physopt.runtime.checkpoint import (
+    collect_provenance,
+    find_latest,
+    is_complete,
+    load_checkpoint,
+    save_checkpoint,
+)
+from physopt.runtime.clock import cpu_peak_rss_bytes, cuda_peaks
+from physopt.runtime.data import SequenceSource, SyntheticSource
+from physopt.runtime.dist import DistEnv, apply_determinism, decide_on_rank0
+from physopt.runtime.runner import NonFiniteStepError, Runner, RunnerConfig
+
+SourceFactory = Callable[[RunSpec, int], SequenceSource]
+
+
+def _synthetic_source(spec: RunSpec, vocab: int) -> SequenceSource:
+    d = spec.data
+    return SyntheticSource(
+        vocab_size=vocab,
+        sequence_length=d.sequence_length,
+        global_batch_sequences=d.global_batch_sequences,
+        num_sequences=d.num_sequences,
+        seed=spec.data_seed,
+        min_valid_fraction=d.min_valid_fraction,
+    )
+
+
+def _fixed_tokens_source(spec: RunSpec, vocab: int) -> SequenceSource:
+    raise NotImplementedError(
+        "data.kind 'fixed_tokens' is connected to the data stream (task T-B) in experiment E-1: "
+        "register a factory with physopt.experiments.driver.register_source('fixed_tokens', fn)"
+    )
+
+
+SOURCE_FACTORIES: dict[str, SourceFactory] = {
+    "synthetic": _synthetic_source,
+    "fixed_tokens": _fixed_tokens_source,
+}
+
+
+def register_source(kind: str, factory: SourceFactory) -> None:
+    """``factory(spec, vocab_size) -> SequenceSource``; how real data plugs in."""
+    SOURCE_FACTORIES[kind] = factory
+
+
+def runner_config(spec: RunSpec) -> RunnerConfig:
+    o, rt = spec.optimizer, spec.runtime
+    autocast = rt.autocast if spec.model.precision == "fp32_params_bf16_autocast" else "none"
+    return RunnerConfig(
+        microbatch_size=rt.microbatch_size,
+        lr=o.lr,
+        target_tokens=spec.target_main_tokens,
+        warmup_fraction=o.warmup_fraction,
+        min_lr_ratio=o.min_lr_ratio,
+        betas=tuple(o.betas),  # type: ignore[arg-type]
+        eps=o.eps,
+        weight_decay=o.weight_decay,
+        decay_rule=o.decay_rule,
+        no_decay_names=tuple(o.no_decay_names),
+        clip_policy=o.clip_policy,
+        clip_norm=o.clip_norm,
+        nonfinite_policy=rt.nonfinite_policy,
+        find_unused_parameters=rt.find_unused_parameters,
+        autocast=autocast,
+        track_update_norm=rt.track_update_norm,
+        timing=rt.timing,
+    )
+
+
+def gpu_cards(env: DistEnv) -> int:
+    """Cards this launch occupies: one per rank on CUDA, none on CPU. GPU seconds are
+    ``cards x actual seconds``."""
+    return env.world_size if env.device.type == "cuda" else 0
+
+
+def seed_rank(seed: int, rank: int) -> None:
+    """Rank-private generators (python / numpy / torch); model init has its own fixed seed."""
+    import random
+
+    s = seed * 1009 + rank
+    random.seed(s)
+    np.random.seed(s % (2**32))
+    torch.manual_seed(s)
+
+
+@dataclass
+class RunOutcome:
+    run_id: str
+    run_dir: Path
+    exit_reason: str
+    ok: bool
+    clock: dict[str, Any]
+    checkpoint: Path | None
+    wall_seconds: float
+    gpu_seconds: float
+
+
+def _resolve_resume(path: str | Path) -> Path:
+    p = Path(path)
+    if is_complete(p):
+        return p
+    for sub in (p / "checkpoints", p):
+        if sub.is_dir():
+            latest = find_latest(sub)
+            if latest is not None:
+                return latest
+    raise FileNotFoundError(f"{p} is neither a complete checkpoint nor holds one")
+
+
+def run_training(
+    spec: RunSpec,
+    env: DistEnv,
+    *,
+    root: str | Path | None = None,
+    ledger: RunLedger | None = None,
+    resume: str | Path | None = None,
+    stop_after_steps: int | None = None,
+    run_id: str | None = None,
+    init_seed_offset: int = 0,
+) -> RunOutcome:
+    """Train ``spec`` on this rank group. Collective: every rank calls it with the same arguments.
+
+    ``stop_after_steps`` stops normally after that many successful steps (the final checkpoint is
+    then the interruption point for a later ``resume``); it is a control of this invocation, not
+    part of the RunSpec. ``init_seed_offset`` perturbs only the model initialisation (used by the
+    smoke test to show that a resumed run does not depend on its own initial weights).
+    """
+    t_begin = time.perf_counter()
+    rt, res = spec.runtime, spec.resources
+    if rt.backend == "single" and env.is_distributed:
+        raise ValueError(f"launched with {env.world_size} ranks but runtime.backend is 'single'")
+    n_gpus = gpu_cards(env)
+    if n_gpus > res.max_gpus:
+        raise ValueError(
+            f"{n_gpus} GPUs requested by the launch, resources.max_gpus is {res.max_gpus}"
+        )
+
+    determinism = apply_determinism(rt.deterministic)
+    seed_rank(spec.experiment.seed, env.rank)
+
+    dtype = torch.float64 if spec.model.precision == "fp64" else torch.float32
+    adapter = build_dense(
+        spec.model.name,
+        seed=spec.experiment.seed + init_seed_offset,
+        dtype=dtype,
+        device=env.device,
+    )
+    vocab = dense_spec(spec.model.name).vocab
+    source = SOURCE_FACTORIES[spec.data.kind](spec, vocab)
+
+    provenance = decide_on_rank0(collect_provenance, env)
+    digest = spec.digest()
+    root_dir = Path(root) if root else runs_root()
+    run_id = run_id or decide_on_rank0(lambda: new_run_id(spec.experiment.tag, digest), env)
+    run_path = root_dir / run_id
+
+    def make_dir() -> str:
+        run_path.mkdir(parents=True, exist_ok=False)
+        return str(run_path)
+
+    decide_on_rank0(make_dir, env)
+    run = RunDir(run_path, writer=env.is_main)
+    ledger = ledger or RunLedger()
+    platform = platform_name(env.device.type)
+
+    runner = Runner(adapter, source, runner_config(spec), env, event_sink=run.event)
+    run.step_getter = lambda: runner.clock.successful_steps
+
+    resumed_from: str | None = None
+    manifest: dict[str, Any] = {
+        "run_id": run_id,
+        "status": "running",
+        "experiment_tag": spec.experiment.tag,
+        "matched_baseline": spec.experiment.matched_baseline,
+        "spec": spec.to_dict(),
+        "spec_digest": digest,
+        "spec_files": list(spec.source_files),
+        "provenance": provenance,
+        "platform": platform,
+        "world_size": env.world_size,
+        "topology": env.describe(),
+        "determinism": determinism,
+        "precision": {
+            "params": str(dtype),
+            "autocast": runner._autocast_dtype and str(runner._autocast_dtype),
+        },
+        "model": {
+            "name": spec.model.name,
+            "unique_parameters": adapter.num_parameters(),
+            "shared": adapter.shared_map(),
+        },
+        "started_utc": utc_now(),
+        "max_trials_note": "recorded, not enforced by the runtime",
+        "stop_after_steps": stop_after_steps,
+        "resumed_from": None,
+    }
+    exit_reason = "error"
+    ok = False
+    last_ckpt: Path | None = None
+    ckpt_steps: set[int] = set()
+    t_loop = time.perf_counter()
+    try:
+        if resume is not None:
+            ckpt = _resolve_resume(resume)
+            resumed_from = str(ckpt)
+            manifest["resumed_from"] = resumed_from
+            load_checkpoint(runner, ckpt, mode=rt.resume_mode, expected_runspec_digest=digest)
+        run.write_json("manifest.json", manifest)
+        if env.is_main:
+            ledger.start(
+                run_id=run_id,
+                commit=provenance["code"]["commit"],
+                dirty=provenance["code"]["dirty"],
+                spec_digest=digest,
+                experiment=spec.experiment.tag,
+                matched_baseline=spec.experiment.matched_baseline,
+                resources=dataclasses.asdict(res),
+                platform=platform,
+                world_size=env.world_size,
+                n_gpus=n_gpus,
+                evidence_dir=str(run_path),
+                resumed_from=resumed_from,
+            )
+
+        def checkpoint(tag: str) -> Path:
+            step = runner.clock.successful_steps
+            path = save_checkpoint(
+                runner,
+                run.checkpoints / f"step-{step:06d}",
+                runspec=spec.to_dict(),
+                runspec_digest=digest,
+                provenance=provenance,
+                extra={"tag": tag, "run_id": run_id},
+            )
+            ckpt_steps.add(step)
+            return path
+
+        p = spec.protocol
+        wall_limit = res.max_wall_hours * 3600.0
+        gpu_limit = res.max_gpu_hours * 3600.0
+        clock = runner.clock
+        consecutive_rejects = 0
+        t_loop = time.perf_counter()
+        exit_reason = ""
+        while not exit_reason:
+            # ---- stop conditions: every rank decides identically ------------------------------
+            elapsed = time.perf_counter() - t_loop
+            if p.steps is not None and clock.successful_steps >= p.steps:
+                exit_reason = "steps_reached"
+            elif clock.committed_main_tokens >= spec.target_main_tokens:
+                exit_reason = "target_reached"
+            elif clock.committed_main_tokens >= res.max_main_tokens:
+                exit_reason = "max_main_tokens"
+            elif stop_after_steps is not None and clock.successful_steps >= stop_after_steps:
+                exit_reason = "stop_after_steps"
+            elif env.any_flag(elapsed >= wall_limit):
+                exit_reason = "max_wall_hours"
+            elif env.any_flag(elapsed * n_gpus >= gpu_limit):
+                exit_reason = "max_gpu_hours"
+            elif consecutive_rejects >= p.max_consecutive_rejections:
+                exit_reason = "too_many_rejections"
+            if exit_reason:
+                break
+
+            result = runner.train_step()
+            consecutive_rejects = 0 if result.accepted else consecutive_rejects + 1
+            index = clock.successful_steps + clock.rejected_steps
+            if run.writer and (not result.accepted or index % p.log_every == 0):
+                step_time = sum(result.times.values())
+                run.metric(
+                    {
+                        "step": clock.successful_steps,
+                        "accepted": result.accepted,
+                        "reason": result.reason,
+                        "loss": result.loss,
+                        "lr": result.lr,
+                        "n_tokens": result.n_tokens,
+                        "grad_norm": result.grad_norm,
+                        "update_norm": result.update_norm,
+                        "clip_coef": result.clip_coef,
+                        "clipped": result.clipped,
+                        "group_grad_norms": result.group_grad_norms,
+                        "clock": clock.as_dict(),
+                        "times": result.times,
+                        "tokens_per_s": (result.n_tokens / step_time) if step_time > 0 else None,
+                        "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
+                        "wall_s": time.perf_counter() - t_loop,
+                    }
+                )
+            if (
+                p.checkpoint_every
+                and result.accepted
+                and clock.successful_steps % p.checkpoint_every == 0
+            ):
+                last_ckpt = checkpoint("periodic")
+        if p.final_checkpoint and clock.successful_steps not in ckpt_steps:
+            last_ckpt = checkpoint("final")
+        ok = True
+    except NonFiniteStepError as exc:
+        exit_reason = "nonfinite_fail_run"
+        run.event("run_failed", {"reason": str(exc)})
+    except BaseException as exc:
+        exit_reason = f"error: {type(exc).__name__}: {exc}"
+        run.event("run_error", {"reason": exit_reason})
+        raise
+    finally:
+        wall = time.perf_counter() - t_begin
+        gpu_seconds = n_gpus * (time.perf_counter() - t_loop)
+        peaks = (
+            env.all_gather_object(
+                {"rank": env.rank, **cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()}
+            )
+            if not exit_reason.startswith("error")
+            else [{"rank": env.rank}]
+        )
+        cost = {
+            "wall_seconds": wall,
+            "gpu_seconds": gpu_seconds,
+            "n_gpus": n_gpus,
+            "platform": platform,
+            "tokens": runner.clock.as_dict(),
+            "work": {
+                "forward_passes": runner.cost.forward_passes,
+                "backward_passes": runner.cost.backward_passes,
+                "microbatches": runner.cost.microbatches,
+                "dummy_microbatches": runner.cost.dummy_microbatches,
+                "forward_tokens_rank": runner.cost.forward_tokens,
+                "shadow_tokens_rank": runner.cost.shadow_tokens,
+                "shadow_microbatches": runner.cost.shadow_microbatches,
+            },
+            "time_s": dict(runner.cost.time_s),
+            "peaks": peaks,
+        }
+        manifest.update(
+            status="finished" if ok else "failed",
+            exit_reason=exit_reason,
+            ended_utc=utc_now(),
+            final_clock=runner.clock.as_dict(),
+            final_checkpoint=str(last_ckpt) if last_ckpt else None,
+        )
+        run.write_json("cost.json", cost)
+        run.write_json("manifest.json", manifest)
+        run.close()
+        write_summary(run, manifest, cost)
+        if env.is_main:
+            ledger.end(
+                run_id,
+                exit_reason=exit_reason,
+                wall_seconds=wall,
+                gpu_seconds=gpu_seconds,
+                n_gpus=n_gpus,
+                successful_steps=runner.clock.successful_steps,
+                committed_main_tokens=runner.clock.committed_main_tokens,
+            )
+    return RunOutcome(
+        run_id, run_path, exit_reason, ok, runner.clock.as_dict(), last_ckpt, wall, gpu_seconds
+    )
+
+
+def run_smoke(
+    spec: RunSpec,
+    env: DistEnv,
+    *,
+    root: str | Path | None = None,
+    ledger: RunLedger | None = None,
+) -> dict[str, Any]:
+    """A few steps, one save, one resume in a fresh Runner (with a different initial model), a few
+    more steps; then check that both evidence packs are complete. Not a scientific pilot."""
+    if not spec.protocol.final_checkpoint:
+        raise ValueError("smoke needs protocol.final_checkpoint: true")
+    steps = spec.protocol.steps or 10
+    half = max(1, steps // 2)
+    first = run_training(spec, env, root=root, ledger=ledger, stop_after_steps=half)
+    if first.checkpoint is None:
+        raise RuntimeError("first smoke leg wrote no checkpoint")
+    second = run_training(
+        spec, env, root=root, ledger=ledger, resume=first.checkpoint, init_seed_offset=1
+    )
+    problems: list[str] = []
+    if env.is_main:
+        for name, out in (("first", first), ("second", second)):
+            for miss in RunDir(out.run_dir, writer=False).missing_evidence():
+                problems.append(f"{name} leg: missing {miss}")
+            if not out.ok:
+                problems.append(f"{name} leg ended with {out.exit_reason}")
+    problems = decide_on_rank0(lambda: problems, env)
+    return {
+        "ok": not problems,
+        "problems": problems,
+        "first": dataclasses.asdict(first)
+        | {"run_dir": str(first.run_dir), "checkpoint": str(first.checkpoint)},
+        "second": dataclasses.asdict(second)
+        | {"run_dir": str(second.run_dir), "checkpoint": str(second.checkpoint)},
+    }
