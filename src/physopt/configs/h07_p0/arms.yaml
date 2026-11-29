@@ -1,0 +1,68 @@
+experiment: E-0006
+hypothesis: H-0026
+plan: research/work/T-0017/plan.md (branch sr/T-0017)
+precision: FP64 numpy on CPU (no GPU)
+command: "OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h07.run --out $OUT --workers 8"
+system: >-
+  x in R^8 observed, y in R^ny hidden (ny 32): dx/dt = -A x - B y, dy/dt = -B^T x - C y, A = I + B C^-1 B^T.
+  C = kappa R diag(lam) R^T, lam log-spaced in [1, 4], R Haar; B = g B0 / ||B0 C^-1/2||_2 (primary, so
+  ||B C^-1 B^T||_2 = g^2 for every kappa) or g B0 / ||B0||_2 (literal arm); R, B0 from system seed 2026 (per ny),
+  shared by every cell. dt 0.1, Phi = expm(-M dt) (eigendecomposition). z0 ~ N(0, I). Observation noise
+  x_obs = x + sigma ||x|| / sqrt(8) xi (relative), independent per trajectory and branch.
+data: >-
+  per (cell, seed): 8 training trajectories (32 in the sweep's large-data variant; the first 8 are shared),
+  fit transitions n in [16, 40) -> 192 (768); 8 test trajectories; 48 steps each. Seeds 0-9 draw initial states,
+  noise and kick directions; draws do not depend on kappa, g, sigma, norm or system seed.
+predictors:
+  nomem: "ridge, h = 0 (Markov / DMD): u_hat_{n+1} = b + A_x x_n"
+  linext: "x_hat_{n+1} = 2 x_n - x_{n-1}"
+  rf: "ridge on [x_n, tanh(standardized W x_n)], W 32x8 fixed seed 2026; 40 inputs = mem4's"
+  mem_h: "ridge, u_hat_{n+1} = b + A_x x_n + sum_{l<h} K_l u_{n-l}, u_n = x_n - x_{n-1}; h in {1,2,4,8}; mem4 is tested"
+  ridge: "inputs standardized on the fit window; lam = lam_rel * mean diag(Z^T Z), lam_rel in {1e-4, 1e-2, 1}, chosen per model by leave-one-training-trajectory-out CV on the 5-step free-roll error vs the held-out observations (launches 20, 24, 28); intercept unpenalized"
+  analytic: "Mori closure (y -> -C^-1 B^T x) with 0 / 4 / all lags; plain closure (y -> 0) with 4 / all lags; orthogonal term dropped; known Phi"
+  free_roll: "after the launch only the model's own outputs enter its history"
+evaluations:
+  replay: "training trajectories, launches 16, 24; D_k = ||x_hat_{t+k} - x_{t+k}|| / ||x_{t+k} - x_t|| (clean truth), k 1/5/10"
+  test: "new initial states, same launches and D_k; also velocity error v_k = ||u_hat - u|| / median fit-window ||u_obs|| (reported)"
+  kicks: >-
+    at t_p = 16 on each test trajectory, z -> z + delta: x-kick ||delta_x|| = eps ||x_16||; y-kick with static
+    x-footprint ||B C^-1 delta_y|| = eps ||x_16||; eps in {1, 0.1}. Pre-kick observations shared with the base
+    branch. Launch first (x 16, y 17) and delayed (20). R_k = ||r_hat_{t+k} - r_{t+k}|| / ||r_{t+k} - r_t||,
+    r = x_kicked - x_base (clean), r_hat = same predictor launched at t on both branches; D_k on the kicked branch
+    reported.
+  per_seed: "median over launches; non-finite predictions are numerical failures (never imputed)"
+  statistic: "cell value = geometric mean over 10 seeds; ratio = paired geometric-mean ratio, percentile bootstrap 95% CI (10,000 resamples, seed 12345)"
+arms:
+  - name: main
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    split: synthetic
+    config: {kappa: [1, 10, 100], g: [0.1, 0.5, 1], sigma: [0, 0.01, 0.1], ny: 32, norm: sqrtC, system_seed: 2026, fit_transitions: 192, process_noise: 0, models: [nomem, linext, rf, mem1, mem2, mem4, mem8, mori0, mori4, morifull, plain4, plainfull]}
+  - name: literal
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    split: synthetic
+    config: {as: main, norm: spectral}
+  - name: sysrep
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    split: synthetic
+    config: {as: main, system_seed: [2027, 2028]}
+  - name: sweep
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    split: synthetic
+    config: {ny: [32, 64, 128], kappa: [1, 10], g: 1, sigma: [0, 0.01], fit_transitions: [192, 768], models: "mem_h, h in {0,1,2,3,4,6,8,12,16}"}
+  - name: procnoise
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    split: synthetic
+    config: {kappa: [1, 10, 100], g: 1, sigma: [0, 0.01], process_noise: "z_{n+1} = Phi z_n + xi, xi ~ N(0, T M^-1 (I - Phi^2)), T: stationary x RMS 0.05 per coordinate; kicked and base branches share xi", models: as main}
+criteria:
+  SEP: "kappa in {10, 100} x g in {0.5, 1} x sigma in {0, 0.01} (8 cells, main arm); tested model mem4; eps 1"
+  G1: "mem4 test D5 <= 0.1 in all 8 SEP cells"
+  G2: "mem4 R5 <= 0.2 for x_first, x_delayed, y_delayed in all 8 SEP cells (y_first reported only)"
+  G3: "PRED = x_first R5 at kappa 10, g 1, sigma in {0, 0.01}: mem4 / best Markov (lowest cell value of nomem, linext, rf) <= 0.8 with CI upper < 1 in both; G3_excluded = CI lower > 0.8 in both"
+  G4_balloon: "sweep, kappa 10, g 1, 192 transitions, sigma in {0, 0.01}, metrics test D5 (<= 0.1), x_first R5 and y_delayed R5 (<= 0.2): h_min = smallest h in {0,1,2,3,4,6,8,12,16} meeting the threshold; balloon if h_min(32) finite and (h_min(128) not reached, or h_min(128) >= h_min(32) + 2 and >= 2 max(1, h_min(32)))"
+  replay_only: "mem4 replay D5 <= 0.1 in all 8 SEP cells and >= 4 SEP cells fail G1 or G2"
+  verdict: "check_code if any gated series (SEP cells: mem4 and Markov set on test, replay, G2 and PRED evals; kappa-10 sweep mem_h) has a numerical failure; supported = G1 and G2 and G3 and not balloon; challenged = replay_only or balloon or G3_excluded; else inconclusive"
+  reported_not_gated: "kappa 1, g 0.1, sigma 0.1 cells; eps 0.1; k 1/10; mem1/2/8; analytic closures; velocity error; S1 kappa 1 and 768-transition sweep; S2 literal; S3 sysrep (G1-G3 recomputed); S4 procnoise"
+analytic_expectation: "research/work/T-0017/trials (analytic closures only, before any fitted model): on trajectories under separation the Mori-Markov closure is already within the sigma 0.01 noise floor; the x-kick first-launch transient at kappa 10, g 1 is material (Mori-Markov R5 0.046 / 0.056 vs plain-4 ~0 / 0.025 at sigma 0 / 0.01)"
+stop_when: "all five arms ran once; no retries other than for an infrastructure failure"
+output: "a fresh OUT outside the repository while running; then copy runs.csv.gz, result.json, summary.md, provenance.json to research/work/T-0019/e6/ and commit"
+estimate: "~10 CPU-min single-threaded (1380 jobs, 0.1-0.8 s each); 8 workers"
