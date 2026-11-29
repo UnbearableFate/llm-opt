@@ -48,12 +48,15 @@ SWEEP_NY = (32, 64, 128)
 SWEEP_KAPPAS = (1.0, 10.0)
 PROC_KAPPAS = (1.0, 10.0, 100.0)
 SYSREP_SEEDS = (2027, 2028)
+SWEEP_SYSTEM_SEEDS = (2026, 2027, 2028)
+SWEEP_MODELS = ("linext", "rf", *(f"mem{h}" for h in SWEEP_H))
 ARMS = ("main", "literal", "sysrep", "sweep", "procnoise")
 
 # pre-registered decision constants (plan § 5)
 SEP = [(k, g, s) for k in (10.0, 100.0) for g in (0.5, 1.0) for s in (0.0, 0.01)]
 PRED = [(10.0, 1.0, 0.0), (10.0, 1.0, 0.01)]
 MARKOV = ("nomem", "linext", "rf")
+MARKOV_SWEEP = ("mem0", "linext", "rf")  # mem0 is the same fit as nomem
 TESTED = "mem4"
 D_THR = 0.1
 R_THR = 0.2
@@ -61,6 +64,7 @@ GAIN = 0.8
 G2_EVALS = ("x_first", "x_delayed", "y_delayed")
 BOOT = 10_000
 BOOT_SEED = 12345
+ALPHA = 0.05  # family-wise over the comparators of one ratio (Bonferroni)
 
 
 @dataclass(frozen=True)
@@ -87,7 +91,7 @@ class Job:
 def cell_key(arm, kappa, g, sigma, ny=S.NY, n_train=N_TRAIN, system_seed=S.SYSTEM_SEED) -> str:
     key = f"k{kappa:g}_g{g:g}_s{sigma:g}"
     if arm == "sweep":
-        key += f"_ny{ny}_n{n_train * (P.FIT_HI - P.FIT_LO)}"
+        key += f"_ny{ny}_n{n_train * (P.FIT_HI - P.FIT_LO)}_sys{system_seed}"
     if arm == "sysrep":
         key += f"_sys{system_seed}"
     return key
@@ -110,12 +114,16 @@ def jobs(arms=ARMS) -> list[Job]:
                 out.append(Job(arm, k, g, s, **{**base, "norm": norm, "system_seed": ss}, seed=seed,
                                models=MAIN_MODELS))  # fmt: skip
         elif arm == "sweep":
-            models = tuple(f"mem{h}" for h in SWEEP_H)
-            for ny, k, s, nt, seed in itertools.product(
-                SWEEP_NY, SWEEP_KAPPAS, (0.0, 0.01), (N_TRAIN, N_TRAIN_BIG), SEEDS
+            for ss, ny, k, s, nt, seed in itertools.product(
+                SWEEP_SYSTEM_SEEDS,
+                SWEEP_NY,
+                SWEEP_KAPPAS,
+                (0.0, 0.01),
+                (N_TRAIN, N_TRAIN_BIG),
+                SEEDS,
             ):
-                out.append(Job(arm, k, 1.0, s, **{**base, "ny": ny, "n_train": nt}, seed=seed,
-                               models=models))  # fmt: skip
+                out.append(Job(arm, k, 1.0, s, **{**base, "ny": ny, "n_train": nt, "system_seed": ss},
+                               seed=seed, models=SWEEP_MODELS))  # fmt: skip
         elif arm == "procnoise":
             for k, s, seed in itertools.product(PROC_KAPPAS, (0.0, 0.01), SEEDS):
                 out.append(Job(arm, k, 1.0, s, **{**base, "nu": NU}, seed=seed, models=MAIN_MODELS))
@@ -310,6 +318,49 @@ def ratio(a: np.ndarray, b: np.ndarray) -> dict:
     }
 
 
+def set_ratio(a: np.ndarray, comps: dict[str, np.ndarray]) -> dict:
+    """Tested series `a` against a set of comparators without selecting one on the same seeds.
+
+    The ratio against the best comparator (the lowest error) is the largest of the ratios a / b_m. Each paired
+    log-ratio gets a percentile bootstrap interval at level 1 - ALPHA / M from one joint resample of the seeds
+    (Bonferroni); then [max_m lo_m, max_m hi_m] covers max_m ratio_m with probability >= 1 - ALPHA."""
+    nan = {
+        "gm_ratio": float("nan"),
+        "ci_lo": float("nan"),
+        "ci_hi": float("nan"),
+        "binding": None,
+        "per": {},
+    }
+    if not np.all(np.isfinite(a)) or any(not np.all(np.isfinite(b)) for b in comps.values()):
+        return nan
+    names = list(comps)
+    L = np.stack(
+        [np.log(np.maximum(a, 1e-300)) - np.log(np.maximum(comps[m], 1e-300)) for m in names]
+    )
+    idx = np.random.default_rng(BOOT_SEED).integers(0, a.size, (BOOT, a.size))
+    boot = L[:, idx].mean(axis=2)  # (M, BOOT)
+    q = 100 * ALPHA / len(names) / 2
+    lo, hi = np.percentile(boot, [q, 100 - q], axis=1)
+    point = L.mean(axis=1)
+    per = {m: {"gm_ratio": float(np.exp(point[i])), "ci_lo": float(np.exp(lo[i])),
+               "ci_hi": float(np.exp(hi[i]))} for i, m in enumerate(names)}  # fmt: skip
+    return {
+        "gm_ratio": float(np.exp(point.max())),
+        "ci_lo": float(np.exp(lo.max())),
+        "ci_hi": float(np.exp(hi.max())),
+        "binding": names[int(np.argmax(point))],
+        "per": per,
+    }
+
+
+def markov_ratio(
+    ix: Index, arm: str, cell: str, ev: str, eps, tested=TESTED, markov=MARKOV
+) -> dict:
+    return set_ratio(
+        ix.series(arm, cell, tested, ev, eps), {m: ix.series(arm, cell, m, ev, eps) for m in markov}
+    )
+
+
 def best_markov(ix: Index, arm: str, cell: str, ev: str, eps) -> str:
     vals = {m: gm(ix.series(arm, cell, m, ev, eps)) for m in MARKOV}
     finite = {m: v for m, v in vals.items() if np.isfinite(v)}
@@ -317,7 +368,7 @@ def best_markov(ix: Index, arm: str, cell: str, ev: str, eps) -> str:
 
 
 def gates(ix: Index, arm: str, system_seed: int = S.SYSTEM_SEED) -> dict:
-    """G1-G3 and replay_only on one grid arm (main, literal or sysrep at one system seed)."""
+    """G1-G3, replay_gap and response_fail on one grid arm (main, literal or sysrep at one system seed)."""
     ck = lambda k, g, s: cell_key(arm, k, g, s, system_seed=system_seed)
     nf = []
     g1, g2, rep = {}, {}, {}
@@ -340,24 +391,32 @@ def gates(ix: Index, arm: str, system_seed: int = S.SYSTEM_SEED) -> dict:
     g3 = {}
     for k, g, s in PRED:
         c = ck(k, g, s)
-        bm = best_markov(ix, arm, c, "x_first", 1.0)
-        r = ratio(ix.series(arm, c, TESTED, "x_first", 1.0), ix.series(arm, c, bm, "x_first", 1.0))
-        r.update(best_markov=bm, passed=bool(r["gm_ratio"] <= GAIN and r["ci_hi"] < 1.0),
+        r = markov_ratio(ix, arm, c, "x_first", 1.0)
+        r.update(passed=bool(r["gm_ratio"] <= GAIN and r["ci_hi"] < 1.0),
                  excluded=bool(r["ci_lo"] > GAIN))  # fmt: skip
         g3[c] = r
     n_fail = sum(1 for c in g1 if not (g1_ok[c] and g2_ok[c]))
-    replay_only = bool(all(v <= D_THR for v in rep.values()) and n_fail >= 4)
+    # replay -> held-out gap: accurate on the training trajectories, not on new initial states
+    n_gap = sum(1 for c in g1 if not g1_ok[c])
+    replay_gap = bool(all(v <= D_THR for v in rep.values()) and n_gap >= 4)
+    # perturbation failure: accurate on held-out unperturbed trajectories, not on the kick responses
+    n_resp = sum(1 for c in g1 if g1_ok[c] and not g2_ok[c])
+    response_fail = bool(n_resp >= 4)
     return {
         "G1": all(g1_ok.values()), "G1_detail": {c: {"mem4_test_D5": g1[c], "ok": g1_ok[c]} for c in g1},
         "G2": all(g2_ok.values()), "G2_detail": {c: {**g2[c], "ok": g2_ok[c]} for c in g2},
         "G3": all(v["passed"] for v in g3.values()),
         "G3_excluded": all(v["excluded"] for v in g3.values()), "G3_detail": g3,
-        "replay_only": replay_only, "replay_D5": rep, "sep_cells_failing_G1_or_G2": n_fail,
-        "numerical_failures": nf,
+        "replay_gap": replay_gap, "response_fail": response_fail, "replay_D5": rep,
+        "sep_cells_failing_G1": n_gap, "sep_cells_passing_G1_failing_G2": n_resp,
+        "sep_cells_failing_G1_or_G2": n_fail, "numerical_failures": nf,
     }  # fmt: skip
 
 
-def hmin_table(ix: Index, kappa: float, sigma: float, n_train: int) -> dict:
+def hmin_table(
+    ix: Index, kappa: float, sigma: float, n_train: int, system_seed: int = S.SYSTEM_SEED
+) -> dict:
+    """Descriptive: the history needed for absolute accuracy (not gated; at kappa 10 mem0 already meets it)."""
     out = {}
     for metric, ev, eps, thr in (
         ("test_D5", "test", "", D_THR), ("x_first_R5", "x_first", 1.0, R_THR),
@@ -365,7 +424,7 @@ def hmin_table(ix: Index, kappa: float, sigma: float, n_train: int) -> dict:
     ):  # fmt: skip
         per_ny = {}
         for ny in SWEEP_NY:
-            c = cell_key("sweep", kappa, 1.0, sigma, ny, n_train)
+            c = cell_key("sweep", kappa, 1.0, sigma, ny, n_train, system_seed)
             vals = {h: gm(ix.series("sweep", c, f"mem{h}", ev, eps)) for h in SWEEP_H}
             hm = next((h for h in SWEEP_H if vals[h] <= thr), None)
             per_ny[ny] = {"h_min": hm, "values": vals}
@@ -373,49 +432,88 @@ def hmin_table(ix: Index, kappa: float, sigma: float, n_train: int) -> dict:
     return out
 
 
-def balloon_check(tab: dict) -> tuple[bool, list[str]]:
-    hits = []
-    for metric, per_ny in tab.items():
-        a, b = per_ny[SWEEP_NY[0]]["h_min"], per_ny[SWEEP_NY[-1]]["h_min"]
-        if a is None:
-            continue
-        if b is None or (b >= a + 2 and b >= 2 * max(1, a)):
-            hits.append(f"{metric}: h_min {a} -> {b}")
-    return bool(hits), hits
+def gain_hmin(ix: Index, kappa: float, sigma: float, n_train: int, system_seed: int) -> dict:
+    """G4: per hidden size, the smallest h >= 1 whose mem_h keeps the PRED gain on x_first R5 (eps 1) against the
+    Markov set {mem0, linext, rf}: set ratio <= GAIN with simultaneous upper bound < 1. None = no h <= 16 does."""
+    out = {}
+    for ny in SWEEP_NY:
+        c = cell_key("sweep", kappa, 1.0, sigma, ny, n_train, system_seed)
+        rs = {
+            h: markov_ratio(ix, "sweep", c, "x_first", 1.0, f"mem{h}", MARKOV_SWEEP)
+            for h in SWEEP_H[1:]
+        }
+        ok = {h: bool(r["gm_ratio"] <= GAIN and r["ci_hi"] < 1.0) for h, r in rs.items()}
+        hm = next((h for h in SWEEP_H[1:] if ok[h]), None)
+        out[ny] = {"h_min": hm, "ratios": {h: {k: r[k] for k in ("gm_ratio", "ci_lo", "ci_hi", "binding")}
+                                           for h, r in rs.items()}}  # fmt: skip
+    return out
+
+
+def balloon_one(per_ny: dict) -> str:
+    """'balloon' | 'flat' | 'not_evaluable' (no gain at the smallest hidden size)."""
+    a, b = per_ny[SWEEP_NY[0]]["h_min"], per_ny[SWEEP_NY[-1]]["h_min"]
+    if a is None:
+        return "not_evaluable"
+    if b is None or (b >= a + 2 and b >= 2 * a):
+        return "balloon"
+    return "flat"
+
+
+def g4(ix: Index) -> dict:
+    """Balloon for a sigma when it shows in >= 2 of the 3 system draws; balloon = any sigma."""
+    out, hits, nf = {}, [], []
+    for s in (0.0, 0.01):
+        per_sys = {}
+        for ss in SWEEP_SYSTEM_SEEDS:
+            tab = gain_hmin(ix, 10.0, s, N_TRAIN, ss)
+            per_sys[ss] = {"h_min": {ny: v["h_min"] for ny, v in tab.items()}, "status": balloon_one(tab),
+                           "ratios": {ny: v["ratios"] for ny, v in tab.items()}}  # fmt: skip
+            for ny in SWEEP_NY:
+                c = cell_key("sweep", 10.0, 1.0, s, ny, N_TRAIN, ss)
+                for m in (*(f"mem{h}" for h in SWEEP_H), *MARKOV_SWEEP):
+                    if not np.all(np.isfinite(ix.series("sweep", c, m, "x_first", 1.0))):
+                        nf.append(f"{c}/{m}/x_first")
+        n_b = sum(v["status"] == "balloon" for v in per_sys.values())
+        out[f"s{s:g}"] = {"systems": per_sys, "n_balloon": n_b, "balloon": n_b >= 2}
+        if n_b >= 2:
+            hits.append(f"sigma {s:g}: {n_b}/3 systems " + ", ".join(
+                f"{ss}: {v['h_min']}" for ss, v in per_sys.items()))  # fmt: skip
+    return {
+        "balloon": bool(hits),
+        "hits": hits,
+        "by_sigma": out,
+        "numerical_failures": sorted(set(nf)),
+    }
 
 
 def decide(ix: Index) -> dict:
     gm_ = gates(ix, "main")
-    sweep = {f"s{s:g}": hmin_table(ix, 10.0, s, N_TRAIN) for s in (0.0, 0.01)}
-    hits = []
-    sweep_nf = []
-    for key, tab in sweep.items():
-        _b, h = balloon_check(tab)
-        hits += [f"{key} {x}" for x in h]
-        for metric, per_ny in tab.items():
-            for ny, v in per_ny.items():
-                if any(not np.isfinite(x) for x in v["values"].values()):
-                    sweep_nf.append(f"{key}/{metric}/ny{ny}")
-    balloon = bool(hits)
-    nf = gm_["numerical_failures"] + sweep_nf
+    g4_ = g4(ix)
+    balloon = g4_["balloon"]
+    nf = gm_["numerical_failures"] + g4_["numerical_failures"]
+    reasons = [k for k in ("replay_gap", "response_fail", "G3_excluded") if gm_[k]]
+    reasons += ["balloon"] if balloon else []
     if nf:
         verdict = "check_code"
     elif gm_["G1"] and gm_["G2"] and gm_["G3"] and not balloon:
         verdict = "supported"
-    elif gm_["replay_only"] or balloon or gm_["G3_excluded"]:
+    elif reasons:
         verdict = "challenged"
     else:
         verdict = "inconclusive"
     return {
         "verdict": verdict,
+        "challenge_reasons": reasons if verdict == "challenged" else [],
         "rule": (
             "check_code if any gated series has a numerical failure; supported = G1 and G2 and G3 and not "
-            "balloon; challenged = replay_only or balloon or G3_excluded; else inconclusive "
-            "(research/work/T-0017/plan.md § 5)"
+            "balloon; challenged = replay_gap or response_fail or balloon or G3_excluded (each reported); "
+            "else inconclusive (research/work/T-0017/plan.md § 5)"
         ),
-        **{k: gm_[k] for k in ("G1", "G2", "G3", "G3_excluded", "replay_only")},
-        "balloon": balloon, "balloon_hits": hits, "numerical_failures": nf,
-        "main_gates": gm_, "sweep_kappa10_n192": sweep,
+        **{k: gm_[k] for k in ("G1", "G2", "G3", "G3_excluded", "replay_gap", "response_fail")},
+        "balloon": balloon, "balloon_hits": g4_["hits"], "numerical_failures": nf,
+        "main_gates": gm_, "G4": g4_,
+        "sweep_abs_kappa10_n192": {f"s{s:g}_sys{ss}": hmin_table(ix, 10.0, s, N_TRAIN, ss)
+                                   for s in (0.0, 0.01) for ss in SWEEP_SYSTEM_SEEDS},
     }  # fmt: skip
 
 
@@ -431,9 +529,11 @@ def cell_tables(ix: Index, arm: str, system_seed: int = S.SYSTEM_SEED, kappas=KA
             tag = f"{ev}{'' if eps == '' else f'@{eps:g}'}"
             models = sorted({key[2] for key in ix.d if key[:2] == (arm, c)}, key=MAIN_MODELS.index)
             vals = {m: gm(ix.series(arm, c, m, ev, eps)) for m in models}
-            bm = best_markov(ix, arm, c, ev, eps)
-            r = ratio(ix.series(arm, c, TESTED, ev, eps), ix.series(arm, c, bm, ev, eps))
-            cell[tag] = {"gm": vals, "best_markov": bm, "mem4_vs_best_markov": r}
+            cell[tag] = {
+                "gm": vals,
+                "best_markov": best_markov(ix, arm, c, ev, eps),
+                "mem4_vs_markov_set": markov_ratio(ix, arm, c, ev, eps),
+            }
         out[c] = cell
     return out
 
@@ -454,9 +554,16 @@ def analyse(rows: list[dict], arms) -> dict:
         res["S3_sysrep"] = {str(ss): {"gates": _strip(gates(ix, "sysrep", ss)),
                                       "cells": cell_tables(ix, "sysrep", ss)} for ss in SYSREP_SEEDS}  # fmt: skip
     if "sweep" in arms:
-        res["S1_sweep"] = {f"k{k:g}_s{s:g}_n{nt * (P.FIT_HI - P.FIT_LO)}": hmin_table(ix, k, s, nt)
-                           for k, s, nt in itertools.product(SWEEP_KAPPAS, (0.0, 0.01),
-                                                             (N_TRAIN, N_TRAIN_BIG))}  # fmt: skip
+        keys = itertools.product(
+            SWEEP_KAPPAS, (0.0, 0.01), (N_TRAIN, N_TRAIN_BIG), SWEEP_SYSTEM_SEEDS
+        )
+        res["S1_sweep"] = {
+            f"k{k:g}_s{s:g}_n{nt * (P.FIT_HI - P.FIT_LO)}_sys{ss}": {
+                "abs": hmin_table(ix, k, s, nt, ss),
+                "gain_h_min": {ny: v["h_min"] for ny, v in gain_hmin(ix, k, s, nt, ss).items()},
+            }
+            for k, s, nt, ss in keys
+        }
     if "procnoise" in arms:
         res["S4_procnoise"] = cell_tables(
             ix, "procnoise", kappas=PROC_KAPPAS, gs=(1.0,), sigmas=(0.0, 0.01)
@@ -465,7 +572,7 @@ def analyse(rows: list[dict], arms) -> dict:
 
 
 def _strip(g: dict) -> dict:
-    return {k: g[k] for k in ("G1", "G2", "G3", "G3_excluded", "replay_only", "G3_detail",
+    return {k: g[k] for k in ("G1", "G2", "G3", "G3_excluded", "replay_gap", "response_fail", "G3_detail",
                               "sep_cells_failing_G1_or_G2", "numerical_failures")}  # fmt: skip
 
 
@@ -509,39 +616,66 @@ def _g(x) -> str:
     return "n/a" if x is None or not np.isfinite(x) else f"{x:.3g}"
 
 
+def _flags(g: dict) -> str:
+    return (
+        f"G1 {g['G1']}, G2 {g['G2']}, G3 {g['G3']} (excluded {g['G3_excluded']}), "
+        f"replay_gap {g['replay_gap']}, response_fail {g['response_fail']}"
+    )
+
+
 def render_md(res: dict, prov: dict) -> str:
-    L = ["# E-0006 · H07-P0 solvable memory dynamics", "",
-         (f"commit {prov['commit']} dirty={prov['dirty']} wall {prov['wall_seconds']:.0f}s "
-         f"cpu {prov['cpu_seconds']:.0f}s jobs {prov['n_jobs']}"), ""]  # fmt: skip
+    L = [
+        "# E-0006 · H07-P0 solvable memory dynamics",
+        "",
+        (
+            f"commit {prov['commit']} dirty={prov['dirty']} wall {prov['wall_seconds']:.0f}s "
+            f"cpu {prov['cpu_seconds']:.0f}s jobs {prov['n_jobs']}"
+        ),
+        "",
+        (
+            "Ratios are mem vs the Markov set (nomem, linext, rf): the largest of the three paired gm ratios "
+            "(= vs the lowest-error comparator, 'binding'), with Bonferroni-simultaneous 95 % bounds."
+        ),
+        "",
+    ]
     dec = res.get("decision")
     if dec:
         mg = dec["main_gates"]
-        L += [(f"**verdict: {dec['verdict']}** — G1 {dec['G1']}, G2 {dec['G2']}, G3 {dec['G3']} "
-              f"(excluded {dec['G3_excluded']}), replay_only {dec['replay_only']}, balloon {dec['balloon']}"),
-              "", f"Rule: {dec['rule']}", "",
-              f"Numerical failures in gated series: {len(dec['numerical_failures'])}", "",
-              "## Gates on SEP cells (mem4)", "",
-              "| cell | test D5 | replay D5 | x_first R5 | x_delayed R5 | y_delayed R5 | G1 | G2 |",
-              "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+        L += [
+            (
+                f"**verdict: {dec['verdict']}** {dec['challenge_reasons'] or ''} — {_flags(dec)}, "
+                f"balloon {dec['balloon']}"
+            ),
+            "",
+            f"Rule: {dec['rule']}",
+            "",
+            f"Numerical failures in gated series: {len(dec['numerical_failures'])}",
+            "",
+            "## Gates on SEP cells (mem4)",
+            "",
+            "| cell | test D5 | replay D5 | x_first R5 | x_delayed R5 | y_delayed R5 | G1 | G2 |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
         for c, v in mg["G1_detail"].items():
             g2 = mg["G2_detail"][c]
-            L.append(f"| {c} | {_g(v['mem4_test_D5'])} | {_g(mg['replay_D5'][c])} | {_g(g2['x_first'])} | "
-                     f"{_g(g2['x_delayed'])} | {_g(g2['y_delayed'])} | {v['ok']} | {g2['ok']} |")  # fmt: skip
-        L += ["", "G3 (x_first R5, eps 1; mem4 / best Markov, gm ratio [95% CI]):", ""]
-        for c, v in mg["G3_detail"].items():
             L.append(
-                f"- {c}: vs {v['best_markov']} {_r(v)} passed={v['passed']} excluded={v['excluded']}"
+                f"| {c} | {_g(v['mem4_test_D5'])} | {_g(mg['replay_D5'][c])} | {_g(g2['x_first'])} | "
+                f"{_g(g2['x_delayed'])} | {_g(g2['y_delayed'])} | {v['ok']} | {g2['ok']} |"
+            )
+        L += ["", "G3 (x_first R5, eps 1; mem4 vs Markov set):", ""]
+        for c, v in mg["G3_detail"].items():
+            per = ", ".join(f"{m} {_r(r)}" for m, r in v["per"].items())
+            L.append(
+                f"- {c}: {_r(v)} binding {v['binding']} passed={v['passed']} excluded={v['excluded']} "
+                f"(each: {per})"
+            )
+        L += ["", "## G4: history keeping the PRED gain (kappa 10, g 1, 192 transitions)", ""]
+        for key, v in dec["G4"]["by_sigma"].items():
+            L.append(
+                f"- {key}: balloon {v['balloon']} ({v['n_balloon']}/3); "
+                + "; ".join(f"sys{ss} {x['h_min']} {x['status']}" for ss, x in v["systems"].items())
             )
         L += ["", f"Balloon hits: {dec['balloon_hits'] or 'none'}", ""]
-        L += ["## G4 / S1 h_min (kappa 10, g 1, 192 fit transitions)", ""]
-        for key, tab in dec["sweep_kappa10_n192"].items():
-            L.append(
-                f"- {key}: "
-                + "; ".join(
-                    f"{m} " + ", ".join(f"ny{ny}:{v['h_min']}" for ny, v in per.items())
-                    for m, per in tab.items()
-                )
-            )
     if "main" in res:
         L += [
             "",
@@ -552,31 +686,27 @@ def render_md(res: dict, prov: dict) -> str:
     if "S1_sweep" in res:
         L += [
             "",
-            "## S1 hidden-size sweep: h_min (threshold D5 0.1 / R5 0.2; None = not reached by h 16)",
+            "## S1 hidden-size sweep: h_min for absolute accuracy (D5 0.1 / R5 0.2) and for the gain",
             "",
         ]
-        for key, tab in res["S1_sweep"].items():
-            L.append(
-                f"- {key}: "
-                + "; ".join(
-                    f"{m} " + ", ".join(f"ny{ny}:{v['h_min']}" for ny, v in per.items())
-                    for m, per in tab.items()
-                )
+        for key, v in res["S1_sweep"].items():
+            ab = "; ".join(
+                f"{m} " + ", ".join(f"ny{ny}:{x['h_min']}" for ny, x in per.items())
+                for m, per in v["abs"].items()
             )
-    for name, sec in (("S2 literal ||B||=1", res.get("S2_literal")),):
-        if sec:
-            g = sec["gates"]
-            L += ["", f"## {name}", "",
-                  (f"G1 {g['G1']}, G2 {g['G2']}, G3 {g['G3']} (excluded {g['G3_excluded']}), "
-                  f"replay_only {g['replay_only']}"), ""]  # fmt: skip
-            L += _cell_md(sec["cells"])
+            L.append(f"- {key}: abs {ab}; gain(x_first) {v['gain_h_min']}")
+    if res.get("S2_literal"):
+        sec = res["S2_literal"]
+        L += ["", "## S2 literal ||B||=1", "", _flags(sec["gates"]), ""]
+        L += _cell_md(sec["cells"])
     if res.get("S3_sysrep"):
         L += ["", "## S3 system replicate", ""]
         for ss, sec in res["S3_sysrep"].items():
             g = sec["gates"]
-            L.append(f"- system {ss}: G1 {g['G1']}, G2 {g['G2']}, G3 {g['G3']} (excluded {g['G3_excluded']}), "
-                     f"replay_only {g['replay_only']}; G3 " +
-                     "; ".join(f"{c} {_r(v)}" for c, v in g["G3_detail"].items()))  # fmt: skip
+            L.append(
+                f"- system {ss}: {_flags(g)}; G3 "
+                + "; ".join(f"{c} {_r(v)}" for c, v in g["G3_detail"].items())
+            )
     if res.get("S4_procnoise"):
         L += ["", "## S4 process noise (nu 0.05)", ""]
         L += _cell_md(res["S4_procnoise"])
@@ -598,14 +728,19 @@ def _cell_md(cells: dict) -> list[str]:
     )
     L = []
     for tag in ("test", "replay", "x_first@1", "x_delayed@1", "y_delayed@1", "y_first@1"):
-        L += [f"### {tag}", "", "| cell | " + " | ".join(show) + " | mem4 / best Markov |",
-              "|---|" + "---|" * (len(show) + 1)]  # fmt: skip
+        L += [
+            f"### {tag}",
+            "",
+            "| cell | " + " | ".join(show) + " | mem4 vs Markov set (binding) |",
+            "|---|" + "---|" * (len(show) + 1),
+        ]
         for c, cell in cells.items():
             t = cell.get(tag)
             if not t:
                 continue
             vals = " | ".join(_g(t["gm"].get(m)) for m in show)
-            L.append(f"| {c} | {vals} | {_r(t['mem4_vs_best_markov'])} vs {t['best_markov']} |")
+            r = t["mem4_vs_markov_set"]
+            L.append(f"| {c} | {vals} | {_r(r)} ({r['binding']}) |")
         L.append("")
     return L
 

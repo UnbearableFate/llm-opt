@@ -275,7 +275,11 @@ def test_process_noise_is_stationary_ou():
 def test_job_counts():
     js = R.jobs()
     count = {a: sum(j.arm == a for j in js) for a in R.ARMS}
-    assert count == {"main": 270, "literal": 270, "sysrep": 540, "sweep": 240, "procnoise": 60}
+    assert count == {"main": 270, "literal": 270, "sysrep": 540, "sweep": 720, "procnoise": 60}
+    sw = [j for j in js if j.arm == "sweep"]
+    assert {j.system_seed for j in sw} == set(R.SWEEP_SYSTEM_SEEDS)
+    assert all(set(R.MARKOV_SWEEP) <= set(j.models) for j in sw)
+    assert len({j.cell for j in sw}) == len(sw) // len(R.SEEDS)
 
 
 def test_run_job_deterministic_and_complete():
@@ -299,56 +303,120 @@ def test_ratio_and_gm():
     assert R.gm(np.array([1.0, 4.0])) == pytest.approx(2.0)
 
 
-def _fake_rows(mem4_test=0.05, mem4_kick=0.1, markov_kick=0.5, replay=0.01, h_min_by_ny=None):
-    """Fabricated rows covering every gated series: main SEP/PRED cells and the kappa-10 sweep."""
+def test_set_ratio_is_selection_valid():
+    rng = np.random.default_rng(0)
+    a = np.exp(rng.normal(0, 0.3, 10))
+    b = np.exp(rng.normal(0, 0.3, 10))
+    one = R.ratio(a, b)
+    st = R.set_ratio(a, {"b": b})
+    assert st["gm_ratio"] == pytest.approx(one["gm_ratio"])
+    assert st["ci_lo"] == pytest.approx(one["ci_lo"]) and st["ci_hi"] == pytest.approx(one["ci_hi"])
+    # three comparators: the point is the largest ratio, the bounds are simultaneous (wider than one 95 % CI)
+    c = 2.0 * b
+    d = 0.5 * b * np.exp(rng.normal(0, 0.3, 10))
+    st3 = R.set_ratio(a, {"b": b, "c": c, "d": d})
+    assert st3["binding"] == "d"
+    assert st3["gm_ratio"] == pytest.approx(R.gm(a / d))
+    per_d = st3["per"]["d"]
+    alone = R.ratio(a, d)
+    assert per_d["ci_lo"] <= alone["ci_lo"] and per_d["ci_hi"] >= alone["ci_hi"]
+    assert st3["ci_lo"] == pytest.approx(max(v["ci_lo"] for v in st3["per"].values()))
+    assert st3["ci_hi"] == pytest.approx(max(v["ci_hi"] for v in st3["per"].values()))
+
+
+MARKOV_KICK = {"nomem": 0.5, "linext": 0.9, "rf": 0.6}
+
+
+def _fake_rows(
+    mem4_test=0.05, mem4_kick=0.1, markov_kick=None, replay=0.01, gain_h=None, test_by_cell=None
+):
+    """Fabricated rows covering every gated series: main SEP/PRED cells and the kappa-10 sweep (3 systems).
+    gain_h[(sigma, system)] = {ny: smallest h whose x_first R5 beats the Markov set, None = never}."""
     rows = []
-    h_min_by_ny = h_min_by_ny or {32: 1, 64: 1, 128: 1}
+    mk = markov_kick or MARKOV_KICK
+    gain_h = gain_h or {}
     for k, g, s in R.SEP:
         c = R.cell_key("main", k, g, s)
         for m in ("mem4", *R.MARKOV):
             for seed in R.SEEDS:
                 base = {"arm": "main", "cell": c, "model": m, "seed": seed}
-                rows.append(
-                    {**base, "eval": "test", "eps": "", "e5": mem4_test if m == "mem4" else 0.2}
-                )
+                t = (test_by_cell or {}).get(c, mem4_test)
+                rows.append({**base, "eval": "test", "eps": "", "e5": t if m == "mem4" else 0.2})
                 rows.append({**base, "eval": "replay", "eps": "", "e5": replay})
                 for ev in R.G2_EVALS:
-                    v = (mem4_kick if m == "mem4" else markov_kick) * (1 + 0.01 * seed)
+                    v = (mem4_kick if m == "mem4" else mk[m]) * (1 + 0.01 * seed)
                     rows.append({**base, "eval": ev, "eps": 1.0, "e5": v})
     for s in (0.0, 0.01):
-        for ny in R.SWEEP_NY:
-            c = R.cell_key("sweep", 10.0, 1.0, s, ny, R.N_TRAIN)
-            for h in R.SWEEP_H:
-                ok = h_min_by_ny[ny] is not None and h >= h_min_by_ny[ny]
-                for seed in R.SEEDS:
-                    base = {"arm": "sweep", "cell": c, "model": f"mem{h}", "seed": seed}
-                    rows.append({**base, "eval": "test", "eps": "", "e5": 0.05 if ok else 0.5})
-                    for ev in ("x_first", "y_delayed"):
-                        rows.append({**base, "eval": ev, "eps": 1.0, "e5": 0.1 if ok else 0.9})
+        for ss in R.SWEEP_SYSTEM_SEEDS:
+            hm = gain_h.get((s, ss), {32: 2, 64: 2, 128: 2})
+            for ny in R.SWEEP_NY:
+                c = R.cell_key("sweep", 10.0, 1.0, s, ny, R.N_TRAIN, ss)
+                for m in (*(f"mem{h}" for h in R.SWEEP_H), "linext", "rf"):
+                    h = int(m[3:]) if m.startswith("mem") else None
+                    good = h is not None and hm[ny] is not None and h >= max(1, hm[ny])
+                    for seed in R.SEEDS:
+                        v = (0.1 if good else 0.5) * (1 + 0.01 * ((seed * 7 + len(m)) % 5))
+                        rows.append({"arm": "sweep", "cell": c, "model": m, "seed": seed, "eval": "x_first",
+                                     "eps": 1.0, "e5": v})  # fmt: skip
     return rows
 
 
 def test_decision_rule_mapping():
-    assert R.decide(R.Index(_fake_rows()))["verdict"] == "supported"
-    # memory no better than Markov on the kick: gain excluded -> challenged
-    d = R.decide(R.Index(_fake_rows(markov_kick=0.1)))
-    assert d["G3_excluded"] and d["verdict"] == "challenged"
-    # accurate on replay and new initial states, fails the kicks -> replay_only -> challenged
-    d = R.decide(R.Index(_fake_rows(mem4_kick=0.4, markov_kick=0.6)))
-    assert d["replay_only"] and d["verdict"] == "challenged"
-    # history balloons with hidden size
-    d = R.decide(R.Index(_fake_rows(h_min_by_ny={32: 1, 64: 3, 128: 4})))
-    assert d["balloon"] and d["verdict"] == "challenged"
-    d = R.decide(R.Index(_fake_rows(h_min_by_ny={32: 2, 64: 2, 128: None})))
-    assert d["balloon"]
-    # one-step growth is not a balloon
-    assert not R.decide(R.Index(_fake_rows(h_min_by_ny={32: 1, 64: 2, 128: 2})))["balloon"]
-    # inaccurate on new initial states while accurate on replay: replay_only -> challenged
+    d = R.decide(R.Index(_fake_rows()))
+    assert d["verdict"] == "supported" and d["challenge_reasons"] == []
+    # memory no better than the best Markov comparator: gain excluded -> challenged
+    d = R.decide(R.Index(_fake_rows(markov_kick={"nomem": 0.1, "linext": 0.9, "rf": 0.6})))
+    assert (
+        d["G3_excluded"]
+        and d["verdict"] == "challenged"
+        and d["challenge_reasons"] == ["G3_excluded"]
+    )
+    # a comparator that is only slightly better than mem4 blocks the gain even though the others lose badly
+    d = R.decide(R.Index(_fake_rows(markov_kick={"nomem": 0.11, "linext": 0.9, "rf": 0.9})))
+    assert not d["G3"]
+    # accurate on held-out trajectories, fails the kicks -> response_fail (not a replay gap)
+    d = R.decide(
+        R.Index(_fake_rows(mem4_kick=0.4, markov_kick={"nomem": 0.6, "linext": 0.9, "rf": 0.9}))
+    )
+    assert (
+        d["response_fail"] and not d["replay_gap"] and d["challenge_reasons"] == ["response_fail"]
+    )
+    # accurate on replay, not on new initial states -> replay_gap
     d = R.decide(R.Index(_fake_rows(mem4_test=0.2)))
-    assert d["replay_only"] and d["verdict"] == "challenged"
-    # G1 fails, replay inaccurate too, kicks fine and gain present: inconclusive
+    assert d["replay_gap"] and not d["response_fail"] and d["verdict"] == "challenged"
+    # inaccurate on replay as well: no pattern -> inconclusive
     assert R.decide(R.Index(_fake_rows(mem4_test=0.2, replay=0.2)))["verdict"] == "inconclusive"
+    # history needed for the gain balloons in 2 of 3 systems at one sigma -> challenged
+    grow = {32: 1, 64: 3, 128: 4}
+    d = R.decide(
+        R.Index(_fake_rows(gain_h={(0.0, 2026): grow, (0.0, 2027): {32: 2, 64: 2, 128: None}}))
+    )
+    assert d["balloon"] and d["challenge_reasons"] == ["balloon"]
+    # in only 1 of 3 systems: not a balloon
+    assert not R.decide(R.Index(_fake_rows(gain_h={(0.0, 2026): grow})))["balloon"]
+    # one-step growth is not a balloon; no gain at the smallest size is not evaluable, not a balloon
+    flat = {32: 1, 64: 2, 128: 2}
+    none32 = {32: None, 64: None, 128: None}
+    d = R.decide(R.Index(_fake_rows(gain_h={(0.01, ss): flat for ss in R.SWEEP_SYSTEM_SEEDS})))
+    assert not d["balloon"]
+    d = R.decide(R.Index(_fake_rows(gain_h={(0.01, ss): none32 for ss in R.SWEEP_SYSTEM_SEEDS})))
+    assert not d["balloon"]
+    assert {v["status"] for v in d["G4"]["by_sigma"]["s0.01"]["systems"].values()} == {
+        "not_evaluable"
+    }
     # numerical failure in a gated series -> check_code
     rows = _fake_rows()
     rows[0]["e5"] = float("nan")
     assert R.decide(R.Index(rows))["verdict"] == "check_code"
+    rows = _fake_rows()
+    next(r for r in rows if r["arm"] == "sweep")["e5"] = float("nan")
+    assert R.decide(R.Index(rows))["verdict"] == "check_code"
+
+
+def test_analyse_and_render_on_fabricated_rows():
+    res = R.analyse(_fake_rows(), R.ARMS)
+    assert res["decision"]["verdict"] == "supported"
+    prov = {"commit": "x", "dirty": False, "wall_seconds": 1.0, "cpu_seconds": 1.0, "n_jobs": 1}
+    md = R.render_md(res, prov)
+    assert "verdict: supported" in md and "G4" in md
+    R.dump_json(res)  # strict JSON (NaN -> null)

@@ -19,12 +19,13 @@ echo "$OUT" > research/work/T-0019/e6/OUT.txt
 ```
 
 - At most 8 worker processes (single-threaded each): the machine's 32 cores are shared with H00/H03 work.
-  Expected wall time a few minutes (1,380 jobs, 0.1–0.8 s each).
+  Expected wall time a few minutes (1,860 jobs, 0.1–0.8 s each).
 - Do not change code, constants, criteria, seeds or thresholds. One retry for an infrastructure crash only, in a
   new OUT; any other failure (including verdict `check_code`) is a result to report, not to fix.
 - Register one run per arm (main, literal, sysrep, sweep, procnoise; seeds 0–9 each, split synthetic) against
   the one command above (it runs all arms in one process). Commit research/work/T-0019/e6/.
-- Report, one line each, as they come out of summary.md / result.json: the verdict and G1, G2, G3 (both PRED
-  ratios with CI and the chosen Markov comparator), G3_excluded, replay_only, balloon (with hits); then S1
-  (h_min tables at kappa 1 and 10, 192 and 768 transitions), S2 and S3 gate lines, S4 (x_first and y_delayed
-  mem4 / best Markov ratios), and the number of numerical failures. Do not interpret beyond that.
+- Report, one line each, as they come out of summary.md / result.json: the verdict with challenge_reasons; G1,
+  G2, G3 (both PRED set ratios with bounds and the binding comparator), G3_excluded, replay_gap, response_fail;
+  G4 per sigma (h_min per system and size, status, balloon count); then S1 (absolute and gain h_min at kappa 1
+  and 10, 192 and 768 transitions), S2 and S3 gate lines, S4 (x_first and y_delayed mem4 vs Markov set), and the
+  number of numerical failures. Do not interpret beyond that.
