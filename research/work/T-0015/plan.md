@@ -70,10 +70,14 @@ wins = instances with speedup > 1.
 - exact pass: exact better than rand_x, mom* and rms_x.
 - supported = G1 and G2. A challenge needs one of the source's stop conditions to be shown (RV-0016#F2):
   (a) estimation error removes the advantage: in G1/G2 cells, exact passes, est does not and trails exact
-  (S < 1/1.10), covering >= 2 kappa values; (b) rotation adds update norm without net acceleration: est accepts a
-  C in G1 cells of >= 2 kappa values but beats both matched RMS and the base in fewer than 2. Status: supported if
-  G1 and G2; else challenged (a) if (a); else challenged (b) if (b) and not G1; otherwise inconclusive, naming the
-  failed comparison (e.g. losing only to random C or mom*, or the exact-response advantage vanishing under noise).
+  (S < 1/1.10), covering >= 2 kappa values; (b) rotation adds update norm without net acceleration, shown
+  positively: in G1/G2 cells the rotation lengthened est's updates before its endpoint (median len_gain >= 1.10:
+  sum of ||delta|| up to the target over the plain momentum step norms of the same steps) and the control moving
+  exactly est's update length along -m was at least as fast (S(rms over est) >= 1/1.10), covering >= 2 kappa
+  values. est against the base is reported separately and never decides (b) (RV-0016#F2 recheck). Status:
+  supported if G1 and G2; else challenged (a) if (a); else challenged (b) if (b) and not G1; otherwise
+  inconclusive, naming the failed comparison (e.g. losing only to random C or mom*, or the exact-response
+  advantage vanishing under noise).
 - Revision note: the first version mapped any failure of G1 or G2 to "challenged" and used independent probe noise
   as the primary model; both changed after RV-0016 before any evidence run.
 - d = 2 cells are the exact 2-D mode-decay demonstration (section 5 item 1 of the source); random C equals learned
@@ -112,7 +116,8 @@ est_doc keeps the section-2 values. A ratio-matched check (c_max 2, 4 cells) gav
 is used, and the rule uses the absolute one (RV-0016#F1).
 
 Expected status if the evidence repeats the dev result: not G1; mechanism (a) not shown (exact also fails); (b)
-shown (est rotates at both kappa, beats rms nowhere) -> challenged (b).
+shown -> challenged (b). Dev check of the revised (b) inputs (c_max 5, 4 cells, kappa 1e3/1e4): len_gain median
+1.54-1.98, S(rms over est) 1.10-1.87 with 20/20 wins.
 
 Noise (dev, c_max 5, sigma 1e-3, common probes, d {16,64}, 16 cells): est accepted 97-100 % of cycles, est = exact,
 pass 0 (rms ahead, S 0.52-0.87). Earlier pilot with independent noise per probe evaluation: the probe-fitted R fails
@@ -127,7 +132,7 @@ Smoke tests: the first design's smoke test touched three evidence cells (d16 kap
 d2 kappa1e4 phi0 eta1) after every constant had been fixed; nothing was changed after it. The revised design was
 smoke-tested on dev instances only.
 
-Design commits: T-0018 00ad27b (first), 1ee2f47 (after RV-0016).
+Design commits: T-0018 00ad27b (first), 1ee2f47 (after RV-0016), f9471dd (mechanism (b) shown positively).
 
 ## 6. After this test
 
