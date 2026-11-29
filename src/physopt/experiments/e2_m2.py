@@ -1,0 +1,1754 @@
+"""E-2: M2 acceptance of the shared framework (H-0001): the optimizer layer and the two MoE recipes.
+
+Arms (manifest ``src/physopt/configs/e2/arms.yaml``; every run starts from one committed, clean checkout):
+
+* ``cpu_contracts``      the optimizer / MoE / driver contract tests (tests/optim, tests/moe, tests/driver,
+                         tests/e2) at this commit.
+* ``stock_adapter_cpu``  EO stock class vs the registry / composite adapter, 20 real training steps of Dense
+                         tiny32k on text v1, every registered optimizer; parameters and *all* optimizer state
+                         compared after every step, plus a second stock copy as the noise floor.
+* ``stock_adapter_l4``   the same on the L4 with Dense 42M (BF16 autocast forward/backward, FP32 parameters).
+* ``grouping``           unique, complete parameter grouping for Dense 42M / 110M, M67 (hash, learned top-2) and
+                         two reference tiers under every optimizer / partition, against an independent rule.
+* ``recipes``            common MoE and reference recipe kept apart: the common recipe loads no vendor code; the
+                         reference recipe loads tfg from the pinned vendor checkout; their identities differ.
+* ``owner_w2``           gloo 2 ranks (owner update + broadcast) vs 1 process, 10 steps, Dense tiny32k x every
+                         registered optimizer and tiny MoE (hash, learned top-2): parameters, losses, expert counts.
+* ``owner_resume_w2``    gloo 2 ranks: 10 continuous steps vs 5 + resume 5 (owner-private state, module state,
+                         RNG, cursors): bitwise.
+* ``routing_counts``     tiny MoE: per-step expert-count tables of 1 process (1 or 4 microbatches) and 2 ranks
+                         identical at every step; sum_e n_e = k N at every step.
+* ``clipping``           the two clipping rules checked against an independent FP64 recomputation from pre-clip
+                         gradients: common MoE (one global norm) and reference (one norm per optimizer unit).
+* ``l4_resume_dense_soap_det`` / ``l4_resume_m67_hash_muon_det``  L4, deterministic algorithms, 2 repeats of 100
+                         steps + 50 + resume 50 (SOAP eigenbasis state crosses the split; MoE module state).
+* ``l4_runs``            L4, 200 steps each: Dense 42M / 110M and M67 hash / top-2 x {AdamW, Muon, SOAP}, and the
+                         reference tier kaggle_t4 x {AdamW, EO Muon}: evidence pack, finite decreasing loss,
+                         per-step count check, SOAP refresh events, bias updates; throughput / memory reported.
+
+``python -m physopt.experiments.e2_m2 run-arm --arm NAME --out DIR`` runs one arm and writes
+``DIR/NAME/result.json``; ``summarize --out DIR`` applies :func:`criteria` (fixed before the runs) to all
+results and writes ``DIR/summary.json`` and ``DIR/summary.md``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from physopt.experiments import (
+    e1_m1 as e1,  # launching, evidence and comparison helpers (E-1, sealed)
+)
+
+REPO = e1.REPO
+READY = "src/physopt/configs/e2_ready"
+E2 = "src/physopt/configs/e2"
+EO_COMMIT, VENDOR_COMMIT = e1.EO_COMMIT, e1.VENDOR_COMMIT
+VENDOR_DIR = REPO / "vendor" / "muon-moe-routing"
+
+
+def ready(name: str) -> str:
+    return f"{READY}/{name}.yaml"
+
+
+def e2cfg(name: str) -> str:
+    return f"{E2}/{name}.yaml"
+
+
+# ---------------------------------------------------------------------------------------------
+# the design (protected)
+# ---------------------------------------------------------------------------------------------
+SA_STEPS = 20
+OWNER_STEPS, OWNER_SPLIT = 10, 5
+ROUTE_STEPS = 10
+CLIP_STEPS = 10
+L4_STEPS, TIMING_SKIP = 200, 20
+RESUME_STEPS, RESUME_SPLIT = 100, 50
+INPROCESS_K = 5  # in-process GPU resume: K steps, save, load into a fresh Runner, K more steps
+GPU_TOLERANCE_FACTOR = e1.GPU_TOLERANCE_FACTOR  # 2x the largest repeat difference (E-1 rule)
+FLOOR_FACTOR = (
+    2.0  # L4 stock-vs-adapter difference may be at most 2x the stock-vs-stock floor of that step
+)
+NORM_RTOL = (
+    1e-6  # logged norm vs the FP32 norm of the independently stated unit (same torch primitive)
+)
+FP64_NORM_RTOL = (
+    2e-3  # FP32 vs FP64 norm (torch CPU FP32 accumulation: ~5e-4 on a 2M-element embedding)
+)
+CLIP_RTOL = 1e-5  # post-clip gradient vs pre-clip x expected coefficient (FP32 multiply)
+
+KL_SHAMPOO = (
+    "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, "
+    "p_root_inv: 4, scale_mode: spectral}"
+)
+KL_SOAP = "optimizer.matrix={lr: 0.003, betas: [0.9, 0.95], shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1}"
+SHAMPOO = [
+    "optimizer.name=shampoo_eo_stock",
+    (
+        "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, "
+        "p_root_inv: 4, scale_mode: spectral}"
+    ),
+]
+# registered optimizer -> (e2_ready optimizer of the base config, extra overrides)
+OPTIMIZERS: dict[str, tuple[str, list[str]]] = {
+    "adamw_torch": ("adamw_torch", []),
+    "muon_eo_stock": ("muon_eo_stock", []),
+    "soap_eo_stock": ("soap_eo_stock", []),
+    "shampoo_eo_stock": ("shampoo_eo_stock", []),
+    "kl_shampoo_eo_stock": ("shampoo_eo_stock", ["optimizer.name=kl_shampoo_eo_stock", KL_SHAMPOO]),
+    "kl_soap_v3_eo_stock": ("soap_eo_stock", ["optimizer.name=kl_soap_v3_eo_stock", KL_SOAP]),
+}
+
+
+def _sa_case(device: str, name: str) -> tuple[str, list[str]]:
+    base, sets = OPTIMIZERS[name]
+    if device == "cpu":
+        return ready(f"cpu_dense_tiny32k_{base}"), list(sets)
+    if (
+        base == "shampoo_eo_stock"
+    ):  # no L4 Shampoo example: the Muon example with the Shampoo optimizer
+        return ready("l4_dense42m_muon_eo_stock"), [*SHAMPOO, *sets]  # later overrides win
+    return ready(f"l4_dense42m_{base}"), list(sets)
+
+
+GROUP_CASES: dict[str, tuple[str, list[str]]] = {
+    **{
+        f"dense_42m/{o}": (ready(f"l4_dense42m_{o}"), [])
+        for o in ("adamw_torch", "muon_eo_stock", "soap_eo_stock")
+    },
+    "dense_42m/shampoo_eo_stock": (ready("l4_dense42m_muon_eo_stock"), SHAMPOO),
+    **{
+        f"dense_110m/{o}": (ready(f"l4_dense110m_{o}"), [])
+        for o in ("adamw_torch", "muon_eo_stock", "soap_eo_stock")
+    },
+    "dense_110m/shampoo_eo_stock": (ready("l4_dense110m_muon_eo_stock"), SHAMPOO),
+    "m67_hash/adamw_torch": (ready("l4_moe_m67_hash_adamw_torch"), []),
+    "m67_hash/muon_eo_stock": (ready("l4_moe_m67_hash_muon_eo_stock"), []),
+    "m67_hash/soap_eo_stock": (e2cfg("l4_moe_m67_hash_soap_eo_stock"), []),
+    "m67_hash/shampoo_eo_stock": (ready("l4_moe_m67_hash_muon_eo_stock"), SHAMPOO),
+    "m67_top2/adamw_torch": (ready("l4_moe_m67_top2_adamw_torch"), []),
+    "m67_top2/muon_eo_stock": (ready("l4_moe_m67_top2_muon_eo_stock"), []),
+    "m67_top2/soap_eo_stock": (e2cfg("l4_moe_m67_top2_soap_eo_stock"), []),
+    "ref_kaggle_t4/adamw": (ready("l4_ref_kaggle_t4_adamw"), []),
+    "ref_kaggle_t4/muon_eo_stock:muon_except_router": (e2cfg("l4_ref_kaggle_t4_muon_eo_stock"), []),
+    "ref_kaggle_t4/muon_eo_stock:muon_experts": (
+        e2cfg("l4_ref_kaggle_t4_muon_eo_stock"),
+        ["reference.partition=muon_experts"],
+    ),
+    "ref_kaggle_t4/muon_eo_stock:muon": (
+        e2cfg("l4_ref_kaggle_t4_muon_eo_stock"),
+        ["reference.partition=muon"],
+    ),
+    "ref_mechanism/adamw": (ready("l4_ref_kaggle_t4_adamw"), ["model.name=mechanism"]),
+    "ref_mechanism/muon_eo_stock:muon_except_router": (
+        e2cfg("l4_ref_kaggle_t4_muon_eo_stock"),
+        ["model.name=mechanism"],
+    ),
+}
+
+# name -> (config, overrides, relative tolerance of parameters and losses)
+OWNER_CASES: dict[str, tuple[str, list[str], float]] = {
+    **{
+        f"dense_{o}_fp64": (
+            _sa_case("cpu", o)[0],
+            ["model.precision=fp64", *_sa_case("cpu", o)[1]],
+            1e-10,
+        )
+        for o in (
+            "adamw_torch",
+            "soap_eo_stock",
+            "shampoo_eo_stock",
+            "kl_shampoo_eo_stock",
+            "kl_soap_v3_eo_stock",
+        )
+    },
+    # EO Muon's Newton-Schulz is FP32-only: FP32 parameters, the FP32 path (T-0005 section 1)
+    "dense_muon_eo_stock_fp32_highest": (
+        ready("cpu_dense_tiny32k_muon_eo_stock"),
+        ["model.precision=fp32", "optimizer.matrix.fp32_matmul_prec=highest"],
+        1e-5,
+    ),
+    "moe_hash_adamw_torch_fp64": (
+        ready("cpu_moe_tiny32k_hash_adamw_torch"),
+        ["model.precision=fp64"],
+        1e-10,
+    ),
+    "moe_hash_muon_eo_stock_fp32_highest": (
+        ready("cpu_moe_tiny32k_hash_muon_eo_stock"),
+        ["model.precision=fp32", "optimizer.matrix.fp32_matmul_prec=highest"],
+        1e-5,
+    ),
+    "moe_top2_soap_eo_stock_fp64": (
+        ready("cpu_moe_tiny32k_top2_soap_eo_stock"),
+        ["model.precision=fp64"],
+        1e-10,
+    ),
+}
+# shipped precision (FP32, Muon at its default "medium"): bitwise 10 vs 5 + 5 on 2 ranks
+OWNER_RESUME_CASES: dict[str, tuple[str, list[str]]] = {
+    "dense_soap_eo_stock": (ready("cpu_dense_tiny32k_soap_eo_stock"), []),
+    "dense_muon_eo_stock": (ready("cpu_dense_tiny32k_muon_eo_stock"), []),
+    "moe_hash_muon_eo_stock": (ready("cpu_moe_tiny32k_hash_muon_eo_stock"), []),
+    "moe_top2_soap_eo_stock": (ready("cpu_moe_tiny32k_top2_soap_eo_stock"), []),
+}
+# name -> (config, overrides, [(ranks, microbatch_size)]); learned top-2 keeps the microbatch partition fixed
+# (its auxiliary loss is microbatch-local by design), hash routing also varies the microbatch count
+ROUTE_CASES: dict[str, tuple[str, list[str], list[tuple[int, int]]]] = {
+    "hash": (ready("cpu_moe_tiny32k_hash_adamw_torch"), [], [(1, 8), (1, 2), (2, 2)]),
+    "top2_fp64": (
+        ready("cpu_moe_tiny32k_top2_adamw_torch"),
+        ["model.precision=fp64"],
+        [(1, 2), (2, 2)],
+    ),
+}
+# name -> (config, overrides, rule)
+CLIP_CASES: dict[str, tuple[str, list[str], str]] = {
+    "common_hash_adamw_torch": (ready("cpu_moe_tiny32k_hash_adamw_torch"), [], "global"),
+    "common_hash_muon_eo_stock": (ready("cpu_moe_tiny32k_hash_muon_eo_stock"), [], "global"),
+    "reference_muon_adamw_unit_tight": (
+        ready("cpu_ref_tiny_muon_eo_stock"),
+        ["reference.adamw_clip=0.3", "reference.muon_clip=1.0"],
+        "per_unit",
+    ),
+    "reference_muon_matrix_unit_tight": (
+        ready("cpu_ref_tiny_muon_eo_stock"),
+        ["reference.adamw_clip=1.0", "reference.muon_clip=0.2"],
+        "per_unit",
+    ),
+    "reference_legacy_adamw": (
+        ready("cpu_ref_tiny_adamw"),
+        ["reference.adamw_clip=0.3"],
+        "per_unit",
+    ),
+}
+L4_RESUME_ARMS: dict[str, tuple[str, list[str]]] = {
+    "l4_resume_dense_soap_det": (
+        ready("l4_dense42m_soap_eo_stock"),
+        ["runtime.deterministic=true"],
+    ),
+    "l4_resume_m67_hash_muon_det": (
+        ready("l4_moe_m67_hash_muon_eo_stock"),
+        ["runtime.deterministic=true"],
+    ),
+}
+L4_RUNS: dict[str, tuple[str, list[str]]] = {
+    **{
+        f"dense42m_{o}": (ready(f"l4_dense42m_{o}"), [])
+        for o in ("adamw_torch", "muon_eo_stock", "soap_eo_stock")
+    },
+    **{
+        f"dense110m_{o}": (ready(f"l4_dense110m_{o}"), [])
+        for o in ("adamw_torch", "muon_eo_stock", "soap_eo_stock")
+    },
+    "m67_hash_adamw_torch": (ready("l4_moe_m67_hash_adamw_torch"), []),
+    "m67_hash_muon_eo_stock": (ready("l4_moe_m67_hash_muon_eo_stock"), []),
+    "m67_hash_soap_eo_stock": (e2cfg("l4_moe_m67_hash_soap_eo_stock"), []),
+    "m67_top2_adamw_torch": (ready("l4_moe_m67_top2_adamw_torch"), []),
+    "m67_top2_muon_eo_stock": (ready("l4_moe_m67_top2_muon_eo_stock"), []),
+    "m67_top2_soap_eo_stock": (e2cfg("l4_moe_m67_top2_soap_eo_stock"), []),
+    "ref_kaggle_t4_adamw": (ready("l4_ref_kaggle_t4_adamw"), []),
+    "ref_kaggle_t4_muon_eo_stock": (e2cfg("l4_ref_kaggle_t4_muon_eo_stock"), []),
+}
+CONTRACT_TESTS = ["tests/optim", "tests/moe", "tests/driver", "tests/e2"]
+
+ARMS: dict[str, dict[str, Any]] = {
+    "cpu_contracts": {"kind": "pytest"},
+    "stock_adapter_cpu": {"kind": "stock_adapter", "device": "cpu"},
+    "grouping": {"kind": "grouping"},
+    "recipes": {"kind": "recipes"},
+    "owner_w2": {"kind": "owner"},
+    "owner_resume_w2": {"kind": "owner_resume"},
+    "routing_counts": {"kind": "routing"},
+    "clipping": {"kind": "clip"},
+    "stock_adapter_l4": {"kind": "stock_adapter", "device": "cuda"},
+    "l4_resume_dense_soap_det": {"kind": "l4_resume"},
+    "l4_resume_m67_hash_muon_det": {"kind": "l4_resume"},
+    "l4_runs": {"kind": "l4_runs"},
+}
+RUN_ORDER = list(ARMS)
+
+
+# ---------------------------------------------------------------------------------------------
+# configs and launching
+# ---------------------------------------------------------------------------------------------
+def load_spec(config: str, sets: list[str] | tuple[str, ...] = ()):
+    from physopt.experiments.runspec import load_runspec
+
+    return load_runspec(str(REPO / config), list(sets))
+
+
+def tokens_per_step(config: str, sets: list[str] | tuple[str, ...] = ()) -> int:
+    d = load_spec(config, sets).data
+    return int(d.sequence_length) * int(d.global_batch_sequences)
+
+
+def steps_sets(config: str, sets: list[str] | tuple[str, ...], steps: int) -> list[str]:
+    """Overrides for a run of exactly ``steps`` updates: the step stop, the LR horizon (``target_main_tokens``)
+    and the token budget all set to ``steps`` full batches."""
+    tokens = steps * tokens_per_step(config, sets)
+    return [
+        *sets,
+        f"protocol.steps={steps}",
+        f"protocol.target_main_tokens={tokens}",
+        f"resources.max_main_tokens={tokens}",
+    ]
+
+
+def train(
+    config: str, ranks: int, runs: Path, log: Path, sets: list[str], extra: list[str] | None = None
+) -> Path:
+    """One ``physopt run`` (``torchrun`` with gloo for ``ranks > 1``); returns the new run directory."""
+    before = set(runs.glob("*")) if runs.exists() else set()
+    args = ["run", "--config", str(REPO / config), "--runs-root", str(runs)]
+    all_sets = [*sets, *(["runtime.backend=ddp"] if ranks > 1 else [])]
+    for s in all_sets:
+        args += ["--set", s]
+    e1._run(e1._physopt(ranks, [*args, *(extra or [])]), log)
+    new = [d for d in runs.glob("*") if d not in before and d.is_dir()]
+    if len(new) != 1:
+        raise RuntimeError(f"expected one new run directory under {runs}, found {new}")
+    return new[0]
+
+
+def gpu_apps() -> list[str]:
+    """Compute processes on the GPU right now (recorded before / after each L4 run: contention)."""
+    try:
+        r = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,process_name,used_memory",
+                "--format=csv,noheader",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return [x.strip() for x in r.stdout.splitlines() if x.strip()]
+    except (OSError, subprocess.SubprocessError):
+        return ["nvidia-smi unavailable"]
+
+
+# ---------------------------------------------------------------------------------------------
+# reading runs
+# ---------------------------------------------------------------------------------------------
+def metrics_rows(run_dir: Path) -> list[dict[str, Any]]:
+    return [json.loads(x) for x in (run_dir / "metrics.jsonl").read_text().splitlines() if x]
+
+
+def source_for(config: str, sets: list[str]):
+    from physopt.experiments import driver
+    from physopt.experiments import models as model_registry
+
+    spec = load_spec(config, sets)
+    info = model_registry.model_info(spec.model.name)
+    return driver.SOURCE_FACTORIES[spec.data.kind](spec, info.vocab)
+
+
+def next_ids(ckpt: Path, config: str, sets: list[str]) -> dict[int, list[int]]:
+    """Per rank: the global batch the restored data cursor would hand out next."""
+    from physopt.runtime.checkpoint import load_rank_state, read_manifest
+
+    out = {}
+    for r in sorted(int(k) for k in read_manifest(ckpt)["rank_state"]):
+        src = source_for(config, sets)
+        src.load_state_dict(load_rank_state(ckpt, r)["data_cursor"])
+        out[r] = [int(x) for x in src.peek_global_batch()]
+    return out
+
+
+def fresh_ids(config: str, sets: list[str], step: int) -> list[int]:
+    """Absolute reference: global batch ``step`` (0-based) of a fresh data stream."""
+    src = source_for(config, sets)
+    for _ in range(step):
+        src.next_global_batch()
+    return [int(x) for x in src.peek_global_batch()]
+
+
+def soap_refresh_counts(ckpt: Path) -> dict[str, int]:
+    """Per SOAP matrix: the optimizer's own update counter. EO v0.5.0 SOAP has no refresh interval: every
+    step accumulates the Kronecker factors and recomputes the eigenbasis (eigh on the first, QR power
+    iteration after), so this counter is the number of eigenbasis refreshes. Owner-private state of every rank."""
+    from physopt.runtime.checkpoint import load_rank_state, read_manifest
+
+    m = read_manifest(ckpt)
+    out: dict[str, int] = {}
+    for r in sorted(int(k) for k in m["rank_state"]):
+        opt = load_rank_state(ckpt, r).get("optimizer") or {}
+        tensors = opt.get("tensors") or {}
+        soap = {k.split("/")[1] for k in tensors if k.endswith("/Q_L")}
+        for name, sc in (opt.get("scalars") or {}).items():
+            if name in soap:
+                out[name] = int(sc["step"])
+    return out
+
+
+def module_tensors(ckpt: Path, needle: str) -> dict[str, Any]:
+    from physopt.runtime.checkpoint import load_tensors, read_manifest
+
+    keys = [k for k in read_manifest(ckpt)["tensors"] if k.startswith("module/") and needle in k]
+    return load_tensors(ckpt, keys) if keys else {}
+
+
+def step_checkpoint(run_dir: Path, step: int) -> Path:
+    from physopt.runtime.checkpoint import is_complete
+
+    ck = run_dir / "checkpoints" / f"step-{step:06d}"
+    if not is_complete(ck):
+        raise RuntimeError(f"no complete checkpoint {ck}")
+    return ck
+
+
+def routing_rows_ok(run_dir: Path, last: int) -> dict[str, Any]:
+    """Every executed step 1..last has an accepted row with a passing count check (sum_e n_e = k N per layer)."""
+    rows = [r for r in metrics_rows(run_dir) if r.get("accepted")]
+    steps = [int(r["step"]) for r in rows]
+    checks = [r.get("routing_check") or {} for r in rows]
+    ok = [
+        bool(c.get("ok"))
+        and int(c.get("k_times_n", -1)) == int(c.get("k", 0)) * int(c.get("n_tokens", -1))
+        and all(int(s) == int(c["k_times_n"]) for s in c.get("layer_sums", []))
+        and len(c.get("layer_sums", [])) > 0
+        for c in checks
+    ]
+    return {
+        "steps_complete": steps == list(range(1, last + 1)),
+        "all_ok": all(ok) and len(ok) == last,
+    }
+
+
+def loss_trend(run_dir: Path, n: int = 10) -> dict[str, Any]:
+    ls = e1.losses(run_dir)
+    vals = [ls[s] for s in sorted(ls)]
+    finite = all(math.isfinite(v) for v in vals)
+    first = sum(vals[:n]) / max(1, len(vals[:n]))
+    last = sum(vals[-n:]) / max(1, len(vals[-n:]))
+    return {
+        "finite": finite,
+        "mean_first": first,
+        "mean_last": last,
+        "decreased": finite and last < first,
+    }
+
+
+def segments(run_dir: Path, skip: int) -> dict[str, float]:
+    rows = [r for r in metrics_rows(run_dir) if r.get("accepted") and int(r["step"]) > skip]
+    out: dict[str, float] = {}
+    for r in rows:
+        for k, v in (r.get("times") or {}).items():
+            out[k] = out.get(k, 0.0) + float(v)
+    return {k: v / max(1, len(rows)) for k, v in out.items()}
+
+
+# ---------------------------------------------------------------------------------------------
+# in-process assembly (exactly the driver's build sequence, single process)
+# ---------------------------------------------------------------------------------------------
+def assemble_spec(config: str, sets: list[str], device: str | None = None, source=None):
+    import torch
+
+    from physopt.experiments import assemble, driver
+    from physopt.experiments import models as model_registry
+    from physopt.runtime.dist import DistEnv, apply_determinism
+
+    spec = load_spec(config, sets)
+    apply_determinism(
+        spec.runtime.deterministic
+    )  # as run_training: precision flags (+ determinism)
+    dev = torch.device(device or spec.runtime.device)
+    env = DistEnv(device=dev)
+    driver.seed_rank(spec.experiment.seed, 0)
+    info = model_registry.model_info(spec.model.name)
+    adapter = assemble.build_adapter(spec, seed=spec.experiment.seed, device=dev)
+    if source is None:
+        source = driver.SOURCE_FACTORIES[spec.data.kind](spec, info.vocab)
+    optimizer = assemble.build_optimizer_for(spec, adapter, env)
+    asm = assemble.build_runner(spec, env, adapter, source, optimizer, driver.runner_config(spec))
+    return spec, env, adapter, asm
+
+
+# ---------------------------------------------------------------------------------------------
+# stock vs adapter (protected)
+# ---------------------------------------------------------------------------------------------
+def _stock_classes() -> dict[str, Any]:
+    # directly from upstream: the stock side must not go through physopt.optim
+    from emerging_optimizers.legacy_soap import SOAP
+    from emerging_optimizers.orthogonalized_optimizers import Muon
+    from emerging_optimizers.shampoo import KlShampoo, KlSoapV3, Shampoo
+
+    return {
+        "muon_eo_stock": Muon,
+        "soap_eo_stock": SOAP,
+        "shampoo_eo_stock": Shampoo,
+        "kl_shampoo_eo_stock": KlShampoo,
+        "kl_soap_v3_eo_stock": KlSoapV3,
+    }
+
+
+def stock_optimizers(spec, adapter) -> list[tuple[Any, float]]:
+    """The upstream classes constructed directly on ``adapter``: the EO class on the hidden matrices with the
+    configured constructor arguments, ``torch.optim.AdamW`` (decay / no-decay groups) on the rest. Returns
+    ``[(optimizer, lr scale relative to the Runner's LR)]``."""
+    import torch
+
+    from physopt.models.spec import decay_groups
+    from physopt.optim import grouping
+
+    o = spec.optimizer
+    if o.name == "adamw_torch":
+        matrix, adamw = [], adapter.names()
+    else:
+        matrix, adamw = grouping.partition(adapter, dict(o.roles) if o.roles else None)
+    out: list[tuple[Any, float]] = []
+    if matrix:
+        kw = {
+            k: (tuple(v) if isinstance(v, (list, tuple)) else v) for k, v in dict(o.matrix).items()
+        }
+        cls = _stock_classes()[o.name]
+        out.append((cls([adapter.parameter(n) for n in matrix], **kw), kw["lr"] / o.lr))
+    keep = set(adamw)
+    groups = [
+        {
+            "params": [adapter.parameter(n) for n in gs.params if n in keep],
+            "weight_decay": gs.weight_decay,
+        }
+        for gs in decay_groups(adapter, o.weight_decay, o.decay_rule, tuple(o.no_decay_names))
+    ]
+    out.append(
+        (
+            torch.optim.AdamW(
+                [g for g in groups if g["params"]], lr=o.lr, betas=tuple(o.betas), eps=o.eps
+            ),
+            1.0,
+        )
+    )
+    return out
+
+
+def _compare_tensors(a: dict[str, Any], b: dict[str, Any], acc: dict[str, Any]) -> None:
+    import torch
+
+    if set(a) != set(b):
+        acc["mismatch"].append(f"keys {sorted(a)[:4]} vs {sorted(b)[:4]}")
+        acc["structure_ok"] = False
+        return
+    for k, x in a.items():
+        y = b[k]
+        if isinstance(x, torch.Tensor):
+            if x.dtype != y.dtype or x.shape != y.shape:
+                acc["mismatch"].append(f"{k}: dtype/shape")
+                acc["structure_ok"] = False
+                continue
+            acc["n"] += 1
+            if not torch.equal(x, y):
+                d = float((x.double() - y.double()).abs().max())
+                acc["max_abs"] = max(acc["max_abs"], d)
+                if len(acc["mismatch"]) < 6:
+                    acc["mismatch"].append(f"{k}: max abs {d:.3e}")
+        elif x != y:
+            acc["structure_ok"] = False
+            acc["mismatch"].append(f"{k}: {x!r} vs {y!r}")
+
+
+def _stock_state(adapter, opts) -> dict[str, dict[str, Any]]:
+    by_id = {id(p): n for n, p in adapter.named_parameters()}
+    out: dict[str, dict[str, Any]] = {}
+    for opt, _ in opts:
+        for p, e in opt.state.items():
+            if e:
+                out[by_id[id(p)]] = dict(e)
+    return out
+
+
+def _composite_state(adapter, comp) -> dict[str, dict[str, Any]]:
+    flat = comp.all_params()
+    by_id = {id(p): n for n, p in adapter.named_parameters()}
+    return {by_id[id(flat[i])]: dict(e) for i, e in comp.state_dict()["state"].items() if e}
+
+
+def _side_diff(a_adapter, a_state, b_adapter, b_state) -> dict[str, Any]:
+    acc: dict[str, Any] = {"n": 0, "max_abs": 0.0, "mismatch": [], "structure_ok": True}
+    pa = {n: p.detach() for n, p in a_adapter.named_parameters()}
+    pb = {n: p.detach() for n, p in b_adapter.named_parameters()}
+    _compare_tensors(
+        {f"param/{n}": t for n, t in pa.items()}, {f"param/{n}": t for n, t in pb.items()}, acc
+    )
+    if set(a_state) != set(b_state):
+        acc["structure_ok"] = False
+        acc["mismatch"].append("state entries differ")
+    for n in sorted(set(a_state) & set(b_state)):
+        _compare_tensors(
+            {f"state/{n}/{k}": v for k, v in a_state[n].items()},
+            {f"state/{n}/{k}": v for k, v in b_state[n].items()},
+            acc,
+        )
+    acc["bitwise"] = acc["structure_ok"] and acc["max_abs"] == 0.0 and not acc["mismatch"]
+    acc["n_state_entries"] = len(a_state)
+    return acc
+
+
+def stock_vs_adapter(config: str, sets: list[str], steps: int) -> dict[str, Any]:
+    """Real training through the assembled Runner (adapter / composite path, W=1). At every optimizer step the
+    Runner's post-clip gradients and its LR are handed to two copies of the model updated by the upstream
+    classes constructed directly (stock and stock floor). After each step, parameters and every optimizer
+    state tensor / scalar of adapter vs stock and stock vs stock floor are compared."""
+    from physopt.experiments import assemble
+
+    sets = steps_sets(config, sets, steps)
+    spec, env, adapter, asm = assemble_spec(config, sets)
+    runner, comp = asm.runner, asm.optimizer
+    sides = []
+    for _ in range(2):
+        a = assemble.build_adapter(spec, seed=spec.experiment.seed, device=env.device)
+        sides.append((a, stock_optimizers(spec, a)))
+    init_equal = all(
+        _side_diff(adapter, {}, a, {})["bitwise"] for a, _ in sides
+    )  # identical initial weights
+    orig_step = comp.step
+
+    def mirrored(closure=None):
+        lr = runner.schedule.lr(runner.clock.committed_main_tokens)  # the LR of the step in flight
+        grads = [p.grad for p in adapter.params]
+        for a, opts in sides:
+            for p, g in zip(a.params, grads, strict=True):
+                p.grad = None if g is None else g.detach().clone()
+            for opt, scale in opts:
+                for grp in opt.param_groups:
+                    grp["lr"] = lr * scale
+                opt.step()
+            for p in a.params:
+                p.grad = None
+        return orig_step() if closure is None else orig_step(closure)
+
+    comp.step = mirrored  # type: ignore[method-assign]
+    per_step = []
+    for i in range(steps):
+        res = runner.train_step()
+        (s1, o1), (s2, o2) = sides
+        ad = _side_diff(adapter, _composite_state(adapter, comp), s1, _stock_state(s1, o1))
+        fl = _side_diff(s1, _stock_state(s1, o1), s2, _stock_state(s2, o2))
+        per_step.append(
+            {
+                "step": i + 1,
+                "accepted": bool(res.accepted),
+                "loss": float(res.loss),
+                "adapter_vs_stock": {
+                    k: ad[k]
+                    for k in (
+                        "bitwise",
+                        "max_abs",
+                        "n",
+                        "n_state_entries",
+                        "mismatch",
+                        "structure_ok",
+                    )
+                },
+                "stock_vs_floor": {k: fl[k] for k in ("bitwise", "max_abs", "n", "structure_ok")},
+            }
+        )
+    n_params = len(adapter.params)
+    return {
+        "config": config,
+        "sets": sets,
+        "optimizer": spec.optimizer.name,
+        "model": spec.model.name,
+        "device": str(env.device),
+        "steps": steps,
+        "initial_weights_equal": init_equal,
+        "n_params": n_params,
+        "per_step": per_step,
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# grouping (protected)
+# ---------------------------------------------------------------------------------------------
+_HIDDEN_MATRIX = re.compile(r"\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)\.weight$")
+
+
+def expected_matrix_names(spec, adapter) -> list[str]:
+    """Independent statement of who belongs to the matrix optimizer.
+
+    Dense / common MoE: the two-dimensional attention and MLP / expert projections by parameter path (not the
+    adapter's roles or physopt.optim.grouping); embeddings, the tied head, norms and routers stay on AdamW.
+    Reference: tfg's own ``optim.parameter_groups`` of the vendored model and ``PARTITIONS[partition]``.
+    """
+    from physopt.experiments import models as model_registry
+
+    o = spec.optimizer
+    info = model_registry.model_info(spec.model.name)
+    if o.name in ("adamw", "adamw_torch"):
+        return []
+    names = {id(p): n for n, p in adapter.named_parameters()}
+    if info.kind == model_registry.REFERENCE:
+        from physopt.models.reference_moe import tfg
+
+        t = tfg()
+        kinds = t.optim.PARTITIONS[spec.reference.partition]
+        groups = t.optim.parameter_groups(adapter.model)
+        return sorted(
+            names[id(p)] for g, ps in groups.items() if kinds.get(g) == "muon" for p in ps
+        )
+    return sorted(
+        n for n, p in adapter.named_parameters() if p.ndim == 2 and _HIDDEN_MATRIX.search(n)
+    )
+
+
+def grouping_check(config: str, sets: list[str]) -> dict[str, Any]:
+    from physopt.experiments import assemble, driver
+    from physopt.experiments import models as model_registry
+    from physopt.runtime.data import SyntheticSource
+    from physopt.runtime.dist import DistEnv
+
+    spec = load_spec(config, sets)
+    info = model_registry.model_info(spec.model.name)
+    adapter = assemble.build_adapter(spec, seed=spec.experiment.seed, device="cpu")
+    env = DistEnv()
+    comp = assemble.build_optimizer_for(spec, adapter, env)
+    groups: list[dict[str, Any]] = []
+    if comp is None:  # legacy ``adamw``: the Runner's own AdamW over the recipe's groups
+        src = SyntheticSource(
+            vocab_size=info.vocab,
+            sequence_length=spec.data.sequence_length,
+            global_batch_sequences=spec.data.global_batch_sequences,
+            num_sequences=4 * spec.data.global_batch_sequences,
+            seed=0,
+            min_valid_fraction=0.5,
+        )
+        asm = assemble.build_runner(spec, env, adapter, src, None, driver.runner_config(spec))
+        for i, g in enumerate(asm.runner.optimizer.param_groups):
+            groups.append(
+                {
+                    "part": "adamw",
+                    "name": str(g.get("group_name", i)),
+                    "params": list(g["params"]),
+                    "wd": float(g["weight_decay"]),
+                }
+            )
+    else:
+        for part in comp.parts:
+            for i, g in enumerate(part.opt.param_groups):
+                groups.append(
+                    {
+                        "part": part.kind,
+                        "name": str(g.get("group_name", i)),
+                        "params": list(g["params"]),
+                        "wd": float(g.get("weight_decay", 0.0)),
+                    }
+                )
+    names = {id(p): n for n, p in adapter.named_parameters()}
+    model_params = {id(p): p for p in adapter.model.parameters() if p.requires_grad}
+    count = Counter(id(p) for g in groups for p in g["params"])
+    duplicated = sorted(names.get(i, "?") for i, c in count.items() if c != 1)
+    missing = sorted(names.get(i, "?") for i in set(model_params) - set(count))
+    extra = sorted(names.get(i, "?") for i in set(count) - set(model_params))
+    numel_groups = sum(p.numel() for g in groups for p in g["params"])
+    numel_model = sum(p.numel() for p in model_params.values())
+    total = int(assemble.parameter_counts(adapter, spec)["total"])
+    matrix = sorted(names[id(p)] for g in groups if g["part"] == "matrix" for p in g["params"])
+    expected = expected_matrix_names(spec, adapter)
+    decay_bad = sorted(
+        names[id(p)]
+        for g in groups
+        if g["part"] == "adamw"
+        for p in g["params"]
+        if (p.ndim < 2) != (g["wd"] == 0.0)
+    )
+    return {
+        "config": config,
+        "sets": list(sets),
+        "model": spec.model.name,
+        "optimizer": spec.optimizer.name,
+        "partition": spec.reference.partition if info.kind == model_registry.REFERENCE else None,
+        "groups": [
+            {
+                "part": g["part"],
+                "name": g["name"],
+                "n": len(g["params"]),
+                "numel": sum(p.numel() for p in g["params"]),
+                "wd": g["wd"],
+            }
+            for g in groups
+        ],
+        "n_unique_params": len(model_params),
+        "duplicated": duplicated,
+        "missing": missing,
+        "extra": extra,
+        "numel_groups": numel_groups,
+        "numel_model": numel_model,
+        "total_parameters": total,
+        "n_matrix": len(matrix),
+        "matrix_equals_expected": matrix == expected,
+        "matrix_not_expected": sorted(set(matrix) - set(expected))[:8],
+        "expected_not_matrix": sorted(set(expected) - set(matrix))[:8],
+        "decay_rule_violations": decay_bad[:8],
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# recipes kept apart (protected)
+# ---------------------------------------------------------------------------------------------
+_RECIPE_PROBE = r"""
+import json, sys
+from pathlib import Path
+from physopt.experiments import e2_m2 as E
+spec, env, adapter, asm = E.assemble_spec(sys.argv[1], [], device="cpu")
+vendor = str(E.VENDOR_DIR.resolve())
+loaded = sorted(
+    m for m, mod in list(sys.modules.items())
+    if (getattr(mod, "__file__", None) or "").startswith(vendor) or m == "tfg" or m.startswith("tfg.")
+)
+files = sorted({str(Path(sys.modules[m].__file__).resolve()) for m in loaded if getattr(sys.modules[m], "__file__", None)})
+print("E2-RECIPE " + json.dumps({"identity": asm.identity, "vendor_modules": loaded, "vendor_files": files[:5]}, default=str))
+"""
+
+
+def recipe_probe(config: str) -> dict[str, Any]:
+    """In a fresh interpreter: assemble ``config`` and list every module loaded from the vendor checkout."""
+    r = subprocess.run(
+        [sys.executable, "-c", _RECIPE_PROBE, config],
+        check=False,
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "OMP_NUM_THREADS": "2"},
+    )
+    line = next((x for x in r.stdout.splitlines() if x.startswith("E2-RECIPE ")), None)
+    if r.returncode != 0 or line is None:
+        return {"ok": False, "returncode": r.returncode, "stderr": r.stderr[-2000:]}
+    return {"ok": True, **json.loads(line[len("E2-RECIPE ") :])}
+
+
+def vendor_head() -> str:
+    r = subprocess.run(
+        ["git", "-C", str(VENDOR_DIR), "rev-parse", "HEAD"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return r.stdout.strip()
+
+
+# ---------------------------------------------------------------------------------------------
+# clipping (protected)
+# ---------------------------------------------------------------------------------------------
+class _PreClipSnapshot:
+    """A research module registered first: ``after_backward`` sees the reduced, pre-clip gradients."""
+
+    name = "e2_pre_clip_snapshot"
+
+    def __init__(self) -> None:
+        self.grads: list[Any] | None = None
+
+    def state_dict(self) -> dict[str, Any]:
+        return {}
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        return None
+
+    def rank_state_dict(self) -> dict[str, Any]:
+        return {}
+
+    def load_rank_state_dict(self, state: dict[str, Any]) -> None:
+        return None
+
+    def after_backward(self, runner: Any, ctx: Any) -> None:
+        self.grads = [
+            None if p.grad is None else p.grad.detach().clone() for p in runner.adapter.params
+        ]
+
+    def after_commit(self, runner: Any, ctx: Any) -> None:
+        return None
+
+
+def clip_check(config: str, sets: list[str], rule: str, steps: int) -> dict[str, Any]:
+    """Assembled Runner (W=1). Per step: pre-clip gradients (first module), post-clip gradients (at the
+    optimizer step) and the logged norms. The units (which parameters share one norm, at which threshold)
+    are stated independently of the clip code: the global rule = every parameter at ``optimizer.clip_norm``;
+    the reference rule = each optimizer's parameters at that optimizer's threshold. Per unit the expected
+    norm is torch's FP32 total norm of the pre-clip gradients of exactly that unit (the primitive both tfg
+    and the Runner use), the coefficient ``min(1, c / (norm + 1e-6))``; the FP64 norm is recorded as a
+    sanity bound (FP32 accumulation over large tensors on CPU is good to ~1e-3, not 1e-7)."""
+    import torch
+
+    sets = steps_sets(config, sets, steps)
+    spec, _env, adapter, asm = assemble_spec(config, sets)
+    runner = asm.runner
+    names = [n for n, _ in adapter.named_parameters()]
+    index = {n: i for i, n in enumerate(names)}
+    snap = _PreClipSnapshot()
+    runner.modules.insert(0, snap)
+    post: dict[str, Any] = {}
+    opt = runner.optimizer
+    orig_step = opt.step
+
+    def capture(closure=None):
+        post["grads"] = [
+            None if p.grad is None else p.grad.detach().clone() for p in adapter.params
+        ]
+        return orig_step() if closure is None else orig_step(closure)
+
+    opt.step = capture  # type: ignore[method-assign]
+
+    # the units the rule should use, stated independently of the clip hook
+    if rule == "global":
+        units = {"global": (names, float(spec.optimizer.clip_norm))}
+        hook_units = None
+    else:
+        r = spec.reference
+        comp = asm.optimizer
+        if comp is None:  # legacy AdamW: one optimizer, one unit
+            units = {"adamw": (names, float(r.adamw_clip))}
+        else:
+            by_id = {id(p): n for n, p in adapter.named_parameters()}
+            units = {}
+            for part in comp.parts:
+                key = "adamw" if part.kind == "adamw" else "matrix"
+                thr = float(r.adamw_clip) if key == "adamw" else float(r.muon_clip)
+                units[key] = ([by_id[id(p)] for p in part.params], thr)
+        hook = next(m for m in runner.modules if getattr(m, "name", "") == "reference_clip").hook
+        hook_units = {u.name: (sorted(u.params), float(u.clip_norm)) for u in hook.units}
+
+    per_step = []
+    for i in range(steps):
+        post.clear()
+        snap.grads = None
+        res = runner.train_step()
+        pre = snap.grads
+        rec: dict[str, Any] = {"step": i + 1, "accepted": bool(res.accepted)}
+        if not res.accepted or pre is None or "grads" not in post:
+            per_step.append(rec)
+            continue
+        got = post["grads"]
+        logged = asm.routing.metrics() if asm.routing is not None else {}
+        for u, (members, thr) in units.items():
+            idx = [index[n] for n in members if pre[index[n]] is not None]
+            norm64 = math.sqrt(sum(float(pre[j].double().pow(2).sum()) for j in idx))
+            # the norm the rule prescribes, computed with torch's FP32 primitive over the stated unit
+            norm = float(torch.nn.utils.get_total_norm([pre[j] for j in idx], 2.0)) if idx else 0.0
+            coef = min(1.0, thr / (norm + 1e-6))
+            worst = 0.0
+            unchanged = True
+            for j in idx:
+                want = pre[j].double() * coef
+                diff = float((got[j].double() - want).abs().max())
+                scale = float(want.abs().max()) or 1.0
+                worst = max(worst, diff / scale)
+                unchanged = unchanged and torch.equal(got[j], pre[j])
+            if rule == "global":
+                lg_norm, lg_coef = float(res.grad_norm), float(res.clip_coef)
+            else:
+                lg_norm = logged.get(f"clip/{u}/grad_norm")
+                lg_coef = logged.get(f"clip/{u}/coef")
+            rec[u] = {
+                "norm": norm,
+                "norm_fp64": norm64,
+                "fp32_vs_fp64_rel": abs(norm - norm64) / max(norm64, 1e-30),
+                "coef": coef,
+                "binds": coef < 1.0,
+                "post_rel_err": worst,
+                "unchanged_when_not_binding": unchanged if coef == 1.0 else None,
+                "logged_norm": lg_norm,
+                "logged_coef": lg_coef,
+                "logged_norm_rel_err": None
+                if lg_norm is None
+                else abs(lg_norm - norm) / max(norm, 1e-30),
+            }
+        per_step.append(rec)
+    return {
+        "config": config,
+        "sets": sets,
+        "rule": rule,
+        "units": {u: {"n_params": len(m), "threshold": t} for u, (m, t) in units.items()},
+        "hook_units_match": None
+        if hook_units is None
+        else {u: (sorted(m), t) for u, (m, t) in units.items()} == hook_units,
+        "all_params_covered": sorted(n for m, _ in units.values() for n in m) == sorted(names),
+        "per_step": per_step,
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# in-process GPU resume (protected)
+# ---------------------------------------------------------------------------------------------
+def inprocess_resume(config: str, sets: list[str], k: int, work: Path) -> dict[str, Any]:
+    """One process: Runner A trains ``k`` steps and is saved; Runner B is assembled afresh and loads that
+    checkpoint; both train ``k`` more steps; their final checkpoints are compared item by item.
+
+    This is the resume exactness of the framework (everything needed to continue is saved and restored)
+    without the confound of a fresh process: on the L4, a process that has not yet run training steps can
+    produce 1-ulp different FP32 GEMM results for identical inputs (found while designing E-2 with SOAP:
+    identical restored state and gradients, a process warmed by two training steps reproduces the
+    continuous run bit for bit), which SOAP-type optimizers then amplify (T-0005 section 1)."""
+    from physopt.experiments.compare import compare_states
+    from physopt.runtime.checkpoint import load_checkpoint, load_rank_state, save_checkpoint
+    from physopt.runtime.dist import apply_determinism
+
+    sets = steps_sets(config, sets, 2 * k)
+    spec = load_spec(config, sets)
+    determinism = apply_determinism(spec.runtime.deterministic)
+    work.mkdir(parents=True, exist_ok=True)
+    _, _, _a, asm_a = assemble_spec(config, sets)
+    first = [asm_a.runner.train_step() for _ in range(k)]
+    save_checkpoint(asm_a.runner, work / "split")
+    # A runs to the end first, then B is assembled and restored: the process-global RNG is never shared
+    # between interleaved steps of the two Runners
+    la = [(bool(r.accepted), float(r.loss)) for r in (asm_a.runner.train_step() for _ in range(k))]
+    save_checkpoint(asm_a.runner, work / "continuous")
+    _, _, _b, asm_b = assemble_spec(config, sets)
+    verification = load_checkpoint(asm_b.runner, work / "split")
+    lb = [(bool(r.accepted), float(r.loss)) for r in (asm_b.runner.train_step() for _ in range(k))]
+    save_checkpoint(asm_b.runner, work / "restored")
+    rep = compare_states(work / "continuous", work / "restored")
+    rep.pop("items", None)
+    return {
+        "config": config,
+        "sets": sets,
+        "k": k,
+        "determinism": determinism,
+        "first_k_accepted": all(r.accepted for r in first),
+        "verification_ok": bool(verification["ok"]),
+        "losses_continuous": la,
+        "losses_restored": lb,
+        "losses_equal": la == lb,
+        "compare": e1._slim(rep),
+        "module_private_state_equal": load_rank_state(work / "continuous", 0)["modules"]
+        == load_rank_state(work / "restored", 0)["modules"],
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# arms
+# ---------------------------------------------------------------------------------------------
+def _model_rel_l2(cmp_items: list[dict[str, Any]]) -> float:
+    model = [i for i in cmp_items if i["key"].startswith("model/")]
+    return max(float(i.get("rel_l2", 0.0)) for i in model) if model else float("inf")
+
+
+def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
+    from physopt.experiments.compare import compare_states
+    from physopt.runtime.checkpoint import load_rank_state, read_manifest
+
+    arm = ARMS[name]
+    adir = out / name
+    adir.mkdir(parents=True, exist_ok=True)
+    log = adir / "commands.log"
+    runs = runs_root / "e2" / name
+    t0 = time.time()
+    res: dict[str, Any] = {"arm": name, "commit": e1._commit(exclude=out), "started": t0}
+    sha = res["commit"]["sha"]
+    kind = arm["kind"]
+    os.chdir(REPO)  # relative data manifests resolve against the repository root
+
+    if kind == "pytest":
+        xml = adir / "junit.xml"
+        cmd = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *CONTRACT_TESTS,
+            f"--junitxml={xml}",
+        ]
+        try:
+            e1._run(cmd, log)
+            rc = 0
+        except RuntimeError:
+            rc = 1
+        root = ET.parse(xml).getroot()
+        suites = [root] if root.tag == "testsuite" else list(root)
+        res["pytest"] = {
+            k: sum(int(s.get(k, 0)) for s in suites)
+            for k in ("tests", "failures", "errors", "skipped")
+        }
+        res["pytest"]["returncode"] = rc
+
+    elif kind == "stock_adapter":
+        res["cases"] = {}
+        import gc
+
+        import torch
+
+        for opt_name in OPTIMIZERS:
+            cfg, sets = _sa_case(arm["device"], opt_name)
+            res["cases"][opt_name] = stock_vs_adapter(cfg, sets, SA_STEPS)
+            gc.collect()  # three model copies per case: free them before the next one
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    elif kind == "grouping":
+        res["cases"] = {k: grouping_check(c, s) for k, (c, s) in GROUP_CASES.items()}
+
+    elif kind == "recipes":
+        res["common"] = recipe_probe(ready("cpu_moe_tiny32k_hash_adamw_torch"))
+        res["common_top2"] = recipe_probe(ready("cpu_moe_tiny32k_top2_adamw_torch"))
+        res["reference"] = recipe_probe(ready("cpu_ref_tiny_adamw"))
+        res["vendor_head"] = vendor_head()
+
+    elif kind == "owner":
+        res["cases"] = {}
+        for case, (cfg, sets, tol) in OWNER_CASES.items():
+            s = steps_sets(cfg, sets, OWNER_STEPS)
+            one = train(cfg, 1, runs / case, log, s)
+            two = train(cfg, 2, runs / case, log, s)
+            c1, c2 = e1.final_checkpoint(one), e1.final_checkpoint(two)
+            rep = compare_states(c1, c2)
+            m2 = read_manifest(c2)
+            comp2 = (m2.get("optimizer") or {}).get("composite") or {}
+            owners = sorted(
+                {int(v) for v in ((comp2.get("owners") or {}).get("table") or {}).values()}
+            )
+            l1, l2 = e1.losses(one), e1.losses(two)
+            exp = [
+                i for i in rep["items"] if i["key"].startswith("module/") and "exposure" in i["key"]
+            ]
+            private = {
+                r: bool((load_rank_state(c2, r).get("optimizer") or {}).get("tensors"))
+                for r in (0, 1)
+            }
+            res["cases"][case] = {
+                "runs": [str(one), str(two)],
+                "tolerance": tol,
+                "world_sizes": [read_manifest(c1)["world_size"], m2["world_size"]],
+                "model_rel_l2_max": _model_rel_l2(rep["items"]),
+                "shapes_dtypes_equal": all(
+                    i["shape_equal"] and i["dtype_equal"]
+                    for i in rep["items"]
+                    if i["key"].startswith("model/")
+                ),
+                "loss_steps": [sorted(l1), sorted(l2)],
+                "loss_rel_diff_max": max(abs(l1[k] - l2[k]) / max(abs(l1[k]), 1e-30) for k in l1)
+                if l1 and set(l1) == set(l2)
+                else float("inf"),
+                "owner_ranks": owners,
+                "private_state_on_rank": private,
+                "is_matrix_optimizer": "adamw_torch" not in case,
+                "exposure_max_abs": max((float(i.get("max_abs", 0.0)) for i in exp), default=None),
+                "evidence": [
+                    e1.evidence_check(d, resumed=False, last=OWNER_STEPS, commit=sha, gpu=False)
+                    for d in (one, two)
+                ],
+            }
+
+    elif kind == "owner_resume":
+        res["cases"] = {}
+        for case, (cfg, sets) in OWNER_RESUME_CASES.items():
+            s = steps_sets(cfg, sets, OWNER_STEPS)
+            cont = train(cfg, 2, runs / case, log, s)
+            first = train(cfg, 2, runs / case, log, s, ["--stop-after-steps", str(OWNER_SPLIT)])
+            resumed = train(cfg, 2, runs / case, log, s, ["--resume", str(first)])
+            cc, cf, cr = (
+                e1.final_checkpoint(cont),
+                e1.final_checkpoint(first),
+                e1.final_checkpoint(resumed),
+            )
+            rep = compare_states(cc, cr)
+            rep.pop("items", None)
+            ids_c, ids_r = next_ids(cc, cfg, s), next_ids(cr, cfg, s)
+            expected = fresh_ids(cfg, s, OWNER_STEPS)
+            mods = all(
+                load_rank_state(cc, r)["modules"] == load_rank_state(cr, r)["modules"]
+                for r in (0, 1)
+            )
+            res["cases"][case] = {
+                "runs": [str(cont), str(first), str(resumed)],
+                "compare": e1._slim(rep),
+                "exact": e1._exact_checks(rep),
+                "module_private_state_equal": mods,
+                "next_ids_equal": ids_c == ids_r,
+                "next_ids_absolute_ok": all(
+                    v == expected for v in [*ids_c.values(), *ids_r.values()]
+                )
+                and len(ids_r) == 2,
+                "split_steps": e1._read_steps(cf),
+                "cursor_steps": {
+                    "continuous": e1.cursor_steps(cc),
+                    "first": e1.cursor_steps(cf),
+                    "resumed": e1.cursor_steps(cr),
+                },
+                "evidence": [
+                    e1.evidence_check(cont, resumed=False, last=OWNER_STEPS, commit=sha, gpu=False),
+                    e1.evidence_check(
+                        first, resumed=False, last=OWNER_SPLIT, commit=sha, gpu=False, stopped=True
+                    ),
+                    e1.evidence_check(
+                        resumed,
+                        resumed=True,
+                        first=OWNER_SPLIT + 1,
+                        last=OWNER_STEPS,
+                        commit=sha,
+                        gpu=False,
+                    ),
+                ],
+            }
+
+    elif kind == "routing":
+        res["cases"] = {}
+        for case, (cfg, sets, variants) in ROUTE_CASES.items():
+            dirs = {}
+            for ranks, mb in variants:
+                s = steps_sets(
+                    cfg,
+                    [*sets, f"runtime.microbatch_size={mb}", "protocol.checkpoint_every=1"],
+                    ROUTE_STEPS,
+                )
+                dirs[f"w{ranks}_mb{mb}"] = train(cfg, ranks, runs / case, log, s)
+            tables = {
+                v: [
+                    module_tensors(step_checkpoint(d, st), "exposure")
+                    for st in range(1, ROUTE_STEPS + 1)
+                ]
+                for v, d in dirs.items()
+            }
+            ref = next(iter(tables))
+            equal_steps = []
+            for st in range(ROUTE_STEPS):
+                a = tables[ref][st]
+                equal_steps.append(
+                    all(
+                        set(tables[v][st]) == set(a)
+                        and all(bool((tables[v][st][k] == a[k]).all()) for k in a)
+                        for v in tables
+                    )
+                    and len(a) > 0
+                )
+            # per-step increments of the committed table: every layer adds exactly k * N_t
+            incr_ok = {}
+            for v, d in dirs.items():
+                n_tok = {
+                    int(r["step"]): int(r["n_tokens"]) for r in metrics_rows(d) if r.get("accepted")
+                }
+                k = int(next(r for r in metrics_rows(d) if r.get("accepted"))["routing_check"]["k"])
+                prev = None
+                ok = True
+                for st in range(ROUTE_STEPS):
+                    (t,) = tables[v][st].values()
+                    inc = t if prev is None else t - prev
+                    ok = ok and all(float(x) == k * n_tok[st + 1] for x in inc.sum(dim=1).tolist())
+                    prev = t
+                incr_ok[v] = ok
+            res["cases"][case] = {
+                "runs": {v: str(d) for v, d in dirs.items()},
+                "tables_equal_every_step": equal_steps,
+                "increments_equal_k_times_n": incr_ok,
+                "routing_rows": {v: routing_rows_ok(d, ROUTE_STEPS) for v, d in dirs.items()},
+                "evidence": {
+                    v: e1.evidence_check(d, resumed=False, last=ROUTE_STEPS, commit=sha, gpu=False)
+                    for v, d in dirs.items()
+                },
+            }
+
+    elif kind == "clip":
+        res["cases"] = {
+            k: clip_check(c, s, rule, CLIP_STEPS) for k, (c, s, rule) in CLIP_CASES.items()
+        }
+
+    elif kind == "l4_resume":
+        cfg, sets = L4_RESUME_ARMS[name]
+        s = steps_sets(cfg, sets, RESUME_STEPS)
+        res["gpu_apps_before"] = gpu_apps()
+        reps = [train(cfg, 1, runs, log, s) for _ in range(2)]
+        first = train(cfg, 1, runs, log, s, ["--stop-after-steps", str(RESUME_SPLIT)])
+        resumed = train(cfg, 1, runs, log, s, ["--resume", str(first)])
+        # the GPU noise floor of independent processes: the same config with default (nondeterministic) kernels
+        s_def = [
+            *[x for x in s if not x.startswith("runtime.deterministic=")],
+            "runtime.deterministic=false",
+        ]
+        reps_def = [train(cfg, 1, runs, log, s_def) for _ in range(2)]
+        # resume exactness inside one process (no fresh-process confound), in its own interpreter
+        ip_json = adir / "inprocess_resume.json"
+        ip_cmd = [
+            sys.executable,
+            "-m",
+            "physopt.experiments.e2_m2",
+            "inprocess-resume",
+            "--config",
+            cfg,
+        ]
+        for x in sets:
+            ip_cmd += ["--set", x]
+        ip_cmd += [
+            "--k",
+            str(INPROCESS_K),
+            "--work",
+            str(runs / "inprocess"),
+            "--json",
+            str(ip_json),
+        ]
+        e1._run(ip_cmd, log)
+        res["inprocess_resume"] = json.loads(ip_json.read_text())
+        res["gpu_apps_after"] = gpu_apps()
+        cks_def = [e1.final_checkpoint(d) for d in reps_def]
+        res["runs_default_mode"] = [str(d) for d in reps_def]
+        res["pairs_default_mode"] = [
+            {"a": 0, "b": 1, **e1._slim(e1._compare(cks_def[0], cks_def[1]))}
+        ]
+        lc, lr_ = e1.losses(reps[0]), e1.losses(resumed)
+        res["first_resumed_loss"] = {
+            "continuous": lc.get(RESUME_SPLIT + 1),
+            "resumed": lr_.get(RESUME_SPLIT + 1),
+        }
+        cks = [e1.final_checkpoint(d) for d in reps]
+        cf, cr = e1.final_checkpoint(first), e1.final_checkpoint(resumed)
+        res["runs"] = [str(d) for d in reps]
+        res["first_half_run"], res["resumed_run"] = str(first), str(resumed)
+        res["pairs"] = [{"a": 0, "b": 1, **e1._slim(e1._compare(cks[0], cks[1]))}]
+        res["compare"] = e1._slim(e1._compare(cks[0], cr))
+        ids_c, ids_r = next_ids(cks[0], cfg, s), next_ids(cr, cfg, s)
+        expected = fresh_ids(cfg, s, RESUME_STEPS)
+        res["next_ids_equal"] = ids_c == ids_r
+        res["next_ids_absolute_ok"] = all(v == expected for v in [*ids_c.values(), *ids_r.values()])
+        res["split_steps"] = e1._read_steps(cf)
+        res["cursor_steps"] = {
+            "continuous": e1.cursor_steps(cks[0]),
+            "first": e1.cursor_steps(cf),
+            "resumed": e1.cursor_steps(cr),
+        }
+        res["soap_refresh_counts"] = {
+            "continuous": sorted(set(soap_refresh_counts(cks[0]).values())),
+            "first": sorted(set(soap_refresh_counts(cf).values())),
+            "resumed": sorted(set(soap_refresh_counts(cr).values())),
+        }
+        ev = {"commit": sha, "gpu": True}
+        res["evidence"] = [
+            *[
+                e1.evidence_check(d, resumed=False, last=RESUME_STEPS, **ev)
+                for d in [*reps, *reps_def]
+            ],
+            e1.evidence_check(first, resumed=False, last=RESUME_SPLIT, stopped=True, **ev),
+            e1.evidence_check(
+                resumed, resumed=True, first=RESUME_SPLIT + 1, last=RESUME_STEPS, **ev
+            ),
+        ]
+        res["is_moe"] = "moe" in cfg
+        if res["is_moe"]:
+            res["routing_rows"] = [routing_rows_ok(d, RESUME_STEPS) for d in reps]
+        res["throughput"] = [e1.throughput(d, skip=TIMING_SKIP) for d in reps]
+
+    elif kind == "l4_runs":
+        res["runs"] = {}
+        for run_name, (cfg, sets) in L4_RUNS.items():
+            s = steps_sets(cfg, sets, L4_STEPS)
+            before = gpu_apps()
+            d = train(cfg, 1, runs, log, s)
+            after = gpu_apps()
+            ck = e1.final_checkpoint(d)
+            spec = load_spec(cfg, s)
+            rec: dict[str, Any] = {
+                "run": str(d),
+                "config": cfg,
+                "sets": s,
+                "optimizer": spec.optimizer.name,
+                "model": spec.model.name,
+                "recipe": (json.loads((d / "manifest.json").read_text()).get("recipe") or {}),
+                "gpu_apps_before": before,
+                "gpu_apps_after": after,
+                "evidence": e1.evidence_check(
+                    d, resumed=False, last=L4_STEPS, commit=sha, gpu=True
+                ),
+                "loss": loss_trend(d),
+                "throughput": e1.throughput(d, skip=TIMING_SKIP),
+                "segments_mean_seconds": segments(d, TIMING_SKIP),
+            }
+            if "moe" in cfg or "ref" in cfg:
+                rec["routing_rows"] = routing_rows_ok(d, L4_STEPS)
+            if spec.optimizer.name == "soap_eo_stock":
+                rec["soap_refresh_counts"] = sorted(set(soap_refresh_counts(ck).values()))
+                rec["n_soap_matrices"] = len(soap_refresh_counts(ck))
+            if "ref" in cfg:
+                bu = module_tensors(ck, "bias_updates")
+                rec["bias_updates"] = [int(v.item()) for v in bu.values()]
+                rows = [r for r in metrics_rows(d) if r.get("accepted")]
+                units = ["adamw"] + (["matrix"] if spec.optimizer.name != "adamw" else [])
+                rec["clip_metrics_every_step"] = (
+                    all(
+                        all(f"clip/{u}/grad_norm" in (r.get("routing") or {}) for u in units)
+                        for r in rows
+                    )
+                    and len(rows) == L4_STEPS
+                )
+            res["runs"][run_name] = rec
+
+    res["seconds"] = time.time() - t0
+    (adir / "result.json").write_text(json.dumps(res, indent=1, sort_keys=True, default=str))
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
+# criteria (fixed before the runs; protected)
+# ---------------------------------------------------------------------------------------------
+def _sa_ok(case: dict[str, Any], device: str) -> dict[str, Any]:
+    steps = case["per_step"]
+    accepted = len(steps) == SA_STEPS and all(s["accepted"] for s in steps)
+    covered = all(
+        s["adapter_vs_stock"]["n"] > case["n_params"]
+        and s["adapter_vs_stock"]["structure_ok"]
+        and s["stock_vs_floor"]["structure_ok"]
+        for s in steps
+    )
+    if device == "cpu":
+        equal = all(
+            s["adapter_vs_stock"]["bitwise"] and s["stock_vs_floor"]["bitwise"] for s in steps
+        )
+    else:
+        equal = all(
+            s["adapter_vs_stock"]["max_abs"] <= FLOOR_FACTOR * s["stock_vs_floor"]["max_abs"]
+            and (s["adapter_vs_stock"]["bitwise"] or not s["stock_vs_floor"]["bitwise"])
+            for s in steps
+        )
+    return {
+        "initial_weights_equal": bool(case["initial_weights_equal"]),
+        "all_steps_accepted": accepted,
+        "params_and_state_compared": covered,
+        "equal": equal,
+    }
+
+
+def _grouping_ok(c: dict[str, Any]) -> bool:
+    return (
+        not c["duplicated"]
+        and not c["missing"]
+        and not c["extra"]
+        and c["numel_groups"] == c["numel_model"] == c["total_parameters"]
+        and c["matrix_equals_expected"]
+        and not c["decay_rule_violations"]
+        and (c["n_matrix"] > 0) == (c["optimizer"] not in ("adamw", "adamw_torch"))
+    )
+
+
+def _owner_ok(c: dict[str, Any]) -> bool:
+    return (
+        c["world_sizes"] == [1, 2]
+        and c["shapes_dtypes_equal"]
+        and c["model_rel_l2_max"] <= c["tolerance"]
+        and c["loss_steps"][0] == c["loss_steps"][1] == list(range(1, OWNER_STEPS + 1))
+        and c["loss_rel_diff_max"] <= c["tolerance"]
+        and (
+            not c["is_matrix_optimizer"]
+            or (c["owner_ranks"] == [0, 1] and all(c["private_state_on_rank"].values()))
+        )
+        and (c["exposure_max_abs"] in (None, 0.0))
+        and all(e["ok"] for e in c["evidence"])
+    )
+
+
+def _owner_resume_ok(c: dict[str, Any]) -> bool:
+    cs = c["cursor_steps"]
+    return (
+        bool(c["compare"]["identical"])
+        and all(c["exact"].values())
+        and c["module_private_state_equal"]
+        and c["next_ids_equal"]
+        and c["next_ids_absolute_ok"]
+        and c["split_steps"] == OWNER_SPLIT
+        and all(
+            int(v) == OWNER_STEPS for v in [*cs["continuous"].values(), *cs["resumed"].values()]
+        )
+        and all(int(v) == OWNER_SPLIT for v in cs["first"].values())
+        and len(cs["resumed"]) == 2
+        and all(e["ok"] for e in c["evidence"])
+    )
+
+
+def _routing_ok(c: dict[str, Any]) -> bool:
+    return (
+        len(c["tables_equal_every_step"]) == ROUTE_STEPS
+        and all(c["tables_equal_every_step"])
+        and all(c["increments_equal_k_times_n"].values())
+        and all(r["steps_complete"] and r["all_ok"] for r in c["routing_rows"].values())
+        and all(e["ok"] for e in c["evidence"].values())
+    )
+
+
+def _clip_ok(c: dict[str, Any]) -> dict[str, bool]:
+    steps = [s for s in c["per_step"] if s.get("accepted")]
+    units = list(c["units"])
+    formula = all(
+        s[u]["post_rel_err"] <= CLIP_RTOL
+        and (s[u]["unchanged_when_not_binding"] in (None, True))
+        and s[u]["logged_norm_rel_err"] is not None
+        and s[u]["logged_norm_rel_err"] <= NORM_RTOL
+        and s[u]["fp32_vs_fp64_rel"] <= FP64_NORM_RTOL
+        and s[u]["logged_coef"] is not None
+        and abs(float(s[u]["logged_coef"]) - s[u]["coef"]) <= CLIP_RTOL
+        for s in steps
+        for u in units
+    )
+    binds = [any(s[u]["binds"] for s in steps) for u in units]
+    out = {
+        "all_steps_accepted": len(steps) == CLIP_STEPS,
+        "all_params_covered": bool(c["all_params_covered"]),
+        "formula_every_step": formula,
+        "some_step_binds": any(binds),
+    }
+    if c["rule"] == "global":
+        out["some_step_does_not_bind"] = any(not s["global"]["binds"] for s in steps)
+    else:
+        out["hook_units_match"] = bool(c["hook_units_match"])
+        if len(units) > 1:  # per-unit, not global: the units' coefficients differ on some step
+            out["coefficients_differ_between_units"] = any(
+                len({round(s[u]["coef"], 12) for u in units}) > 1 for s in steps
+            )
+    return out
+
+
+def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
+    out = {
+        "evidence_pack": bool(r["evidence"]["ok"]),
+        "loss_finite_and_decreased": bool(r["loss"]["finite"] and r["loss"]["decreased"]),
+    }
+    if "routing_rows" in r:
+        out["count_check_every_step"] = bool(
+            r["routing_rows"]["steps_complete"] and r["routing_rows"]["all_ok"]
+        )
+    if r["optimizer"] == "soap_eo_stock":
+        out["soap_refresh_events"] = (
+            r["soap_refresh_counts"] == [L4_STEPS] and r["n_soap_matrices"] > 0
+        )
+    if "bias_updates" in r:
+        out["bias_updated_every_successful_step"] = bool(r["bias_updates"]) and all(
+            b == L4_STEPS for b in r["bias_updates"]
+        )
+        out["clip_metrics_every_step"] = bool(r["clip_metrics_every_step"])
+    return out
+
+
+def _l4_resume_ok(r: dict[str, Any]) -> dict[str, bool]:
+    """Cross-process resume on the L4: exact items always; numbers bitwise, or else within 2x the noise floor
+    of independent default-mode processes (a deterministic repeat pair shares the fresh-process history that a
+    resumed process does not have, see :func:`inprocess_resume`); the first resumed step's loss bitwise (restored
+    parameters and batch exact); in-process save / load / continue bitwise."""
+    cmp = r["compare"]
+    tol_def = e1.gpu_tolerance({"pairs": r["pairs_default_mode"]})
+    bitwise = bool(cmp["identical"])
+    within = bitwise or all(
+        float(agg["max_abs"]) <= GPU_TOLERANCE_FACTOR * tol_def.get(part, 0.0)
+        for part, agg in cmp["by_part"].items()
+    )
+    ip = r["inprocess_resume"]
+    fl = r["first_resumed_loss"]
+    cs = r["cursor_steps"]
+    out = {
+        **e1._exact_checks(cmp),
+        "deterministic_repeats_bitwise": all(bool(p["identical"]) for p in r["pairs"]),
+        "first_resumed_loss_bitwise": fl["continuous"] is not None
+        and fl["continuous"] == fl["resumed"],
+        "resume_bitwise_or_within_process_noise": within,
+        "inprocess_resume_bitwise": bool(ip["first_k_accepted"])
+        and bool(ip["verification_ok"])
+        and bool(ip["losses_equal"])
+        and bool(ip["compare"]["identical"])
+        and bool(ip["module_private_state_equal"]),
+        "next_ids_equal": bool(r["next_ids_equal"]),
+        "next_ids_absolute_ok": bool(r["next_ids_absolute_ok"]),
+        "split_at_50": r["split_steps"] == RESUME_SPLIT,
+        "cursor_steps_ok": all(
+            int(v) == RESUME_STEPS for v in [*cs["continuous"].values(), *cs["resumed"].values()]
+        )
+        and all(int(v) == RESUME_SPLIT for v in cs["first"].values()),
+        "evidence_packs": all(e["ok"] for e in r["evidence"]),
+    }
+    if r["soap_refresh_counts"]["continuous"]:
+        out["soap_refresh_crosses_split"] = r["soap_refresh_counts"] == {
+            "continuous": [RESUME_STEPS],
+            "first": [RESUME_SPLIT],
+            "resumed": [RESUME_STEPS],
+        }
+    if r.get("is_moe"):
+        out["count_check_every_step"] = all(
+            x["steps_complete"] and x["all_ok"] for x in r["routing_rows"]
+        )
+    return out
+
+
+def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """M2 acceptance (local part). Every item must hold for E-2 to pass."""
+    out: dict[str, Any] = {}
+    commits = [r.get("commit") or {} for r in results.values()]
+    shas = {c.get("sha") for c in commits}
+    out["C0_one_clean_commit"] = {
+        "pass": len(shas) == 1
+        and None not in shas
+        and not any(c.get("dirty") for c in commits)
+        and set(results) == set(ARMS),
+        "shas": sorted(str(s) for s in shas),
+        "arms": sorted(results),
+    }
+    pt = (results.get("cpu_contracts") or {}).get("pytest") or {}
+    out["C1_contract_tests"] = {
+        "pass": pt.get("returncode") == 0
+        and pt.get("tests", 0) > 0
+        and pt.get("failures", 1) == 0
+        and pt.get("errors", 1) == 0
+        and pt.get("skipped", 1) == 0,
+        **pt,
+    }
+    sa = {}
+    for arm, dev in (("stock_adapter_cpu", "cpu"), ("stock_adapter_l4", "cuda")):
+        cases = (results.get(arm) or {}).get("cases") or {}
+        sa[arm] = {k: _sa_ok(v, dev) for k, v in cases.items()}
+        sa[arm]["_complete"] = set(cases) == set(OPTIMIZERS)
+    out["C2_stock_equals_adapter"] = {
+        "pass": all(
+            v if isinstance(v, bool) else all(v.values())
+            for arm in sa.values()
+            for v in arm.values()
+        ),
+        **sa,
+    }
+    g = (results.get("grouping") or {}).get("cases") or {}
+    out["C3_unique_grouping"] = {
+        "pass": set(g) == set(GROUP_CASES) and all(_grouping_ok(c) for c in g.values()),
+        "cases": {k: _grouping_ok(c) for k, c in g.items()},
+    }
+    rc = results.get("recipes") or {}
+    com, com2, ref = rc.get("common") or {}, rc.get("common_top2") or {}, rc.get("reference") or {}
+    rec = {
+        "probes_ran": all(x.get("ok") for x in (com, com2, ref)),
+        "common_loads_no_vendor_code": not com.get("vendor_modules", ["?"])
+        and not com2.get("vendor_modules", ["?"]),
+        "reference_loads_tfg_from_vendor": any(
+            m == "tfg" or m.startswith("tfg.") for m in ref.get("vendor_modules", [])
+        ),
+        "vendor_at_pin": rc.get("vendor_head") == VENDOR_COMMIT,
+        "identities_differ": (com.get("identity") or {}).get("recipe") == "common_hypotheses"
+        and (ref.get("identity") or {}).get("recipe") == "reference_reproduction",
+    }
+    out["C4_recipes_apart"] = {"pass": all(rec.values()), **rec}
+    ow = (results.get("owner_w2") or {}).get("cases") or {}
+    out["C5_owner_w2_equals_w1"] = {
+        "pass": set(ow) == set(OWNER_CASES) and all(_owner_ok(c) for c in ow.values()),
+        "cases": {k: _owner_ok(c) for k, c in ow.items()},
+    }
+    orr = (results.get("owner_resume_w2") or {}).get("cases") or {}
+    out["C6_owner_resume_w2"] = {
+        "pass": set(orr) == set(OWNER_RESUME_CASES)
+        and all(_owner_resume_ok(c) for c in orr.values()),
+        "cases": {k: _owner_resume_ok(c) for k, c in orr.items()},
+    }
+    rt = (results.get("routing_counts") or {}).get("cases") or {}
+    out["C7_routing_counts"] = {
+        "pass": set(rt) == set(ROUTE_CASES) and all(_routing_ok(c) for c in rt.values()),
+        "cases": {k: _routing_ok(c) for k, c in rt.items()},
+    }
+    cl = (results.get("clipping") or {}).get("cases") or {}
+    clv = {k: _clip_ok(c) for k, c in cl.items()}
+    out["C8_clipping_rules"] = {
+        "pass": set(cl) == set(CLIP_CASES) and all(all(v.values()) for v in clv.values()),
+        "cases": clv,
+    }
+    lr = {a: _l4_resume_ok(results[a]) for a in L4_RESUME_ARMS if a in results}
+    out["C9_l4_resume"] = {
+        "pass": set(lr) == set(L4_RESUME_ARMS) and all(all(v.values()) for v in lr.values()),
+        "arms": lr,
+    }
+    runs = (results.get("l4_runs") or {}).get("runs") or {}
+    rv = {k: _l4_run_ok(r) for k, r in runs.items()}
+    out["C10_l4_runs"] = {
+        "pass": set(runs) == set(L4_RUNS) and all(all(v.values()) for v in rv.values()),
+        "runs": rv,
+    }
+    out["pass"] = all(v["pass"] for k, v in out.items() if k.startswith("C"))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# report (not part of the criteria)
+# ---------------------------------------------------------------------------------------------
+def report(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    rep: dict[str, Any] = {"timing": {}, "stock_adapter_bitwise": {}}
+    for k, r in ((results.get("l4_runs") or {}).get("runs") or {}).items():
+        t = r["throughput"]
+        rep["timing"][k] = {
+            "tokens_per_second": t["tokens_per_second"],
+            "median_step_seconds": t["median_step_seconds"],
+            "peak_allocated_gib": t["peak_allocated_bytes"] / 2**30,
+            "peak_reserved_gib": t["peak_reserved_bytes"] / 2**30,
+            "segments": r["segments_mean_seconds"],
+            "gpu_contended": bool(r["gpu_apps_before"] or r["gpu_apps_after"]),
+        }
+    for arm in ("stock_adapter_cpu", "stock_adapter_l4"):
+        for k, c in ((results.get(arm) or {}).get("cases") or {}).items():
+            rep["stock_adapter_bitwise"][f"{arm}/{k}"] = all(
+                s["adapter_vs_stock"]["bitwise"] for s in c["per_step"]
+            )
+    return rep
+
+
+def summarize(out: Path) -> dict[str, Any]:
+    results = {}
+    for name in ARMS:
+        f = out / name / "result.json"
+        if f.is_file():
+            results[name] = json.loads(f.read_text())
+    crit = criteria(results)
+    rep = report(results)
+    summary = {"criteria": crit, "report": rep, "arms": sorted(results)}
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True, default=str))
+    lines = ["# E-2 summary (M2 local acceptance)", "", f"pass: **{crit['pass']}**", ""]
+    for k, v in crit.items():
+        if k.startswith("C"):
+            lines.append(f"- {k}: {'pass' if v['pass'] else 'FAIL'}")
+    lines += [
+        "",
+        "## L4 throughput / memory (report only; steps 21-200)",
+        "",
+        "| run | tok/s | median s/step | peak alloc GiB | peak reserved GiB | contended |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for k, t in rep["timing"].items():
+        lines.append(
+            f"| {k} | {t['tokens_per_second']:.0f} | {t['median_step_seconds']:.3f} | {t['peak_allocated_gib']:.2f} | {t['peak_reserved_gib']:.2f} | {t['gpu_contended']} |"
+        )
+    (out / "summary.md").write_text("\n".join(lines) + "\n")
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m physopt.experiments.e2_m2")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("run-arm")
+    a.add_argument("--arm", required=True, choices=list(ARMS))
+    a.add_argument("--out", required=True)
+    a.add_argument(
+        "--runs-root",
+        default=os.environ.get("PHYSOPT_RUNS_ROOT", "/home/yu/workspace/llm-opt-runs"),
+    )
+    s = sub.add_parser("summarize")
+    s.add_argument("--out", required=True)
+    ip = sub.add_parser("inprocess-resume")
+    ip.add_argument("--config", required=True)
+    ip.add_argument("--set", action="append", default=[])
+    ip.add_argument("--k", type=int, default=INPROCESS_K)
+    ip.add_argument("--work", required=True)
+    ip.add_argument("--json", required=True)
+    args = p.parse_args(argv)
+    if args.cmd == "inprocess-resume":
+        os.chdir(REPO)
+        rep = inprocess_resume(args.config, list(args.set), args.k, Path(args.work))
+        Path(args.json).write_text(json.dumps(rep, indent=1, sort_keys=True, default=str))
+        return 0
+    out = Path(args.out).resolve()
+    if args.cmd == "run-arm":
+        res = run_arm(args.arm, out, Path(args.runs_root))
+        print(json.dumps({"arm": args.arm, "seconds": res["seconds"]}))
+        return 0
+    summary = summarize(out)
+    print(json.dumps({"pass": summary["criteria"]["pass"]}))
+    return 0 if summary["criteria"]["pass"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
