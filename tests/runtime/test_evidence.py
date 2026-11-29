@@ -301,8 +301,10 @@ def test_nonfinite_under_reject_keeps_going(tmp_path):
     )  # rejected tokens: consumed only
 
 
-def test_fixed_tokens_data_is_wired_in_E1_not_here(tmp_path):
-    with pytest.raises(NotImplementedError, match="E-1"):
+def test_fixed_tokens_data_is_wired_to_the_data_stream(tmp_path):
+    # E-1 connected data.kind=fixed_tokens to the pinned data stream (T-0003); a manifest that
+    # does not exist is an error of the data layer, not a silent fallback to synthetic data.
+    with pytest.raises(FileNotFoundError):
         run(tmp_path, ["data.kind=fixed_tokens", "data.manifest=some.json"])
 
 
