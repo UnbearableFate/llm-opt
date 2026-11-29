@@ -1,0 +1,382 @@
+{
+ "data": {
+  "fingerprint": "b60af748148f429d0285f70fcfff2fa7",
+  "kind": "fixed_tokens"
+ },
+ "determinism": {
+  "allow_tf32": false,
+  "cublas_workspace_config": null,
+  "cudnn_deterministic": false,
+  "deterministic_algorithms": false,
+  "float32_matmul_precision": "highest",
+  "requested": false
+ },
+ "ended_utc": "2026-11-29T16:31:48Z",
+ "exit_reason": "steps_reached",
+ "experiment_tag": "e2-l4-dense42m-soap_eo_stock",
+ "final_checkpoint": "/home/yu/workspace/llm-opt-runs/20261129T163127-e2-l4-dense42m-soap_eo_stock-5e01b10d-c8dc/checkpoints/step-000005",
+ "final_clock": {
+  "committed_main_tokens": 81920,
+  "consumed_tokens": 81920,
+  "cumulative_decay": 0.00034988442240279613,
+  "macro_steps": 0,
+  "param_version": 5,
+  "rejected_steps": 0,
+  "shadow_steps": 0,
+  "successful_steps": 5
+ },
+ "lr_horizon": {
+  "max_main_tokens": 1638400,
+  "source": "protocol.target_main_tokens",
+  "target_main_tokens": 1638400,
+  "truncated_by_cap": false
+ },
+ "matched_baseline": "adamw_torch",
+ "max_trials_note": "recorded, not enforced by the runtime",
+ "model": {
+  "active_parameters": 41689600,
+  "kind": "dense",
+  "name": "dense_42m",
+  "shared": {
+   "model.embed_tokens.weight": [
+    "lm_head.weight"
+   ]
+  },
+  "total_parameters": 41689600,
+  "unique_parameters": 41689600
+ },
+ "optimizer": {
+  "groups": [
+   {
+    "lr_scale": 3.0,
+    "n_params": 56,
+    "name": "matrix",
+    "weight_decay": 0.1
+   },
+   {
+    "lr_scale": 1.0,
+    "n_params": 1,
+    "name": "decay",
+    "weight_decay": 0.1
+   },
+   {
+    "lr_scale": 1.0,
+    "n_params": 17,
+    "name": "no_decay",
+    "weight_decay": 0.0
+   }
+  ],
+  "kind": "composite",
+  "owner_digest": "98556378a22f6102",
+  "owner_loads": [
+   25296896
+  ],
+  "owners": {
+   "rule": "round_robin",
+   "table": {
+    "model.layers.0.mlp.down_proj.weight": 0,
+    "model.layers.0.mlp.gate_proj.weight": 0,
+    "model.layers.0.mlp.up_proj.weight": 0,
+    "model.layers.0.self_attn.k_proj.weight": 0,
+    "model.layers.0.self_attn.o_proj.weight": 0,
+    "model.layers.0.self_attn.q_proj.weight": 0,
+    "model.layers.0.self_attn.v_proj.weight": 0,
+    "model.layers.1.mlp.down_proj.weight": 0,
+    "model.layers.1.mlp.gate_proj.weight": 0,
+    "model.layers.1.mlp.up_proj.weight": 0,
+    "model.layers.1.self_attn.k_proj.weight": 0,
+    "model.layers.1.self_attn.o_proj.weight": 0,
+    "model.layers.1.self_attn.q_proj.weight": 0,
+    "model.layers.1.self_attn.v_proj.weight": 0,
+    "model.layers.2.mlp.down_proj.weight": 0,
+    "model.layers.2.mlp.gate_proj.weight": 0,
+    "model.layers.2.mlp.up_proj.weight": 0,
+    "model.layers.2.self_attn.k_proj.weight": 0,
+    "model.layers.2.self_attn.o_proj.weight": 0,
+    "model.layers.2.self_attn.q_proj.weight": 0,
+    "model.layers.2.self_attn.v_proj.weight": 0,
+    "model.layers.3.mlp.down_proj.weight": 0,
+    "model.layers.3.mlp.gate_proj.weight": 0,
+    "model.layers.3.mlp.up_proj.weight": 0,
+    "model.layers.3.self_attn.k_proj.weight": 0,
+    "model.layers.3.self_attn.o_proj.weight": 0,
+    "model.layers.3.self_attn.q_proj.weight": 0,
+    "model.layers.3.self_attn.v_proj.weight": 0,
+    "model.layers.4.mlp.down_proj.weight": 0,
+    "model.layers.4.mlp.gate_proj.weight": 0,
+    "model.layers.4.mlp.up_proj.weight": 0,
+    "model.layers.4.self_attn.k_proj.weight": 0,
+    "model.layers.4.self_attn.o_proj.weight": 0,
+    "model.layers.4.self_attn.q_proj.weight": 0,
+    "model.layers.4.self_attn.v_proj.weight": 0,
+    "model.layers.5.mlp.down_proj.weight": 0,
+    "model.layers.5.mlp.gate_proj.weight": 0,
+    "model.layers.5.mlp.up_proj.weight": 0,
+    "model.layers.5.self_attn.k_proj.weight": 0,
+    "model.layers.5.self_attn.o_proj.weight": 0,
+    "model.layers.5.self_attn.q_proj.weight": 0,
+    "model.layers.5.self_attn.v_proj.weight": 0,
+    "model.layers.6.mlp.down_proj.weight": 0,
+    "model.layers.6.mlp.gate_proj.weight": 0,
+    "model.layers.6.mlp.up_proj.weight": 0,
+    "model.layers.6.self_attn.k_proj.weight": 0,
+    "model.layers.6.self_attn.o_proj.weight": 0,
+    "model.layers.6.self_attn.q_proj.weight": 0,
+    "model.layers.6.self_attn.v_proj.weight": 0,
+    "model.layers.7.mlp.down_proj.weight": 0,
+    "model.layers.7.mlp.gate_proj.weight": 0,
+    "model.layers.7.mlp.up_proj.weight": 0,
+    "model.layers.7.self_attn.k_proj.weight": 0,
+    "model.layers.7.self_attn.o_proj.weight": 0,
+    "model.layers.7.self_attn.q_proj.weight": 0,
+    "model.layers.7.self_attn.v_proj.weight": 0
+   },
+   "world_size": 1
+  },
+  "parts": [
+   {
+    "config": {
+     "betas": [
+      0.9,
+      0.95
+     ],
+     "correct_bias": true,
+     "correct_shampoo_beta_bias": null,
+     "eps": 1e-08,
+     "fp32_matmul_prec": "highest",
+     "lr": 0.003,
+     "max_update_rms": 0.0,
+     "nesterov": false,
+     "power_iter_steps": 1,
+     "qr_fp32_matmul_prec": "high",
+     "shampoo_beta": 0.95,
+     "use_eigh": false,
+     "use_kl_shampoo": true,
+     "weight_decay": 0.1,
+     "weight_decay_method": "decoupled"
+    },
+    "groups": [
+     "matrix"
+    ],
+    "kind": "matrix",
+    "name": "soap_eo_stock"
+   },
+   {
+    "config": {
+     "betas": [
+      0.9,
+      0.95
+     ],
+     "eps": 1e-08,
+     "lr": 0.001,
+     "weight_decay": 0.1
+    },
+    "groups": [
+     "decay",
+     "no_decay"
+    ],
+    "kind": "adamw",
+    "name": "adamw_torch"
+   }
+  ],
+  "roles": {}
+ },
+ "platform": "L4",
+ "precision": {
+  "autocast": "torch.bfloat16",
+  "params": "torch.float32"
+ },
+ "provenance": {
+  "code": {
+   "commit": "51b921fb9428f70a48ee89067bb36fccb449c67c",
+   "dirty": false
+  },
+  "env": {
+   "cpu": {
+    "arch": "x86_64",
+    "cores": {
+     "logical": 32,
+     "usable": 32
+    }
+   },
+   "emerging_optimizers": {
+    "commit": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "requested_revision": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "url": "https://github.com/NVIDIA-NeMo/Emerging-Optimizers",
+    "vcs": "git",
+    "version": "0.5.0"
+   },
+   "gpu": {
+    "devices": [
+     {
+      "compute_capability": "8.9",
+      "index": 0,
+      "name": "NVIDIA L4",
+      "total_memory_bytes": 23659151360
+     }
+    ],
+    "driver_version": "580.178.04"
+   },
+   "hostname": "fern02",
+   "memory_total_bytes": 270005800960,
+   "packages": {
+    "datasets": "5.2.0",
+    "tokenizers": "0.23.3",
+    "transformers": "5.24.1"
+   },
+   "python": "3.13.14",
+   "repo": {
+    "commit": "51b921fb9428f70a48ee89067bb36fccb449c67c",
+    "dirty": false,
+    "root": "/home/yu/workspace/llm-opt-worktrees/T-0008",
+    "vendor_head": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d"
+   },
+   "schema_version": 1,
+   "torch": {
+    "cuda_available": true,
+    "cuda_version": "13.0",
+    "cudnn_version": 92000,
+    "distributed_backends": {
+     "gloo": true,
+     "mpi": false,
+     "nccl": true
+    },
+    "nccl_version": "2.29.7",
+    "version": "2.12.1+cu130"
+   },
+   "unavailable": {}
+  },
+  "upstream": {
+   "emerging_optimizers": {
+    "commit": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "requested_revision": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "url": "https://github.com/NVIDIA-NeMo/Emerging-Optimizers",
+    "vcs": "git",
+    "version": "0.5.0"
+   },
+   "vendor_muon_moe_routing": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d"
+  }
+ },
+ "recipe": {
+  "kind": "dense",
+  "recipe": "common_hypotheses"
+ },
+ "resumed_from": null,
+ "run_id": "20261129T163127-e2-l4-dense42m-soap_eo_stock-5e01b10d-c8dc",
+ "spec": {
+  "data": {
+   "domain": "text",
+   "global_batch_sequences": 16,
+   "global_target_tokens": null,
+   "kind": "fixed_tokens",
+   "manifest": "src/physopt/configs/data/v1.json",
+   "min_valid_fraction": 0.25,
+   "num_sequences": 4096,
+   "seed": null,
+   "sequence_length": 1024,
+   "split": "train"
+  },
+  "experiment": {
+   "hypothesis": "H-0001",
+   "matched_baseline": "adamw_torch",
+   "recipe": "common_hypotheses",
+   "seed": 0,
+   "stage": "E2-ready",
+   "tag": "e2-l4-dense42m-soap_eo_stock"
+  },
+  "methods": {},
+  "model": {
+   "name": "dense_42m",
+   "precision": "fp32_params_bf16_autocast"
+  },
+  "optimizer": {
+   "betas": [
+    0.9,
+    0.95
+   ],
+   "clip_norm": 1.0,
+   "clip_policy": "global",
+   "decay_rule": "ndim_lt_2",
+   "eps": 1e-08,
+   "lr": 0.001,
+   "matrix": {
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "correct_bias": true,
+    "correct_shampoo_beta_bias": null,
+    "eps": 1e-08,
+    "fp32_matmul_prec": "highest",
+    "lr": 0.003,
+    "max_update_rms": 0.0,
+    "nesterov": false,
+    "power_iter_steps": 1,
+    "qr_fp32_matmul_prec": "high",
+    "shampoo_beta": 0.95,
+    "use_eigh": false,
+    "use_kl_shampoo": true,
+    "weight_decay": 0.1,
+    "weight_decay_method": "decoupled"
+   },
+   "min_lr_ratio": 0.1,
+   "name": "soap_eo_stock",
+   "no_decay_names": [],
+   "warmup_fraction": 0.02,
+   "weight_decay": 0.1
+  },
+  "protocol": {
+   "checkpoint_every": null,
+   "final_checkpoint": true,
+   "log_every": 1,
+   "max_consecutive_rejections": 100,
+   "performance_profile": "minimal_required_telemetry",
+   "primary_endpoint": null,
+   "steps": 5,
+   "stop_rule": "steps_or_tokens",
+   "target_main_tokens": 1638400
+  },
+  "resources": {
+   "max_gpu_hours": 0.5,
+   "max_gpus": 1,
+   "max_main_tokens": 1638400,
+   "max_trials": 3,
+   "max_wall_hours": 0.5
+  },
+  "runtime": {
+   "accumulation_owner": "runner",
+   "autocast": "auto",
+   "backend": "single",
+   "deterministic": false,
+   "device": "cuda",
+   "find_unused_parameters": false,
+   "microbatch_size": 8,
+   "nonfinite_policy": "fail_run",
+   "parent_run": null,
+   "resume_mode": "resume",
+   "schedule_clock": "committed_main_tokens",
+   "timing": true,
+   "track_update_norm": true
+  }
+ },
+ "spec_digest": "5e01b10d1423b6c8ec5a715b4cbe733d",
+ "spec_files": [
+  "/home/yu/workspace/llm-opt-worktrees/T-0008/src/physopt/configs/e2_ready/base_adamw.yaml",
+  "/home/yu/workspace/llm-opt-worktrees/T-0008/src/physopt/configs/e2_ready/data_text.yaml",
+  "/home/yu/workspace/llm-opt-worktrees/T-0008/src/physopt/configs/e2_ready/shape_l4_dense42m.yaml",
+  "/home/yu/workspace/llm-opt-worktrees/T-0008/src/physopt/configs/e2_ready/optim_soap_eo_stock.yaml",
+  "/home/yu/workspace/llm-opt-worktrees/T-0008/src/physopt/configs/e2_ready/l4_dense42m_soap_eo_stock.yaml"
+ ],
+ "started_utc": "2026-11-29T16:31:27Z",
+ "status": "finished",
+ "stop_after_steps": null,
+ "topology": {
+  "backend": null,
+  "device": "cuda:0",
+  "launcher": "single",
+  "local_rank": 0,
+  "rank": 0,
+  "world_size": 1
+ },
+ "world_size": 1
+}

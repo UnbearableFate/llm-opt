@@ -52,3 +52,33 @@
 - `src/physopt/cli.py`：`physopt validate` 原来用 `build_dense(spec.model.name)` 数参数，MoE / reference 模型名会直接报 KeyError，而任务书要求每个示例 `physopt validate` 通过；改为调用 `experiments.models.parameter_counts`（meta 设备计数）。输出格式在 Dense 上不变。
 - `tests/moe/test_runner_integration.py`：见 §3.2（一处断言随改动而变，一处 docstring）。
 - `recipes/reference_data.py`：`TfgShardSource` 新增可选 `revision`（给了才把目录与 revision 写入指纹；不给时指纹与 T-0006 逐位相同）。
+
+## 6. L4 smoke（本机 L4 24 GB，仅供 E-2 估算；不是计时证据）
+
+必须的两个：`l4_moe_m67_hash_muon_eo_stock`、`l4_dense42m_soap_eo_stock`，各 5 步，经 `physopt run --set protocol.steps=5`，在**已提交的干净 commit `51b921f`** 上跑（`dirty: false`），写入真实 runs 根目录 `/home/yu/workspace/llm-opt-runs/` 与其 `ledger.jsonl`；证据包齐全（manifest / metrics / events / cost / summary / 完整 checkpoint），拷贝在 `research/work/T-0008/smoke-l4/`。另有 9 个 L4 示例各跑 3 步（临时目录，只证明能跑；数字在 `smoke-l4/all-l4-examples.json`）。全部 `exit_reason = steps_reached`，loss 有限；MoE 运行每步 Σn_e=kN 通过。
+
+| 配置 | 步数 | s/步（稳态，去掉第 1 步） | tokens/s | 峰值显存 allocated / reserved |
+| --- | --- | --- | --- | --- |
+| `l4_moe_m67_hash_muon_eo_stock` | 5 | 0.354 | 46,100 | 3.69 / 4.18 GiB |
+| `l4_dense42m_soap_eo_stock` | 5 | 0.770 | 21,900 | 6.45 / 6.86 GiB |
+| `l4_dense42m_adamw_torch` / `muon_eo_stock` | 3 | 0.312 / 0.322 | 52,500 / 50,700 | 5.92 / 5.83 GiB（allocated） |
+| `l4_dense110m_adamw_torch` / `muon_eo_stock` / `soap_eo_stock` | 3 | 0.622 / 0.652 / 1.905 | 26,100 / 25,000 / 8,700 | 5.60 / 5.28 / 7.29 GiB |
+| `l4_moe_m67_hash_adamw_torch`、`top2_adamw_torch`、`top2_muon_eo_stock` | 3 | 0.334、0.342、0.366 | 49,100、48,100、44,900 | 3.87、3.97、3.78 GiB |
+| `l4_ref_kaggle_t4_adamw`（8,192 token/步） | 3 | 0.189 | 43,000 | 2.16 / 2.91 GiB |
+
+（Dense 42M 峰值比 M67 高，是因为 microbatch 8 对 4。步数很少，s/步的第一位有效数字之后的数字不要当真；SOAP 在 110M 上的 1.9 s/步含每步的预条件器更新，E-2 估算用 100 步以上的实测。）pytest 里的 GPU smoke（`tests/driver/test_driver_gpu.py`）在同一机器上另跑一遍同样两个配置并检查证据包。
+
+## 7. 测试与完成判据
+
+- `tests/driver/`：校验（22 个示例配置的 `validate`、recipe/模型类别不符、hash 缺文档边界、未知优化器名、MoE / reference 选项的必填与互斥、tfg 分片的目录与 revision 进 digest、E-1 与冒烟配置 digest 钉死）；CLI 子进程（tiny MoE hash + `muon_eo_stock`：W=1 与 torchrun W=2 的 4 步连续 vs 2+2 恢复逐位一致——参数、复合优化器与 owner 私有状态、MoE 模块状态与 rank 私有遥测、计数、RNG、游标；`learned_top2` + `soap_eo_stock` W=1 同样；每步 Σn_e=kN 与遥测写入 metrics；遥测可关且不改任何数字）；Dense tiny32k × {adamw_torch, muon, soap, shampoo, kl_shampoo, kl_soap_v3}：W=2 owner 路径对 W=1 的 4 步参数相对差（FP64：≤1e-10；Muon 无 FP64，用 FP32 + `highest`：≤1e-5，同 T-0005）；reference 经 CLI（tfg 分片，3 步：bias 更新数 = 成功步数、驱动层里一个被拒绝步不动 bias 与暴露量、裁剪按 adamw / matrix 两个单元分别执行、EO Muon 按 partition 的组分配、W=1 与 W=2 的 4 步 vs 2+2 逐位恢复）；Runner 两处改动（§3）；影子步在装配出的 Runner 上恢复一切（W=1，W=2 含 owner 私有状态）；GPU smoke。
+- 手动确认：`mpirun -np 2 python -m physopt.cli run`（Open MPI，gloo）在 MoE 配置上跑通（`topology.launcher = mpirun`）；没有写成测试（`tests/runtime/test_launchers.py` 已覆盖启动器本身）。
+- 完成判据全文结果见 `rl task test T-0008` 记录。
+
+## 8. 边界与没做的（如实）
+
+- tfg 自己的 Muon / momentum 优化器没有注册（需改 `optim/`，不在可改范围）：reference 的 `momentum` partition 校验失败；`muon*` partition 用 EO Muon，名字不混。想复现 tfg 原 Muon 臂的人需要另一个任务注册 `tfg_muon`。
+- hash 路由经驱动只配 `fixed_tokens`；`dataset_spans` 只含训练集，所以 `run_training` 不做评估；E-2 若在训练过程中对 dev 集做 `Runner.evaluate`，需把 dev 数据集也交给 `dataset_spans(train_ds, dev_ds)`（现在 `assemble` 只传训练集）。
+- reference 的 router LR 倍率只在旧名 `adamw`（Runner 的 AdamW over tfg 组）下有效；复合优化器各子优化器一个 LR，校验会拒绝 `router_lr_multiplier != 1`。reference 沿用 Runner 的 token 时钟 LR 日程（与 tfg 的按步 warmup 不同，T-0006 已记录），不支持 `balance_loss`、不支持 `recompute`（没有进 RunSpec）。
+- 多 GPU NCCL 路径仍未测（本机一张 L4）；W=2 的测试都是 gloo CPU。
+- SOAP 在 CPU 上第一步有 ~12 s 的一次性编译；`learned_top2 + soap` 与 Dense 的 SOAP 测试因此较慢（整套 `tests/driver` 约 8 分钟）。
+- E-2 的评估协议与节点、计时臂与 NCCL 通信量都不在本任务内。

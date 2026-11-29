@@ -1,8 +1,9 @@
 """Run a :class:`RunSpec` to its end point and leave the evidence pack behind.
 
 ``run_training`` is the one training loop the CLI (``physopt run`` / ``smoke``) and the experiments
-use; it contains no optimisation logic: it builds the model, source and :class:`Runner`, steps
-the Runner, enforces the resource limits, checkpoints, and records metrics / events / cost.
+use; it contains no optimisation logic: it builds the model, source and :class:`Runner` (Dense, the
+common MoE or the reference recipe: ``physopt.experiments.assemble``), steps the Runner, enforces
+the resource limits, checkpoints, and records metrics / events / cost.
 Normal stops (all recorded as ``exit_reason``): ``steps_reached``, ``target_reached``,
 ``max_main_tokens``, ``max_wall_hours``, ``max_gpu_hours``, ``stop_after_steps``.
 """

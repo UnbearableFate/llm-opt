@@ -339,3 +339,9 @@ def test_tfg_shards_are_pinned_and_recipe_only():
 
 def test_the_pinned_revision_is_the_recorded_download():
     assert rs.TFG_SHARD_REVISION.startswith("62fe597")
+
+
+def test_hash_weights_need_one_weight_per_active_expert():
+    hashed = doc("cpu_moe_tiny32k_hash_adamw_torch.yaml")
+    assert "one weight per active expert (2)" in errors_of(with_(hashed, model={"hash_weights": [1.0]}))
+    RunSpec.from_dict(with_(hashed, model={"hash_weights": [0.5, 0.5]}))

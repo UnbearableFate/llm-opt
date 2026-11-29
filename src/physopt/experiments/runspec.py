@@ -393,7 +393,7 @@ class RunSpec:
     # ---- recipe-dependent checks (model kind, routing, reference options, data) -------------------
     def _recipe_problems(self, info: model_registry.ModelInfo) -> list[str]:
         """Consistency of ``experiment.recipe`` with the model, and everything the recipe needs explicitly."""
-        ex, m, d, o, rt = self.experiment, self.model, self.data, self.optimizer, self.runtime
+        ex, m, d = self.experiment, self.model, self.data
         e: list[str] = []
         if ex.recipe not in info.recipes:
             e.append(
@@ -432,7 +432,6 @@ class RunSpec:
             e += self._moe_problems()
         elif info.kind == model_registry.REFERENCE:
             e += self._reference_problems(info)
-        del o, rt
         return e
 
     def _moe_problems(self) -> list[str]:
@@ -471,8 +470,11 @@ class RunSpec:
                     f"model.aux_microbatch_size {m.aux_microbatch_size} != runtime.microbatch_size "
                     f"{rt.microbatch_size}: the auxiliary loss is microbatch-local, arms must share it"
                 )
-        if m.hash_weights is not None and len(m.hash_weights) != 2:
-            e.append("model.hash_weights needs one weight per active expert (2)")
+        top_k = (
+            model_registry.MOE_MODELS[m.name].top_k if m.name in model_registry.MOE_MODELS else None
+        )
+        if m.hash_weights is not None and top_k is not None and len(m.hash_weights) != top_k:
+            e.append(f"model.hash_weights needs one weight per active expert ({top_k})")
         if not rt.find_unused_parameters:
             e.append(
                 "runtime.find_unused_parameters must be true for MoE recipes (routing is not static)"
