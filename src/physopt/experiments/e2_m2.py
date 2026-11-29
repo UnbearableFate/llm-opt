@@ -18,10 +18,12 @@ Arms (manifest ``src/physopt/configs/e2/arms.yaml``; every run starts from one c
                          RNG, cursors): bitwise.
 * ``routing_counts``     tiny MoE: per-step expert-count tables of 1 process (1 or 4 microbatches) and 2 ranks
                          identical at every step; sum_e n_e = k N at every step.
-* ``clipping``           the two clipping rules checked against an independent FP64 recomputation from pre-clip
+* ``clipping``           the two clipping rules checked against an independent recomputation from pre-clip
                          gradients: common MoE (one global norm) and reference (one norm per optimizer unit).
 * ``l4_resume_dense_soap_det`` / ``l4_resume_m67_hash_muon_det``  L4, deterministic algorithms, 2 repeats of 100
-                         steps + 50 + resume 50 (SOAP eigenbasis state crosses the split; MoE module state).
+                         steps + 50 + resume 50 (SOAP eigenbasis state crosses the split; MoE module state): exact
+                         restore at the split (saved state, cold-process reload, in-process continuation); the
+                         cross-process drift after the split is reported.
 * ``l4_runs``            L4, 200 steps each: Dense 42M / 110M and M67 hash / top-2 x {AdamW, Muon, SOAP}, and the
                          reference tier kaggle_t4 x {AdamW, EO Muon}: evidence pack, finite decreasing loss,
                          per-step count check, SOAP refresh events, bias updates; throughput / memory reported.
@@ -74,7 +76,7 @@ ROUTE_STEPS = 10
 CLIP_STEPS = 10
 L4_STEPS, TIMING_SKIP = 200, 20
 RESUME_STEPS, RESUME_SPLIT = 100, 50
-INPROCESS_K = 5  # in-process GPU resume: K steps, save, load into a fresh Runner, K more steps
+GPU_SAMPLE_SECONDS = 2.0  # nvidia-smi sampling interval while an L4 run is in flight (contention)
 GPU_TOLERANCE_FACTOR = e1.GPU_TOLERANCE_FACTOR  # 2x the largest repeat difference (E-1 rule)
 FLOOR_FACTOR = (
     2.0  # L4 stock-vs-adapter difference may be at most 2x the stock-vs-stock floor of that step
@@ -211,24 +213,32 @@ ROUTE_CASES: dict[str, tuple[str, list[str], list[tuple[int, int]]]] = {
         [(1, 2), (2, 2)],
     ),
 }
-# name -> (config, overrides, rule)
-CLIP_CASES: dict[str, tuple[str, list[str], str]] = {
-    "common_hash_adamw_torch": (ready("cpu_moe_tiny32k_hash_adamw_torch"), [], "global"),
-    "common_hash_muon_eo_stock": (ready("cpu_moe_tiny32k_hash_muon_eo_stock"), [], "global"),
+# name -> (config, overrides, rule, the unit whose threshold is set tight: it must bind on some step)
+CLIP_CASES: dict[str, tuple[str, list[str], str, str]] = {
+    "common_hash_adamw_torch": (ready("cpu_moe_tiny32k_hash_adamw_torch"), [], "global", "global"),
+    "common_hash_muon_eo_stock": (
+        ready("cpu_moe_tiny32k_hash_muon_eo_stock"),
+        [],
+        "global",
+        "global",
+    ),
     "reference_muon_adamw_unit_tight": (
         ready("cpu_ref_tiny_muon_eo_stock"),
         ["reference.adamw_clip=0.3", "reference.muon_clip=1.0"],
         "per_unit",
+        "adamw",
     ),
     "reference_muon_matrix_unit_tight": (
         ready("cpu_ref_tiny_muon_eo_stock"),
         ["reference.adamw_clip=1.0", "reference.muon_clip=0.2"],
         "per_unit",
+        "matrix",
     ),
     "reference_legacy_adamw": (
         ready("cpu_ref_tiny_adamw"),
         ["reference.adamw_clip=0.3"],
         "per_unit",
+        "adamw",
     ),
 }
 L4_RESUME_ARMS: dict[str, tuple[str, list[str]]] = {
@@ -320,23 +330,104 @@ def train(
     return new[0]
 
 
-def gpu_apps() -> list[str]:
-    """Compute processes on the GPU right now (recorded before / after each L4 run: contention)."""
-    try:
-        r = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-compute-apps=pid,process_name,used_memory",
-                "--format=csv,noheader",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        return [x.strip() for x in r.stdout.splitlines() if x.strip()]
-    except (OSError, subprocess.SubprocessError):
-        return ["nvidia-smi unavailable"]
+def _descendants(root: int) -> set[int]:
+    """``root`` and every process below it (from /proc): the orchestrator's own launch tree."""
+    children: dict[int, list[int]] = {}
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            stat = (d / "stat").read_text()
+        except OSError:
+            continue
+        ppid = int(stat[stat.rindex(")") + 2 :].split()[1])
+        children.setdefault(ppid, []).append(int(d.name))
+    out, todo = set(), [root]
+    while todo:
+        x = todo.pop()
+        if x not in out:
+            out.add(x)
+            todo.extend(children.get(x, []))
+    return out
+
+
+class GpuSampler:
+    """GPU compute processes sampled every ``interval`` seconds from :meth:`start` to :meth:`stop` (a background
+    thread). A process that is not in this orchestrator's launch tree is another job (contention). A failed
+    query is counted as failed, never as an empty GPU; a job shorter than the interval can be missed."""
+
+    def __init__(self, interval: float = GPU_SAMPLE_SECONDS) -> None:
+        import threading
+
+        self.interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self.n_samples = 0
+        self.n_failed = 0
+        self.foreign: set[str] = set()
+        self.t_start = self.t_stop = 0.0
+
+    def sample(self) -> None:
+        try:
+            r = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-compute-apps=pid,process_name,used_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            self.n_failed += 1
+            return
+        if r.returncode != 0:
+            self.n_failed += 1
+            return
+        self.n_samples += 1
+        ours = _descendants(os.getpid())
+        for line in r.stdout.splitlines():
+            parts = [x.strip() for x in line.split(",")]
+            if not parts or not parts[0]:
+                continue
+            try:
+                pid = int(parts[0])
+            except ValueError:
+                self.foreign.add(line.strip())  # unparseable: report it, do not assume it is ours
+                continue
+            if pid not in ours:
+                self.foreign.add(f"{pid} {parts[1] if len(parts) > 1 else '?'}")
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            self.sample()
+            self._stop.wait(self.interval)
+
+    def start(self) -> GpuSampler:
+        self.t_start = time.time()
+        self._thread.start()
+        return self
+
+    def stop(self, window: str) -> dict[str, Any]:
+        self._stop.set()
+        if self._thread.ident is not None:  # started
+            self._thread.join()
+        self.sample()  # one last look at the end of the window
+        self.t_stop = time.time()
+        contended: bool | None = True if self.foreign else (None if self.n_failed else False)
+        return {
+            "window": window,
+            "interval_seconds": self.interval,
+            "started": self.t_start,
+            "stopped": self.t_stop,
+            "n_samples": self.n_samples,
+            "n_failed_queries": self.n_failed,
+            "foreign_processes": sorted(self.foreign),
+            # True: another job was seen; False: every query succeeded and saw none; None: unknown
+            "contended": contended,
+        }
 
 
 # ---------------------------------------------------------------------------------------------
@@ -376,9 +467,10 @@ def fresh_ids(config: str, sets: list[str], step: int) -> list[int]:
 
 
 def soap_refresh_counts(ckpt: Path) -> dict[str, int]:
-    """Per SOAP matrix: the optimizer's own update counter. EO v0.5.0 SOAP has no refresh interval: every
-    step accumulates the Kronecker factors and recomputes the eigenbasis (eigh on the first, QR power
-    iteration after), so this counter is the number of eigenbasis refreshes. Owner-private state of every rank."""
+    """Per SOAP matrix (parameter name): the optimizer's own update counter. EO v0.5.0 SOAP has no refresh
+    interval: every step accumulates the Kronecker factors and recomputes the eigenbasis (eigh on the first, QR
+    power iteration after), so this counter is the number of eigenbasis refreshes of that matrix. Owner-private
+    state of every rank."""
     from physopt.runtime.checkpoint import load_rank_state, read_manifest
 
     m = read_manifest(ckpt)
@@ -391,6 +483,42 @@ def soap_refresh_counts(ckpt: Path) -> dict[str, int]:
             if name in soap:
                 out[name] = int(sc["step"])
     return out
+
+
+def expected_soap_matrices(spec) -> list[str]:
+    """The matrices SOAP must hold state for, by the independent rule of :func:`expected_matrix_names` (CPU build
+    of the case's model); empty unless the optimizer is SOAP."""
+    if spec.optimizer.name != "soap_eo_stock":
+        return []
+    from physopt.experiments import assemble
+
+    adapter = assemble.build_adapter(spec, seed=spec.experiment.seed, device="cpu")
+    return expected_matrix_names(spec, adapter)
+
+
+def soap_counts_ok(counts: dict[str, int], expected: list[str], n: int) -> bool:
+    """Every expected matrix, and no other, has been refreshed exactly ``n`` times."""
+    return bool(expected) and counts == {name: n for name in expected}
+
+
+def routing_expectation(spec) -> dict[str, int] | None:
+    """The routing dimensions of a case from the size tables, not from the routing module: H00 section 4.1
+    (``MoESpec``: top-k, MoE layers by the stride rule, experts) for the common MoE models, tfg's ``Tier``
+    (active experts, mixture blocks = blocks - dense blocks, experts) for the reference; ``None`` for Dense."""
+    from physopt.experiments import models as model_registry
+
+    info = model_registry.model_info(spec.model.name)
+    if info.kind == model_registry.MOE:
+        m = model_registry.MOE_MODELS[spec.model.name]
+        return {"k": int(m.top_k), "layers": len(m.moe_layers()), "experts": int(m.experts)}
+    if info.kind == model_registry.REFERENCE:
+        t = model_registry.reference_tier(spec.model.name)
+        return {
+            "k": int(t.num_active_experts),
+            "layers": int(t.num_blocks) - int(t.dense_blocks),
+            "experts": int(t.num_experts),
+        }
+    return None
 
 
 def module_tensors(ckpt: Path, needle: str) -> dict[str, Any]:
@@ -409,21 +537,82 @@ def step_checkpoint(run_dir: Path, step: int) -> Path:
     return ck
 
 
-def routing_rows_ok(run_dir: Path, last: int) -> dict[str, Any]:
-    """Every executed step 1..last has an accepted row with a passing count check (sum_e n_e = k N per layer)."""
+def routing_rows_ok(run_dir: Path, first: int, last: int, expect: dict[str, int]) -> dict[str, Any]:
+    """Steps ``first..last`` each have one accepted row whose count check is bound to the case: ``k`` and the
+    number of routed layers as stated in ``expect`` (:func:`routing_expectation`), ``N`` the row's own token count,
+    and every layer's sum exactly ``k N`` (compared as floats, nothing truncated)."""
     rows = [r for r in metrics_rows(run_dir) if r.get("accepted")]
     steps = [int(r["step"]) for r in rows]
-    checks = [r.get("routing_check") or {} for r in rows]
-    ok = [
-        bool(c.get("ok"))
-        and int(c.get("k_times_n", -1)) == int(c.get("k", 0)) * int(c.get("n_tokens", -1))
-        and all(int(s) == int(c["k_times_n"]) for s in c.get("layer_sums", []))
-        and len(c.get("layer_sums", [])) > 0
-        for c in checks
-    ]
+    bad = []
+    for r in rows:
+        c = r.get("routing_check") or {}
+        n = r.get("n_tokens")
+        sums = c.get("layer_sums") or []
+        valid_n = isinstance(n, int) and not isinstance(n, bool) and n > 0
+        want = float(expect["k"]) * float(n) if valid_n else None
+        ok = (
+            want is not None
+            and c.get("ok") is True
+            and c.get("k") == expect["k"]
+            and c.get("n_tokens") == n
+            and float(c.get("k_times_n", math.nan)) == want
+            and len(sums) == expect["layers"]
+            and all(float(x) == want for x in sums)
+        )
+        if not ok:
+            bad.append(int(r["step"]))
     return {
-        "steps_complete": steps == list(range(1, last + 1)),
-        "all_ok": all(ok) and len(ok) == last,
+        "first": first,
+        "last": last,
+        "steps_complete": steps == list(range(first, last + 1)),
+        "all_ok": not bad and len(rows) == last - first + 1,
+        "bad_steps": bad[:8],
+    }
+
+
+def resume_structure(a: Path, b: Path) -> dict[str, Any]:
+    """What a resumed checkpoint must match exactly even where FP32 values drift: the layout (key, dtype, shape) of
+    every replicated tensor and of every rank's owner-private optimizer tensors, the private scalars (SOAP refresh
+    counters) and container structure, and the rank-private module state. The private tensors' values are
+    compared too (max abs per rank, reported) and checked to be finite."""
+    import torch
+
+    from physopt.runtime.checkpoint import load_rank_state, read_manifest
+
+    def layout(t: dict[str, Any]) -> dict[str, tuple[str, tuple[int, ...]]]:
+        return {k: (v["dtype"], tuple(v["shape"])) for k, v in t.items()}
+
+    ma, mb = read_manifest(a), read_manifest(b)
+    private: dict[str, Any] = {}
+    for r in sorted(set(ma["rank_state"]) | set(mb["rank_state"]), key=int):
+        ra, rb = ma["rank_state"].get(r) or {}, mb["rank_state"].get(r) or {}
+        oa, ob = ra.get("optimizer") or {}, rb.get("optimizer") or {}
+        la, lb = layout(oa.get("tensors") or {}), layout(ob.get("tensors") or {})
+        sa, sb = load_rank_state(a, int(r)), load_rank_state(b, int(r))
+        e: dict[str, Any] = {
+            "present_in_both": bool(ra) and bool(rb),
+            "n_private_tensors": len(la),
+            "layout_equal": la == lb,
+            "scalars_equal": oa.get("scalars") == ob.get("scalars"),
+            "structure_equal": oa.get("structure") == ob.get("structure"),
+            "module_state_equal": sa.get("modules") == sb.get("modules"),
+            "max_abs": None,
+            "finite": None,
+        }
+        if la == lb and la:
+            ta, tb = sa["optimizer"]["tensors"], sb["optimizer"]["tensors"]
+            fin, worst = True, 0.0
+            for k in la:
+                x, y = ta[k], tb[k]
+                if x.is_floating_point():
+                    fin = fin and bool(torch.isfinite(x).all()) and bool(torch.isfinite(y).all())
+                if x.numel():
+                    worst = max(worst, float((x.double() - y.double()).abs().max()))
+            e["max_abs"], e["finite"] = worst, fin
+        private[str(r)] = e
+    return {
+        "replicated_layout_equal": layout(ma["tensors"]) == layout(mb["tensors"]),
+        "private": private,
     }
 
 
@@ -534,26 +723,53 @@ def stock_optimizers(spec, adapter) -> list[tuple[Any, float]]:
     return out
 
 
+def _bytes_equal(x: Any, y: Any) -> bool:
+    """Bitwise: the same bytes (so +0.0 vs -0.0 and different NaN payloads are differences)."""
+    return bool(
+        x.dtype == y.dtype
+        and x.shape == y.shape
+        and torch_equal_bytes(x.reshape(-1).contiguous(), y.reshape(-1).contiguous())
+    )
+
+
+def torch_equal_bytes(x: Any, y: Any) -> bool:
+    import torch
+
+    if x.numel() == 0:
+        return y.numel() == 0
+    return torch.equal(x.view(torch.uint8), y.view(torch.uint8))
+
+
 def _compare_tensors(a: dict[str, Any], b: dict[str, Any], acc: dict[str, Any]) -> None:
+    """Per tensor: bitwise (same bytes) or the max abs difference, recorded under its key in ``acc["differing"]``;
+    a non-finite value on either side is recorded in ``acc["nonfinite"]`` (never a zero difference)."""
     import torch
 
     if set(a) != set(b):
-        acc["mismatch"].append(f"keys {sorted(a)[:4]} vs {sorted(b)[:4]}")
+        acc["mismatch"].append(f"keys {sorted(set(a) ^ set(b))[:4]}")
         acc["structure_ok"] = False
         return
     for k, x in a.items():
         y = b[k]
         if isinstance(x, torch.Tensor):
-            if x.dtype != y.dtype or x.shape != y.shape:
-                acc["mismatch"].append(f"{k}: dtype/shape")
+            if not isinstance(y, torch.Tensor) or x.dtype != y.dtype or x.shape != y.shape:
+                acc["mismatch"].append(f"{k}: type/dtype/shape")
                 acc["structure_ok"] = False
                 continue
             acc["n"] += 1
-            if not torch.equal(x, y):
-                d = float((x.double() - y.double()).abs().max())
-                acc["max_abs"] = max(acc["max_abs"], d)
-                if len(acc["mismatch"]) < 6:
-                    acc["mismatch"].append(f"{k}: max abs {d:.3e}")
+            if x.is_floating_point() and not (
+                bool(torch.isfinite(x).all()) and bool(torch.isfinite(y).all())
+            ):
+                acc["nonfinite"].append(k)
+            if _bytes_equal(x, y):
+                continue
+            d = float((x.double() - y.double()).abs().max()) if x.numel() else 0.0
+            if not math.isfinite(d):
+                d = math.inf
+            acc["differing"][k] = d
+            acc["max_abs"] = max(acc["max_abs"], d)
+            if len(acc["mismatch"]) < 6:
+                acc["mismatch"].append(f"{k}: max abs {d:.3e}")
         elif x != y:
             acc["structure_ok"] = False
             acc["mismatch"].append(f"{k}: {x!r} vs {y!r}")
@@ -576,7 +792,14 @@ def _composite_state(adapter, comp) -> dict[str, dict[str, Any]]:
 
 
 def _side_diff(a_adapter, a_state, b_adapter, b_state) -> dict[str, Any]:
-    acc: dict[str, Any] = {"n": 0, "max_abs": 0.0, "mismatch": [], "structure_ok": True}
+    acc: dict[str, Any] = {
+        "n": 0,
+        "max_abs": 0.0,
+        "mismatch": [],
+        "structure_ok": True,
+        "differing": {},
+        "nonfinite": [],
+    }
     pa = {n: p.detach() for n, p in a_adapter.named_parameters()}
     pb = {n: p.detach() for n, p in b_adapter.named_parameters()}
     _compare_tensors(
@@ -591,7 +814,8 @@ def _side_diff(a_adapter, a_state, b_adapter, b_state) -> dict[str, Any]:
             {f"state/{n}/{k}": v for k, v in b_state[n].items()},
             acc,
         )
-    acc["bitwise"] = acc["structure_ok"] and acc["max_abs"] == 0.0 and not acc["mismatch"]
+    acc["finite"] = not acc["nonfinite"]
+    acc["bitwise"] = acc["structure_ok"] and acc["finite"] and not acc["differing"]
     acc["n_state_entries"] = len(a_state)
     return acc
 
@@ -650,9 +874,15 @@ def stock_vs_adapter(config: str, sets: list[str], steps: int) -> dict[str, Any]
                         "n_state_entries",
                         "mismatch",
                         "structure_ok",
+                        "finite",
+                        "nonfinite",
+                        "differing",
                     )
                 },
-                "stock_vs_floor": {k: fl[k] for k in ("bitwise", "max_abs", "n", "structure_ok")},
+                "stock_vs_floor": {
+                    k: fl[k]
+                    for k in ("bitwise", "max_abs", "n", "structure_ok", "finite", "differing")
+                },
             }
         )
     n_params = len(adapter.params)
@@ -802,18 +1032,20 @@ import json, sys
 from pathlib import Path
 from physopt.experiments import e2_m2 as E
 spec, env, adapter, asm = E.assemble_spec(sys.argv[1], [], device="cpu")
-vendor = str(E.VENDOR_DIR.resolve())
-loaded = sorted(
-    m for m, mod in list(sys.modules.items())
-    if (getattr(mod, "__file__", None) or "").startswith(vendor) or m == "tfg" or m.startswith("tfg.")
-)
-files = sorted({str(Path(sys.modules[m].__file__).resolve()) for m in loaded if getattr(sys.modules[m], "__file__", None)})
-print("E2-RECIPE " + json.dumps({"identity": asm.identity, "vendor_modules": loaded, "vendor_files": files[:5]}, default=str))
+vendor = str(E.VENDOR_DIR.resolve()) + "/"
+def where(mod):
+    f = getattr(mod, "__file__", None)
+    return str(Path(f).resolve()) if f else None
+mods = list(sys.modules.items())
+tfg = {m: where(mod) for m, mod in mods if m == "tfg" or m.startswith("tfg.")}
+vendor_files = sorted({w for _, mod in mods if (w := where(mod)) and w.startswith(vendor)})
+print("E2-RECIPE " + json.dumps({"identity": asm.identity, "tfg_modules": tfg, "vendor_files": vendor_files}, default=str))
 """
 
 
 def recipe_probe(config: str) -> dict[str, Any]:
-    """In a fresh interpreter: assemble ``config`` and list every module loaded from the vendor checkout."""
+    """In a fresh interpreter (the caller's environment, PYTHONPATH included): assemble ``config`` and list every
+    ``tfg`` module with the file it was loaded from, and every loaded file under the vendor checkout."""
     r = subprocess.run(
         [sys.executable, "-c", _RECIPE_PROBE, config],
         check=False,
@@ -826,6 +1058,16 @@ def recipe_probe(config: str) -> dict[str, Any]:
     if r.returncode != 0 or line is None:
         return {"ok": False, "returncode": r.returncode, "stderr": r.stderr[-2000:]}
     return {"ok": True, **json.loads(line[len("E2-RECIPE ") :])}
+
+
+def vendor_clean() -> bool:
+    r = subprocess.run(
+        ["git", "-C", str(VENDOR_DIR), "status", "--porcelain"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return r.returncode == 0 and not r.stdout.strip()
 
 
 def vendor_head() -> str:
@@ -868,6 +1110,29 @@ class _PreClipSnapshot:
 
     def after_commit(self, runner: Any, ctx: Any) -> None:
         return None
+
+
+def clip_unit_errors(pre: list[Any], got: list[Any], idx: list[int], coef: float) -> dict[str, Any]:
+    """One unit of one step: the largest relative error of the post-clip gradients against ``pre x coef``, whether
+    every pre / post value is finite (a non-finite value makes the error infinite, it is never skipped), and
+    whether the gradients are unchanged (for a non-binding coefficient)."""
+    import torch
+
+    worst, finite, unchanged = 0.0, True, True
+    for j in idx:
+        if pre[j] is None or got[j] is None:
+            finite, worst = False, math.inf
+            continue
+        if not (bool(torch.isfinite(pre[j]).all()) and bool(torch.isfinite(got[j]).all())):
+            finite, worst = False, math.inf
+            continue
+        want = pre[j].double() * coef
+        diff = float((got[j].double() - want).abs().max()) if want.numel() else 0.0
+        scale = float(want.abs().max()) if want.numel() else 0.0
+        err = diff / (scale or 1.0)
+        worst = err if not math.isfinite(err) else max(worst, err)
+        unchanged = unchanged and _bytes_equal(got[j], pre[j])
+    return {"post_rel_err": worst, "finite": finite, "unchanged": unchanged}
 
 
 def clip_check(config: str, sets: list[str], rule: str, steps: int) -> dict[str, Any]:
@@ -929,6 +1194,8 @@ def clip_check(config: str, sets: list[str], rule: str, steps: int) -> dict[str,
             per_step.append(rec)
             continue
         got = post["grads"]
+        # every parameter has a gradient after the clip exactly where it had one before
+        rec["presence_match"] = all((pre[j] is None) == (got[j] is None) for j in range(len(names)))
         logged = asm.routing.metrics() if asm.routing is not None else {}
         for u, (members, thr) in units.items():
             idx = [index[n] for n in members if pre[index[n]] is not None]
@@ -936,27 +1203,22 @@ def clip_check(config: str, sets: list[str], rule: str, steps: int) -> dict[str,
             # the norm the rule prescribes, computed with torch's FP32 primitive over the stated unit
             norm = float(torch.nn.utils.get_total_norm([pre[j] for j in idx], 2.0)) if idx else 0.0
             coef = min(1.0, thr / (norm + 1e-6))
-            worst = 0.0
-            unchanged = True
-            for j in idx:
-                want = pre[j].double() * coef
-                diff = float((got[j].double() - want).abs().max())
-                scale = float(want.abs().max()) or 1.0
-                worst = max(worst, diff / scale)
-                unchanged = unchanged and torch.equal(got[j], pre[j])
+            ue = clip_unit_errors(pre, got, idx, coef)
             if rule == "global":
                 lg_norm, lg_coef = float(res.grad_norm), float(res.clip_coef)
             else:
                 lg_norm = logged.get(f"clip/{u}/grad_norm")
                 lg_coef = logged.get(f"clip/{u}/coef")
             rec[u] = {
+                "n_with_grad": len(idx),
                 "norm": norm,
                 "norm_fp64": norm64,
                 "fp32_vs_fp64_rel": abs(norm - norm64) / max(norm64, 1e-30),
                 "coef": coef,
                 "binds": coef < 1.0,
-                "post_rel_err": worst,
-                "unchanged_when_not_binding": unchanged if coef == 1.0 else None,
+                "finite": ue["finite"] and math.isfinite(norm) and math.isfinite(norm64),
+                "post_rel_err": ue["post_rel_err"],
+                "unchanged_when_not_binding": ue["unchanged"] if coef == 1.0 else None,
                 "logged_norm": lg_norm,
                 "logged_coef": lg_coef,
                 "logged_norm_rel_err": None
@@ -980,49 +1242,94 @@ def clip_check(config: str, sets: list[str], rule: str, steps: int) -> dict[str,
 # ---------------------------------------------------------------------------------------------
 # in-process GPU resume (protected)
 # ---------------------------------------------------------------------------------------------
-def inprocess_resume(config: str, sets: list[str], k: int, work: Path) -> dict[str, Any]:
-    """One process: Runner A trains ``k`` steps and is saved; Runner B is assembled afresh and loads that
-    checkpoint; both train ``k`` more steps; their final checkpoints are compared item by item.
+def inprocess_resume(
+    config: str, sets: list[str], steps: int, split: int, work: Path
+) -> dict[str, Any]:
+    """One process, the arm's own split and LR horizon: Runner A trains ``split`` steps and is saved, then trains
+    on to ``steps`` and is saved again; A is freed; Runner B is assembled afresh, loads the split checkpoint and
+    trains on to ``steps``. Losses after the split and the final checkpoints (every replicated and owner-private
+    item, RNG, cursor, clock) and the rank-private module state must be bitwise equal.
 
-    This is the resume exactness of the framework (everything needed to continue is saved and restored)
-    without the confound of a fresh process: on the L4, a process that has not yet run training steps can
-    produce 1-ulp different FP32 GEMM results for identical inputs (found while designing E-2 with SOAP:
-    identical restored state and gradients, a process warmed by two training steps reproduces the
-    continuous run bit for bit), which SOAP-type optimizers then amplify (T-0005 section 1)."""
+    This is the exactness of save / restore / continue at the split, optimizer update included, without the
+    confound of a fresh process: on the L4 a process that has not yet run training steps can give 1-ulp different
+    FP32 GEMM results for identical inputs (found while designing E-2 with SOAP: identical restored state and
+    gradients; a process warmed by two training steps reproduces the continuous run bit for bit), which SOAP-type
+    optimizers then amplify (T-0005 section 1)."""
+    import gc
+
+    import torch
+
     from physopt.experiments.compare import compare_states
     from physopt.runtime.checkpoint import load_checkpoint, load_rank_state, save_checkpoint
     from physopt.runtime.dist import apply_determinism
 
-    sets = steps_sets(config, sets, 2 * k)
+    sets = steps_sets(config, sets, steps)
     spec = load_spec(config, sets)
     determinism = apply_determinism(spec.runtime.deterministic)
-    work.mkdir(parents=True, exist_ok=True)
-    _, _, _a, asm_a = assemble_spec(config, sets)
-    first = [asm_a.runner.train_step() for _ in range(k)]
+    work.mkdir(parents=True, exist_ok=False)
+    _, _, adapter_a, asm_a = assemble_spec(config, sets)
+    first = [bool(asm_a.runner.train_step().accepted) for _ in range(split)]
     save_checkpoint(asm_a.runner, work / "split")
     # A runs to the end first, then B is assembled and restored: the process-global RNG is never shared
     # between interleaved steps of the two Runners
-    la = [(bool(r.accepted), float(r.loss)) for r in (asm_a.runner.train_step() for _ in range(k))]
+    la = [
+        (bool(r.accepted), float(r.loss))
+        for r in (asm_a.runner.train_step() for _ in range(steps - split))
+    ]
     save_checkpoint(asm_a.runner, work / "continuous")
-    _, _, _b, asm_b = assemble_spec(config, sets)
+    del adapter_a, asm_a
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    _, _, _adapter_b, asm_b = assemble_spec(config, sets)
     verification = load_checkpoint(asm_b.runner, work / "split")
-    lb = [(bool(r.accepted), float(r.loss)) for r in (asm_b.runner.train_step() for _ in range(k))]
+    lb = [
+        (bool(r.accepted), float(r.loss))
+        for r in (asm_b.runner.train_step() for _ in range(steps - split))
+    ]
     save_checkpoint(asm_b.runner, work / "restored")
     rep = compare_states(work / "continuous", work / "restored")
     rep.pop("items", None)
     return {
         "config": config,
         "sets": sets,
-        "k": k,
+        "steps": steps,
+        "split": split,
+        "work": str(work),
         "determinism": determinism,
-        "first_k_accepted": all(r.accepted for r in first),
+        "first_accepted": len(first) == split and all(first),
         "verification_ok": bool(verification["ok"]),
         "losses_continuous": la,
         "losses_restored": lb,
-        "losses_equal": la == lb,
+        "losses_equal": la == lb and len(la) == steps - split,
         "compare": e1._slim(rep),
         "module_private_state_equal": load_rank_state(work / "continuous", 0)["modules"]
         == load_rank_state(work / "restored", 0)["modules"],
+    }
+
+
+def reload_state(config: str, sets: list[str], ckpt: Path, work: Path) -> dict[str, Any]:
+    """In a fresh process (the caller runs this in its own interpreter): assemble the Runner of ``config`` with
+    exactly the run's overrides, load ``ckpt`` and save the live state again without taking a step. The saved
+    copy is the full state the resumed process starts from (parameters, every optimizer tensor and scalar
+    including the owner-private ones, module state, RNG, data cursor, clock)."""
+    from physopt.experiments.compare import compare_states
+    from physopt.runtime.checkpoint import load_checkpoint, load_rank_state, save_checkpoint
+
+    work.mkdir(parents=True, exist_ok=False)
+    _, _, _adapter, asm = assemble_spec(config, sets)
+    verification = load_checkpoint(asm.runner, ckpt)
+    out = work / "reloaded"
+    save_checkpoint(asm.runner, out)
+    rep = compare_states(ckpt, out)
+    rep.pop("items", None)
+    return {
+        "checkpoint": str(ckpt),
+        "reloaded": str(out),
+        "verification_ok": bool(verification["ok"]),
+        "compare": e1._slim(rep),
+        "module_private_state_equal": load_rank_state(ckpt, 0)["modules"]
+        == load_rank_state(out, 0)["modules"],
     }
 
 
@@ -1094,7 +1401,9 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
         res["common"] = recipe_probe(ready("cpu_moe_tiny32k_hash_adamw_torch"))
         res["common_top2"] = recipe_probe(ready("cpu_moe_tiny32k_top2_adamw_torch"))
         res["reference"] = recipe_probe(ready("cpu_ref_tiny_adamw"))
+        res["vendor_dir"] = str(VENDOR_DIR.resolve())
         res["vendor_head"] = vendor_head()
+        res["vendor_clean"] = vendor_clean()
 
     elif kind == "owner":
         res["cases"] = {}
@@ -1110,8 +1419,14 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 {int(v) for v in ((comp2.get("owners") or {}).get("table") or {}).values()}
             )
             l1, l2 = e1.losses(one), e1.losses(two)
+            m1 = read_manifest(c1)
+            expect = routing_expectation(load_spec(cfg, s))
             exp = [
                 i for i in rep["items"] if i["key"].startswith("module/") and "exposure" in i["key"]
+            ]
+            exp_keys = [
+                sorted(k for k in m["tensors"] if k.startswith("module/") and "exposure" in k)
+                for m in (m1, m2)
             ]
             private = {
                 r: bool((load_rank_state(c2, r).get("optimizer") or {}).get("tensors"))
@@ -1122,10 +1437,11 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "tolerance": tol,
                 "world_sizes": [read_manifest(c1)["world_size"], m2["world_size"]],
                 "model_rel_l2_max": _model_rel_l2(rep["items"]),
+                # the same tensors on both sides (a key missing on one side is not compared away)
+                "keys_equal": not rep["only_in_a"] and not rep["only_in_b"],
+                "n_model_tensors": sum(1 for i in rep["items"] if i["key"].startswith("model/")),
                 "shapes_dtypes_equal": all(
-                    i["shape_equal"] and i["dtype_equal"]
-                    for i in rep["items"]
-                    if i["key"].startswith("model/")
+                    i["shape_equal"] and i["dtype_equal"] for i in rep["items"]
                 ),
                 "loss_steps": [sorted(l1), sorted(l2)],
                 "loss_rel_diff_max": max(abs(l1[k] - l2[k]) / max(abs(l1[k]), 1e-30) for k in l1)
@@ -1134,6 +1450,13 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "owner_ranks": owners,
                 "private_state_on_rank": private,
                 "is_matrix_optimizer": "adamw_torch" not in case,
+                "routing_expect": expect,
+                "exposure_keys": exp_keys,
+                # MoE: one exposure table [routed layers, experts] on both sides, as the size tables state
+                "exposure_shapes": [
+                    [m["tensors"][k]["shape"] for k in ks]
+                    for m, ks in zip((m1, m2), exp_keys, strict=True)
+                ],
                 "exposure_max_abs": max((float(i.get("max_abs", 0.0)) for i in exp), default=None),
                 "evidence": [
                     e1.evidence_check(d, resumed=False, last=OWNER_STEPS, commit=sha, gpu=False)
@@ -1196,6 +1519,8 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
     elif kind == "routing":
         res["cases"] = {}
         for case, (cfg, sets, variants) in ROUTE_CASES.items():
+            expect = routing_expectation(load_spec(cfg, sets))
+            assert expect is not None, case
             dirs = {}
             for ranks, mb in variants:
                 s = steps_sets(
@@ -1223,26 +1548,35 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                     )
                     and len(a) > 0
                 )
-            # per-step increments of the committed table: every layer adds exactly k * N_t
+            # per-step increments of the committed table [routed layers, experts]: every layer adds exactly k * N_t,
+            # with k and the table's shape from the size tables and N_t the step's own token count
             incr_ok = {}
+            shape = (expect["layers"], expect["experts"])
             for v, d in dirs.items():
                 n_tok = {
                     int(r["step"]): int(r["n_tokens"]) for r in metrics_rows(d) if r.get("accepted")
                 }
-                k = int(next(r for r in metrics_rows(d) if r.get("accepted"))["routing_check"]["k"])
                 prev = None
-                ok = True
+                ok = set(n_tok) == set(range(1, ROUTE_STEPS + 1))
                 for st in range(ROUTE_STEPS):
-                    (t,) = tables[v][st].values()
+                    tabs = list(tables[v][st].values())
+                    if not ok or len(tabs) != 1 or tuple(tabs[0].shape) != shape:
+                        ok = False
+                        break
+                    t = tabs[0]
                     inc = t if prev is None else t - prev
-                    ok = ok and all(float(x) == k * n_tok[st + 1] for x in inc.sum(dim=1).tolist())
+                    want = float(expect["k"]) * float(n_tok[st + 1])
+                    ok = all(float(x) == want for x in inc.sum(dim=1).tolist())
                     prev = t
                 incr_ok[v] = ok
             res["cases"][case] = {
                 "runs": {v: str(d) for v, d in dirs.items()},
+                "routing_expect": expect,
                 "tables_equal_every_step": equal_steps,
                 "increments_equal_k_times_n": incr_ok,
-                "routing_rows": {v: routing_rows_ok(d, ROUTE_STEPS) for v, d in dirs.items()},
+                "routing_rows": {
+                    v: routing_rows_ok(d, 1, ROUTE_STEPS, expect) for v, d in dirs.items()
+                },
                 "evidence": {
                     v: e1.evidence_check(d, resumed=False, last=ROUTE_STEPS, commit=sha, gpu=False)
                     for v, d in dirs.items()
@@ -1251,61 +1585,82 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
 
     elif kind == "clip":
         res["cases"] = {
-            k: clip_check(c, s, rule, CLIP_STEPS) for k, (c, s, rule) in CLIP_CASES.items()
+            k: {**clip_check(c, s, rule, CLIP_STEPS), "tight_unit": tight}
+            for k, (c, s, rule, tight) in CLIP_CASES.items()
         }
 
     elif kind == "l4_resume":
         cfg, sets = L4_RESUME_ARMS[name]
-        s = steps_sets(cfg, sets, RESUME_STEPS)
-        res["gpu_apps_before"] = gpu_apps()
+        # every run also saves at the split, so the continuous trajectory's state there can be compared
+        s = steps_sets(cfg, [*sets, f"protocol.checkpoint_every={RESUME_SPLIT}"], RESUME_STEPS)
+        spec = load_spec(cfg, s)
+        res["optimizer"] = spec.optimizer.name
+        res["routing_expect"] = expect = routing_expectation(spec)
+        res["soap_expected"] = soap_expected = expected_soap_matrices(spec)
+        attempt = runs / f"attempt-{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}"
+        res["attempt_dir"] = str(attempt)
+        sampler = GpuSampler().start()
         reps = [train(cfg, 1, runs, log, s) for _ in range(2)]
         first = train(cfg, 1, runs, log, s, ["--stop-after-steps", str(RESUME_SPLIT)])
         resumed = train(cfg, 1, runs, log, s, ["--resume", str(first)])
-        # the GPU noise floor of independent processes: the same config with default (nondeterministic) kernels
+        # context for the drift after the split (reported, not a control): the same config with default kernels
         s_def = [
             *[x for x in s if not x.startswith("runtime.deterministic=")],
             "runtime.deterministic=false",
         ]
         reps_def = [train(cfg, 1, runs, log, s_def) for _ in range(2)]
-        # resume exactness inside one process (no fresh-process confound), in its own interpreter
+        cf = e1.final_checkpoint(first)
+        me = [sys.executable, "-m", "physopt.experiments.e2_m2"]
+        set_args = [a for x in s for a in ("--set", x)]
+        # cold process: load the split checkpoint and save the live state again without a step
+        rl_json = adir / "reload_state.json"
+        e1._run(
+            [*me, "reload-state", "--config", cfg, *set_args, "--ckpt", str(cf)]
+            + ["--work", str(attempt / "reload"), "--json", str(rl_json)],
+            log,
+        )
+        # one process: save at the split, continue, restore into a fresh Runner, continue (same horizon)
         ip_json = adir / "inprocess_resume.json"
-        ip_cmd = [
-            sys.executable,
-            "-m",
-            "physopt.experiments.e2_m2",
-            "inprocess-resume",
-            "--config",
-            cfg,
-        ]
-        for x in sets:
-            ip_cmd += ["--set", x]
-        ip_cmd += [
-            "--k",
-            str(INPROCESS_K),
-            "--work",
-            str(runs / "inprocess"),
-            "--json",
-            str(ip_json),
-        ]
-        e1._run(ip_cmd, log)
+        e1._run(
+            [*me, "inprocess-resume", "--config", cfg, *[a for x in sets for a in ("--set", x)]]
+            + ["--steps", str(RESUME_STEPS), "--split", str(RESUME_SPLIT)]
+            + ["--work", str(attempt / "inprocess"), "--json", str(ip_json)],
+            log,
+        )
+        res["gpu"] = sampler.stop("from the first to the last process of this arm")
+        res["reload"] = json.loads(rl_json.read_text())
         res["inprocess_resume"] = json.loads(ip_json.read_text())
-        res["gpu_apps_after"] = gpu_apps()
-        cks_def = [e1.final_checkpoint(d) for d in reps_def]
-        res["runs_default_mode"] = [str(d) for d in reps_def]
-        res["pairs_default_mode"] = [
-            {"a": 0, "b": 1, **e1._slim(e1._compare(cks_def[0], cks_def[1]))}
-        ]
+        cks = [e1.final_checkpoint(d) for d in reps]
+        cr = e1.final_checkpoint(resumed)
+        c_at_split = step_checkpoint(reps[0], RESUME_SPLIT)
+        res["runs"] = [str(d) for d in reps]
+        res["first_half_run"], res["resumed_run"] = str(first), str(resumed)
+        res["pairs"] = [{"a": 0, "b": 1, **e1._slim(e1._compare(cks[0], cks[1]))}]
+        # exact restore: the saved split state is the continuous trajectory's state at the split, and the
+        # cold-process reload reproduces it in full
+        res["split_vs_continuous_at_split"] = e1._slim(e1._compare(c_at_split, cf))
+        res["split_module_state_equal"] = (
+            load_rank_state(c_at_split, 0)["modules"] == load_rank_state(cf, 0)["modules"]
+        )
+        res["reload_vs_continuous_at_split"] = e1._slim(
+            e1._compare(c_at_split, Path(res["reload"]["reloaded"]))
+        )
         lc, lr_ = e1.losses(reps[0]), e1.losses(resumed)
         res["first_resumed_loss"] = {
             "continuous": lc.get(RESUME_SPLIT + 1),
             "resumed": lr_.get(RESUME_SPLIT + 1),
         }
-        cks = [e1.final_checkpoint(d) for d in reps]
-        cf, cr = e1.final_checkpoint(first), e1.final_checkpoint(resumed)
-        res["runs"] = [str(d) for d in reps]
-        res["first_half_run"], res["resumed_run"] = str(first), str(resumed)
-        res["pairs"] = [{"a": 0, "b": 1, **e1._slim(e1._compare(cks[0], cks[1]))}]
+        # after the split, across processes: structure exact, values reported
         res["compare"] = e1._slim(e1._compare(cks[0], cr))
+        res["resume_structure"] = resume_structure(cks[0], cr)
+        res["resumed_losses_finite"] = all(
+            math.isfinite(v) for st, v in lr_.items() if st > RESUME_SPLIT
+        ) and sorted(lr_) == list(range(RESUME_SPLIT + 1, RESUME_STEPS + 1))
+        cks_def = [e1.final_checkpoint(d) for d in reps_def]
+        res["runs_default_mode"] = [str(d) for d in reps_def]
+        res["pairs_default_mode"] = [
+            {"a": 0, "b": 1, **e1._slim(e1._compare(cks_def[0], cks_def[1]))}
+        ]
         ids_c, ids_r = next_ids(cks[0], cfg, s), next_ids(cr, cfg, s)
         expected = fresh_ids(cfg, s, RESUME_STEPS)
         res["next_ids_equal"] = ids_c == ids_r
@@ -1317,9 +1672,9 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             "resumed": e1.cursor_steps(cr),
         }
         res["soap_refresh_counts"] = {
-            "continuous": sorted(set(soap_refresh_counts(cks[0]).values())),
-            "first": sorted(set(soap_refresh_counts(cf).values())),
-            "resumed": sorted(set(soap_refresh_counts(cr).values())),
+            "continuous": soap_refresh_counts(cks[0]),
+            "first": soap_refresh_counts(cf),
+            "resumed": soap_refresh_counts(cr),
         }
         ev = {"commit": sha, "gpu": True}
         res["evidence"] = [
@@ -1332,20 +1687,34 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 resumed, resumed=True, first=RESUME_SPLIT + 1, last=RESUME_STEPS, **ev
             ),
         ]
-        res["is_moe"] = "moe" in cfg
-        if res["is_moe"]:
-            res["routing_rows"] = [routing_rows_ok(d, RESUME_STEPS) for d in reps]
+        if expect is not None:
+            # every executed step of every process: both continuous and both default-kernel repeats over
+            # 1..100, the first half over 1..50 and the resumed process over 51..100 (the join included)
+            res["routing_rows"] = {
+                **{
+                    f"continuous_{i}": routing_rows_ok(d, 1, RESUME_STEPS, expect)
+                    for i, d in enumerate(reps)
+                },
+                **{
+                    f"default_{i}": routing_rows_ok(d, 1, RESUME_STEPS, expect)
+                    for i, d in enumerate(reps_def)
+                },
+                "first_half": routing_rows_ok(first, 1, RESUME_SPLIT, expect),
+                "resumed": routing_rows_ok(resumed, RESUME_SPLIT + 1, RESUME_STEPS, expect),
+            }
         res["throughput"] = [e1.throughput(d, skip=TIMING_SKIP) for d in reps]
 
     elif kind == "l4_runs":
         res["runs"] = {}
         for run_name, (cfg, sets) in L4_RUNS.items():
             s = steps_sets(cfg, sets, L4_STEPS)
-            before = gpu_apps()
-            d = train(cfg, 1, runs, log, s)
-            after = gpu_apps()
-            ck = e1.final_checkpoint(d)
             spec = load_spec(cfg, s)
+            expect = routing_expectation(spec)
+            soap_expected = expected_soap_matrices(spec)
+            sampler = GpuSampler().start()
+            d = train(cfg, 1, runs, log, s)
+            gpu = sampler.stop("the whole run (launch to exit)")
+            ck = e1.final_checkpoint(d)
             rec: dict[str, Any] = {
                 "run": str(d),
                 "config": cfg,
@@ -1353,20 +1722,20 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "optimizer": spec.optimizer.name,
                 "model": spec.model.name,
                 "recipe": (json.loads((d / "manifest.json").read_text()).get("recipe") or {}),
-                "gpu_apps_before": before,
-                "gpu_apps_after": after,
+                "gpu": gpu,
                 "evidence": e1.evidence_check(
                     d, resumed=False, last=L4_STEPS, commit=sha, gpu=True
                 ),
                 "loss": loss_trend(d),
                 "throughput": e1.throughput(d, skip=TIMING_SKIP),
                 "segments_mean_seconds": segments(d, TIMING_SKIP),
+                "routing_expect": expect,
             }
-            if "moe" in cfg or "ref" in cfg:
-                rec["routing_rows"] = routing_rows_ok(d, L4_STEPS)
+            if expect is not None:
+                rec["routing_rows"] = routing_rows_ok(d, 1, L4_STEPS, expect)
             if spec.optimizer.name == "soap_eo_stock":
-                rec["soap_refresh_counts"] = sorted(set(soap_refresh_counts(ck).values()))
-                rec["n_soap_matrices"] = len(soap_refresh_counts(ck))
+                rec["soap_expected"] = soap_expected
+                rec["soap_refresh_counts"] = soap_refresh_counts(ck)
             if "ref" in cfg:
                 bu = module_tensors(ck, "bias_updates")
                 rec["bias_updates"] = [int(v.item()) for v in bu.values()]
@@ -1398,20 +1767,27 @@ def _sa_ok(case: dict[str, Any], device: str) -> dict[str, Any]:
         and s["stock_vs_floor"]["structure_ok"]
         for s in steps
     )
+    finite = all(s["adapter_vs_stock"]["finite"] and s["stock_vs_floor"]["finite"] for s in steps)
     if device == "cpu":
         equal = all(
             s["adapter_vs_stock"]["bitwise"] and s["stock_vs_floor"]["bitwise"] for s in steps
         )
     else:
+        # per tensor: a tensor where adapter and stock differ must also differ between the two stock copies, by
+        # at least half as much (noise in one tensor never licenses an error in another)
         equal = all(
-            s["adapter_vs_stock"]["max_abs"] <= FLOOR_FACTOR * s["stock_vs_floor"]["max_abs"]
-            and (s["adapter_vs_stock"]["bitwise"] or not s["stock_vs_floor"]["bitwise"])
+            all(
+                k in s["stock_vs_floor"]["differing"]
+                and d <= FLOOR_FACTOR * s["stock_vs_floor"]["differing"][k]
+                for k, d in s["adapter_vs_stock"]["differing"].items()
+            )
             for s in steps
         )
     return {
         "initial_weights_equal": bool(case["initial_weights_equal"]),
         "all_steps_accepted": accepted,
         "params_and_state_compared": covered,
+        "finite": finite,
         "equal": equal,
     }
 
@@ -1428,9 +1804,26 @@ def _grouping_ok(c: dict[str, Any]) -> bool:
     )
 
 
+def _exposure_ok(c: dict[str, Any]) -> bool:
+    """MoE: exactly one exposure table on both sides, shaped [routed layers, experts] as the size tables state,
+    and equal (max abs 0); Dense: no table."""
+    e = c["routing_expect"]
+    if e is None:
+        return c["exposure_keys"] == [[], []] and c["exposure_max_abs"] is None
+    want = [[e["layers"], e["experts"]]]
+    return (
+        len(c["exposure_keys"][0]) == 1
+        and c["exposure_keys"][0] == c["exposure_keys"][1]
+        and c["exposure_shapes"] == [want, want]
+        and c["exposure_max_abs"] == 0.0
+    )
+
+
 def _owner_ok(c: dict[str, Any]) -> bool:
     return (
         c["world_sizes"] == [1, 2]
+        and c["keys_equal"]
+        and c["n_model_tensors"] > 0
         and c["shapes_dtypes_equal"]
         and c["model_rel_l2_max"] <= c["tolerance"]
         and c["loss_steps"][0] == c["loss_steps"][1] == list(range(1, OWNER_STEPS + 1))
@@ -1439,7 +1832,7 @@ def _owner_ok(c: dict[str, Any]) -> bool:
             not c["is_matrix_optimizer"]
             or (c["owner_ranks"] == [0, 1] and all(c["private_state_on_rank"].values()))
         )
-        and (c["exposure_max_abs"] in (None, 0.0))
+        and _exposure_ok(c)
         and all(e["ok"] for e in c["evidence"])
     )
 
@@ -1462,12 +1855,20 @@ def _owner_resume_ok(c: dict[str, Any]) -> bool:
     )
 
 
-def _routing_ok(c: dict[str, Any]) -> bool:
+def _routing_ok(c: dict[str, Any], variants: list[tuple[int, int]]) -> bool:
+    names = {f"w{r}_mb{mb}" for r, mb in variants}
     return (
-        len(c["tables_equal_every_step"]) == ROUTE_STEPS
+        set(c["runs"]) == names
+        and set(c["increments_equal_k_times_n"]) == names
+        and set(c["routing_rows"]) == names
+        and set(c["evidence"]) == names
+        and len(c["tables_equal_every_step"]) == ROUTE_STEPS
         and all(c["tables_equal_every_step"])
         and all(c["increments_equal_k_times_n"].values())
-        and all(r["steps_complete"] and r["all_ok"] for r in c["routing_rows"].values())
+        and all(
+            r["steps_complete"] and r["all_ok"] and (r["first"], r["last"]) == (1, ROUTE_STEPS)
+            for r in c["routing_rows"].values()
+        )
         and all(e["ok"] for e in c["evidence"].values())
     )
 
@@ -1476,7 +1877,9 @@ def _clip_ok(c: dict[str, Any]) -> dict[str, bool]:
     steps = [s for s in c["per_step"] if s.get("accepted")]
     units = list(c["units"])
     formula = all(
-        s[u]["post_rel_err"] <= CLIP_RTOL
+        s[u]["finite"]
+        and s[u]["n_with_grad"] > 0
+        and s[u]["post_rel_err"] <= CLIP_RTOL
         and (s[u]["unchanged_when_not_binding"] in (None, True))
         and s[u]["logged_norm_rel_err"] is not None
         and s[u]["logged_norm_rel_err"] <= NORM_RTOL
@@ -1486,12 +1889,13 @@ def _clip_ok(c: dict[str, Any]) -> dict[str, bool]:
         for s in steps
         for u in units
     )
-    binds = [any(s[u]["binds"] for s in steps) for u in units]
     out = {
         "all_steps_accepted": len(steps) == CLIP_STEPS,
         "all_params_covered": bool(c["all_params_covered"]),
         "formula_every_step": formula,
-        "some_step_binds": any(binds),
+        "gradient_presence_kept": all(s.get("presence_match") is True for s in steps),
+        "tight_unit_binds": c["tight_unit"] in units
+        and any(s[c["tight_unit"]]["binds"] for s in steps),
     }
     if c["rule"] == "global":
         out["some_step_does_not_bind"] = any(not s["global"]["binds"] for s in steps)
@@ -1509,13 +1913,18 @@ def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
         "evidence_pack": bool(r["evidence"]["ok"]),
         "loss_finite_and_decreased": bool(r["loss"]["finite"] and r["loss"]["decreased"]),
     }
-    if "routing_rows" in r:
+    if r["routing_expect"] is not None or r["model"].startswith("moe") or "ref" in r["config"]:
+        rr = r.get("routing_rows") or {}
         out["count_check_every_step"] = bool(
-            r["routing_rows"]["steps_complete"] and r["routing_rows"]["all_ok"]
+            r["routing_expect"] is not None
+            and rr.get("steps_complete")
+            and rr.get("all_ok")
+            and (rr.get("first"), rr.get("last")) == (1, L4_STEPS)
         )
     if r["optimizer"] == "soap_eo_stock":
-        out["soap_refresh_events"] = (
-            r["soap_refresh_counts"] == [L4_STEPS] and r["n_soap_matrices"] > 0
+        # every expected matrix (independent rule), and no other, refreshed at each of the 200 steps
+        out["soap_refresh_events"] = soap_counts_ok(
+            r.get("soap_refresh_counts") or {}, r.get("soap_expected") or [], L4_STEPS
         )
     if "bias_updates" in r:
         out["bias_updated_every_successful_step"] = bool(r["bias_updates"]) and all(
@@ -1526,27 +1935,54 @@ def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
 
 
 def _l4_resume_ok(r: dict[str, Any]) -> dict[str, bool]:
-    """Cross-process resume on the L4: exact items always; numbers bitwise, or else within 2x the noise floor
-    of independent default-mode processes (a deterministic repeat pair shares the fresh-process history that a
-    resumed process does not have, see :func:`inprocess_resume`); the first resumed step's loss bitwise (restored
-    parameters and batch exact); in-process save / load / continue bitwise."""
-    cmp = r["compare"]
-    tol_def = e1.gpu_tolerance({"pairs": r["pairs_default_mode"]})
-    bitwise = bool(cmp["identical"])
-    within = bitwise or all(
-        float(agg["max_abs"]) <= GPU_TOLERANCE_FACTOR * tol_def.get(part, 0.0)
-        for part, agg in cmp["by_part"].items()
-    )
-    ip = r["inprocess_resume"]
+    """L4 resume, deterministic algorithms. Exact restore at the split: the saved split state is bitwise the
+    continuous trajectory's state at step 50 (every replicated and owner-private item, module state, RNG, cursor);
+    a cold process that loads it holds exactly that state (saved again without a step); the first resumed step's
+    loss is bitwise; save / restore / continue at step 50 of the same 100-step horizon is bitwise in one process
+    (optimizer updates after the split included). After the split, across processes: the layout of every
+    replicated and private tensor, the private scalars (SOAP refresh counters), structure, clock, schedule, RNG,
+    cursor and next batch exact; the values are reported (FP32 GEMMs in a fresh process can differ by 1 ulp,
+    which SOAP amplifies; see arms.yaml resume_tolerance_note)."""
+    cmp, sc = r["compare"], r["compare"]["scalars"]
+    rs = r["resume_structure"]
+    ip, rl = r["inprocess_resume"], r["reload"]
     fl = r["first_resumed_loss"]
     cs = r["cursor_steps"]
+    private = list(rs["private"].values())
     out = {
         **e1._exact_checks(cmp),
-        "deterministic_repeats_bitwise": all(bool(p["identical"]) for p in r["pairs"]),
+        "optimizer_class_composite_structure_equal": bool(
+            sc["optimizer_class_equal"]
+            and sc["optimizer_composite_equal"]
+            and sc["optimizer_structure_equal"]
+        ),
+        "replicated_layout_equal": bool(rs["replicated_layout_equal"]),
+        "private_layout_scalars_structure_equal": bool(private)
+        and all(
+            e["present_in_both"]
+            and e["layout_equal"]
+            and e["scalars_equal"]
+            and e["structure_equal"]
+            for e in private
+        ),
+        "final_values_finite": math.isfinite(float(cmp["max_abs"]))
+        and all(e["finite"] in (None, True) for e in private)
+        and bool(r["resumed_losses_finite"]),
+        "deterministic_repeats_bitwise": bool(r["pairs"])
+        and all(bool(p["identical"]) for p in r["pairs"]),
+        "split_state_equals_continuous_at_split": bool(
+            r["split_vs_continuous_at_split"]["identical"]
+        )
+        and bool(r["split_module_state_equal"]),
+        "cold_reload_holds_the_split_state": bool(rl["verification_ok"])
+        and bool(rl["compare"]["identical"])
+        and bool(rl["module_private_state_equal"])
+        and bool(r["reload_vs_continuous_at_split"]["identical"]),
         "first_resumed_loss_bitwise": fl["continuous"] is not None
         and fl["continuous"] == fl["resumed"],
-        "resume_bitwise_or_within_process_noise": within,
-        "inprocess_resume_bitwise": bool(ip["first_k_accepted"])
+        "inprocess_resume_at_split_bitwise": ip["steps"] == RESUME_STEPS
+        and ip["split"] == RESUME_SPLIT
+        and bool(ip["first_accepted"])
         and bool(ip["verification_ok"])
         and bool(ip["losses_equal"])
         and bool(ip["compare"]["identical"])
@@ -1554,23 +1990,63 @@ def _l4_resume_ok(r: dict[str, Any]) -> dict[str, bool]:
         "next_ids_equal": bool(r["next_ids_equal"]),
         "next_ids_absolute_ok": bool(r["next_ids_absolute_ok"]),
         "split_at_50": r["split_steps"] == RESUME_SPLIT,
-        "cursor_steps_ok": all(
+        "cursor_steps_ok": bool(cs["continuous"])
+        and bool(cs["resumed"])
+        and all(
             int(v) == RESUME_STEPS for v in [*cs["continuous"].values(), *cs["resumed"].values()]
         )
         and all(int(v) == RESUME_SPLIT for v in cs["first"].values()),
-        "evidence_packs": all(e["ok"] for e in r["evidence"]),
+        "evidence_packs": len(r["evidence"]) == 6 and all(e["ok"] for e in r["evidence"]),
     }
-    if r["soap_refresh_counts"]["continuous"]:
-        out["soap_refresh_crosses_split"] = r["soap_refresh_counts"] == {
-            "continuous": [RESUME_STEPS],
-            "first": [RESUME_SPLIT],
-            "resumed": [RESUME_STEPS],
+    if r["optimizer"] == "soap_eo_stock":
+        # keyed by matrix against the independent rule: 100 / 50 / 100 refreshes (the state crosses the split)
+        sr, want = r["soap_refresh_counts"], r["soap_expected"]
+        out["soap_refresh_crosses_split"] = (
+            soap_counts_ok(sr["continuous"], want, RESUME_STEPS)
+            and soap_counts_ok(sr["first"], want, RESUME_SPLIT)
+            and soap_counts_ok(sr["resumed"], want, RESUME_STEPS)
+        )
+    if r["routing_expect"] is not None or r.get("is_moe"):
+        rr = r.get("routing_rows") or {}
+        ranges = {
+            "continuous_0": (1, RESUME_STEPS),
+            "continuous_1": (1, RESUME_STEPS),
+            "default_0": (1, RESUME_STEPS),
+            "default_1": (1, RESUME_STEPS),
+            "first_half": (1, RESUME_SPLIT),
+            "resumed": (RESUME_SPLIT + 1, RESUME_STEPS),
         }
-    if r.get("is_moe"):
-        out["count_check_every_step"] = all(
-            x["steps_complete"] and x["all_ok"] for x in r["routing_rows"]
+        out["count_check_every_step"] = (
+            r["routing_expect"] is not None
+            and set(rr) == set(ranges)
+            and all(
+                rr[k]["steps_complete"] and rr[k]["all_ok"] and (rr[k]["first"], rr[k]["last"]) == v
+                for k, v in ranges.items()
+            )
         )
     return out
+
+
+def _recipes_ok(rc: dict[str, Any]) -> dict[str, bool]:
+    com, com2, ref = rc.get("common") or {}, rc.get("common_top2") or {}, rc.get("reference") or {}
+    vdir = str(VENDOR_DIR.resolve()) + "/"
+    ref_tfg = ref.get("tfg_modules") or {}
+    rec = {
+        "probes_ran": all(x.get("ok") for x in (com, com2, ref)),
+        "common_loads_no_vendor_code": all(
+            x.get("tfg_modules", {"?": None}) == {} and x.get("vendor_files", ["?"]) == []
+            for x in (com, com2)
+        ),
+        # every tfg module the reference recipe used was loaded from the pinned, clean vendor checkout
+        "reference_loads_tfg_from_vendor": bool(ref_tfg)
+        and all(isinstance(f, str) and f.startswith(vdir) for f in ref_tfg.values()),
+        "vendor_at_pin": rc.get("vendor_head") == VENDOR_COMMIT and rc.get("vendor_clean") is True,
+        "identities_differ": all(
+            (x.get("identity") or {}).get("recipe") == "common_hypotheses" for x in (com, com2)
+        )
+        and (ref.get("identity") or {}).get("recipe") == "reference_reproduction",
+    }
+    return rec
 
 
 def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -1613,19 +2089,7 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "pass": set(g) == set(GROUP_CASES) and all(_grouping_ok(c) for c in g.values()),
         "cases": {k: _grouping_ok(c) for k, c in g.items()},
     }
-    rc = results.get("recipes") or {}
-    com, com2, ref = rc.get("common") or {}, rc.get("common_top2") or {}, rc.get("reference") or {}
-    rec = {
-        "probes_ran": all(x.get("ok") for x in (com, com2, ref)),
-        "common_loads_no_vendor_code": not com.get("vendor_modules", ["?"])
-        and not com2.get("vendor_modules", ["?"]),
-        "reference_loads_tfg_from_vendor": any(
-            m == "tfg" or m.startswith("tfg.") for m in ref.get("vendor_modules", [])
-        ),
-        "vendor_at_pin": rc.get("vendor_head") == VENDOR_COMMIT,
-        "identities_differ": (com.get("identity") or {}).get("recipe") == "common_hypotheses"
-        and (ref.get("identity") or {}).get("recipe") == "reference_reproduction",
-    }
+    rec = _recipes_ok(results.get("recipes") or {})
     out["C4_recipes_apart"] = {"pass": all(rec.values()), **rec}
     ow = (results.get("owner_w2") or {}).get("cases") or {}
     out["C5_owner_w2_equals_w1"] = {
@@ -1639,9 +2103,10 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "cases": {k: _owner_resume_ok(c) for k, c in orr.items()},
     }
     rt = (results.get("routing_counts") or {}).get("cases") or {}
+    rtv = {k: _routing_ok(c, ROUTE_CASES[k][2]) for k, c in rt.items() if k in ROUTE_CASES}
     out["C7_routing_counts"] = {
-        "pass": set(rt) == set(ROUTE_CASES) and all(_routing_ok(c) for c in rt.values()),
-        "cases": {k: _routing_ok(c) for k, c in rt.items()},
+        "pass": set(rt) == set(ROUTE_CASES) and all(rtv.values()),
+        "cases": rtv,
     }
     cl = (results.get("clipping") or {}).get("cases") or {}
     clv = {k: _clip_ok(c) for k, c in cl.items()}
@@ -1672,12 +2137,20 @@ def report(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
     for k, r in ((results.get("l4_runs") or {}).get("runs") or {}).items():
         t = r["throughput"]
         rep["timing"][k] = {
+            # throughput: steps 21-200 (segment times of the accepted steps after the warm-up)
             "tokens_per_second": t["tokens_per_second"],
             "median_step_seconds": t["median_step_seconds"],
-            "peak_allocated_gib": t["peak_allocated_bytes"] / 2**30,
-            "peak_reserved_gib": t["peak_reserved_bytes"] / 2**30,
+            # memory: torch.cuda.max_memory_* high-water marks of the whole process (never reset, so warm-up
+            # and step 1 included), as read at the last step
+            "lifetime_peak_allocated_gib": t["peak_allocated_bytes"] / 2**30,
+            "lifetime_peak_reserved_gib": t["peak_reserved_bytes"] / 2**30,
             "segments": r["segments_mean_seconds"],
-            "gpu_contended": bool(r["gpu_apps_before"] or r["gpu_apps_after"]),
+            # True / False / None (unknown: a GPU query failed and no other job was seen)
+            "gpu_contended": r["gpu"]["contended"],
+            "gpu_sampling": {
+                x: r["gpu"][x]
+                for x in ("window", "interval_seconds", "n_samples", "n_failed_queries")
+            },
         }
     for arm in ("stock_adapter_cpu", "stock_adapter_l4"):
         for k, c in ((results.get(arm) or {}).get("cases") or {}).items():
@@ -1703,14 +2176,18 @@ def summarize(out: Path) -> dict[str, Any]:
             lines.append(f"- {k}: {'pass' if v['pass'] else 'FAIL'}")
     lines += [
         "",
-        "## L4 throughput / memory (report only; steps 21-200)",
+        "## L4 throughput / memory (report only)",
         "",
-        "| run | tok/s | median s/step | peak alloc GiB | peak reserved GiB | contended |",
+        "Throughput and median step time over steps 21-200. Memory: process-lifetime CUDA high-water marks",
+        "(torch.cuda.max_memory_allocated / _reserved, never reset: warm-up included). Contention: nvidia-smi",
+        f"sampled every {GPU_SAMPLE_SECONDS:g} s over the whole run; None = unknown (a query failed).",
+        "",
+        "| run | tok/s | median s/step | lifetime peak alloc GiB | lifetime peak reserved GiB | contended |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for k, t in rep["timing"].items():
         lines.append(
-            f"| {k} | {t['tokens_per_second']:.0f} | {t['median_step_seconds']:.3f} | {t['peak_allocated_gib']:.2f} | {t['peak_reserved_gib']:.2f} | {t['gpu_contended']} |"
+            f"| {k} | {t['tokens_per_second']:.0f} | {t['median_step_seconds']:.3f} | {t['lifetime_peak_allocated_gib']:.2f} | {t['lifetime_peak_reserved_gib']:.2f} | {t['gpu_contended']} |"
         )
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     return summary
@@ -1731,13 +2208,25 @@ def main(argv: list[str] | None = None) -> int:
     ip = sub.add_parser("inprocess-resume")
     ip.add_argument("--config", required=True)
     ip.add_argument("--set", action="append", default=[])
-    ip.add_argument("--k", type=int, default=INPROCESS_K)
+    ip.add_argument("--steps", type=int, default=RESUME_STEPS)
+    ip.add_argument("--split", type=int, default=RESUME_SPLIT)
     ip.add_argument("--work", required=True)
     ip.add_argument("--json", required=True)
+    rs = sub.add_parser("reload-state")
+    rs.add_argument("--config", required=True)
+    rs.add_argument("--set", action="append", default=[])
+    rs.add_argument("--ckpt", required=True)
+    rs.add_argument("--work", required=True)
+    rs.add_argument("--json", required=True)
     args = p.parse_args(argv)
-    if args.cmd == "inprocess-resume":
+    if args.cmd in ("inprocess-resume", "reload-state"):
         os.chdir(REPO)
-        rep = inprocess_resume(args.config, list(args.set), args.k, Path(args.work))
+        if args.cmd == "inprocess-resume":
+            rep = inprocess_resume(
+                args.config, list(args.set), args.steps, args.split, Path(args.work)
+            )
+        else:
+            rep = reload_state(args.config, list(args.set), Path(args.ckpt), Path(args.work))
         Path(args.json).write_text(json.dumps(rep, indent=1, sort_keys=True, default=str))
         return 0
     out = Path(args.out).resolve()

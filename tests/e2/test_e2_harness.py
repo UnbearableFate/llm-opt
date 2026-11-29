@@ -1,6 +1,7 @@
 """The E-2 harnesses on CPU, shortened: they measure what they claim (with negative controls), and the
 subprocess arms produce results their criteria accept."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -85,9 +86,9 @@ def test_hidden_matrix_rule_excludes_routers_tables_and_norms():
 @pytest.mark.parametrize("case", ["common_hash_muon_eo_stock", "reference_muon_matrix_unit_tight"])
 def test_clip_check_on_short_runs(case, monkeypatch):
     monkeypatch.setattr(E, "CLIP_STEPS", 4)
-    cfg, sets, rule = E.CLIP_CASES[case]
+    cfg, sets, rule, tight = E.CLIP_CASES[case]
     r = E.clip_check(cfg, sets, rule, 4)
-    ok = E._clip_ok(r)
+    ok = E._clip_ok({**r, "tight_unit": tight})
     assert ok["formula_every_step"] and ok["all_params_covered"] and ok["all_steps_accepted"], (
         ok,
         r["per_step"][:2],
@@ -111,21 +112,57 @@ def test_clip_check_detects_a_wrong_threshold(monkeypatch):
         real_init(self, adapter, units)
 
     monkeypatch.setattr(reference_moe.ReferenceClipHook, "__init__", tampered)
-    cfg, sets, rule = E.CLIP_CASES["reference_muon_matrix_unit_tight"]
+    cfg, sets, rule, tight = E.CLIP_CASES["reference_muon_matrix_unit_tight"]
     r = E.clip_check(cfg, sets, rule, 2)
-    ok = E._clip_ok({**r, "per_step": r["per_step"]})
+    ok = E._clip_ok({**r, "tight_unit": tight})
     assert not ok["formula_every_step"] or not ok["hook_units_match"]
 
 
 def test_recipe_probes():
     com = E.recipe_probe(E.ready("cpu_moe_tiny32k_hash_adamw_torch"))
+    com2 = E.recipe_probe(E.ready("cpu_moe_tiny32k_top2_adamw_torch"))
     ref = E.recipe_probe(E.ready("cpu_ref_tiny_adamw"))
-    assert com["ok"] and ref["ok"], (com, ref)
-    assert com["vendor_modules"] == []
-    assert "tfg" in ref["vendor_modules"]
-    assert com["identity"]["recipe"] == "common_hypotheses"
-    assert ref["identity"]["recipe"] == "reference_reproduction"
-    assert E.vendor_head() == E.VENDOR_COMMIT
+    rc = {
+        "common": com,
+        "common_top2": com2,
+        "reference": ref,
+        "vendor_head": E.vendor_head(),
+        "vendor_clean": E.vendor_clean(),
+    }
+    ok = E._recipes_ok(rc)
+    assert all(ok.values()), (ok, com, ref)
+    assert com["tfg_modules"] == {} and com["vendor_files"] == []
+    assert "tfg" in ref["tfg_modules"]
+
+
+def test_recipe_probe_detects_a_shadowed_tfg(tmp_path, monkeypatch):
+    """Negative control (RV-0026 F4): a copy of tfg earlier on PYTHONPATH is reported as loaded from outside the
+    vendor checkout, and C4 fails, although the vendor HEAD is at the pin."""
+    import shutil
+
+    src = next(E.VENDOR_DIR.glob("**/tfg/__init__.py")).parent
+    shutil.copytree(src, tmp_path / "shadow" / "tfg")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "shadow"))
+    ref = E.recipe_probe(E.ready("cpu_ref_tiny_adamw"))
+    assert ref["ok"], ref
+    outside = [
+        f for f in ref["tfg_modules"].values() if not f.startswith(str(E.VENDOR_DIR.resolve()))
+    ]
+    if not outside:
+        pytest.skip("the vendor path precedes PYTHONPATH here: nothing was shadowed")
+    rc = {
+        "common": {
+            "ok": True,
+            "identity": {"recipe": "common_hypotheses"},
+            "tfg_modules": {},
+            "vendor_files": [],
+        },
+        "reference": ref,
+        "vendor_head": E.vendor_head(),
+        "vendor_clean": True,
+    }
+    rc["common_top2"] = rc["common"]
+    assert not E._recipes_ok(rc)["reference_loads_tfg_from_vendor"]
 
 
 def test_soap_refresh_counts_follow_the_steps(tmp_path):
@@ -133,8 +170,10 @@ def test_soap_refresh_counts_follow_the_steps(tmp_path):
     log = tmp_path / "log.txt"
     d = E.train(cfg, 1, tmp_path / "runs", log, E.steps_sets(cfg, [], 3))
     counts = E.soap_refresh_counts(E.e1.final_checkpoint(d))
-    assert counts and set(counts.values()) == {3}
-    assert all(".mlp." in n or ".self_attn." in n for n in counts)
+    expected = E.expected_soap_matrices(E.load_spec(cfg, []))
+    assert E.soap_counts_ok(counts, expected, 3)
+    assert not E.soap_counts_ok({expected[0]: 3}, expected, 3)  # one surviving matrix is not enough
+    assert not E.soap_counts_ok({}, [], 3)
 
 
 def _small(monkeypatch, **consts):
@@ -174,10 +213,12 @@ def test_owner_resume_arm_end_to_end(tmp_path, monkeypatch):
 
 def test_routing_arm_end_to_end(tmp_path, monkeypatch):
     cfg, sets, _ = E.ROUTE_CASES["hash"]
-    _small(monkeypatch, ROUTE_STEPS=3, ROUTE_CASES={"hash": (cfg, sets, [(1, 8), (2, 2)])})
+    variants = [(1, 8), (2, 2)]
+    _small(monkeypatch, ROUTE_STEPS=3, ROUTE_CASES={"hash": (cfg, sets, variants)})
     res = E.run_arm("routing_counts", tmp_path / "out", tmp_path / "runs")
     c = res["cases"]["hash"]
-    assert E._routing_ok(c), c
+    assert E._routing_ok(c, variants), c
+    assert not E._routing_ok(c, [*variants, (1, 2)])  # a variant of the case without results
 
 
 def test_result_files_are_written(tmp_path, monkeypatch):
@@ -207,10 +248,11 @@ def test_assemble_matches_the_driver_initialisation():
     "name", ["cpu_dense_tiny32k_soap_eo_stock", "cpu_moe_tiny32k_hash_adamw_torch"]
 )
 def test_inprocess_resume_is_bitwise_on_cpu(name, tmp_path):
-    r = E.inprocess_resume(E.ready(name), [], 2, tmp_path / "work")
-    assert r["first_k_accepted"] and r["verification_ok"], r
+    r = E.inprocess_resume(E.ready(name), [], 4, 2, tmp_path / "work")
+    assert r["first_accepted"] and r["verification_ok"], r
     assert r["losses_equal"] and len(r["losses_restored"]) == 2, r
     assert r["compare"]["identical"] and r["module_private_state_equal"], r
+    assert (r["steps"], r["split"]) == (4, 2)
 
 
 def test_inprocess_resume_detects_a_lost_optimizer_state(tmp_path, monkeypatch):
@@ -226,5 +268,197 @@ def test_inprocess_resume_detects_a_lost_optimizer_state(tmp_path, monkeypatch):
         return out
 
     monkeypatch.setattr(checkpoint, "load_checkpoint", lossy)
-    r = E.inprocess_resume(E.ready("cpu_dense_tiny32k_soap_eo_stock"), [], 2, tmp_path / "work")
+    r = E.inprocess_resume(E.ready("cpu_dense_tiny32k_soap_eo_stock"), [], 4, 2, tmp_path / "work")
     assert not r["compare"]["identical"]
+
+
+def _short_run(tmp_path, cfg, steps=3, sets=()):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    d = E.train(
+        cfg, 1, tmp_path / "runs", tmp_path / "log.txt", E.steps_sets(cfg, list(sets), steps)
+    )
+    return d, E.e1.final_checkpoint(d)
+
+
+def test_reload_state_holds_the_full_state_and_detects_a_loss(tmp_path, monkeypatch):
+    cfg = E.ready("cpu_moe_tiny32k_top2_soap_eo_stock")
+    s = E.steps_sets(cfg, [], 3)
+    _, ck = _short_run(tmp_path, cfg)
+    r = E.reload_state(cfg, s, ck, tmp_path / "reload")
+    assert r["verification_ok"] and r["compare"]["identical"] and r["module_private_state_equal"], r
+
+    from physopt.runtime import checkpoint
+
+    real = checkpoint.load_checkpoint
+
+    def lossy(runner, path, *a, **kw):  # a restore that forgets one optimizer part's state
+        out = real(runner, path, *a, **kw)
+        runner.optimizer.parts[-1].opt.state.clear()
+        return out
+
+    monkeypatch.setattr(checkpoint, "load_checkpoint", lossy)
+    bad = E.reload_state(cfg, s, ck, tmp_path / "reload2")
+    assert not bad["compare"]["identical"]
+
+
+def test_resume_structure_sees_a_removed_private_entry(tmp_path):
+    """Negative control (RV-0026 F1): one SOAP Q_L entry removed from a copy of the manifest, every replicated
+    tensor unchanged: the private layout differs, and C9 fails through that item."""
+    import shutil
+
+    cfg = E.ready("cpu_dense_tiny32k_soap_eo_stock")
+    _, ck = _short_run(tmp_path, cfg)
+    assert E.resume_structure(ck, ck)["private"]["0"]["layout_equal"]
+    copy = tmp_path / "copy"
+    shutil.copytree(ck, copy)
+    m = json.loads((copy / "manifest.json").read_text())
+    tensors = m["rank_state"]["0"]["optimizer"]["tensors"]
+    tensors.pop(next(k for k in tensors if k.endswith("/Q_L")))
+    (copy / "manifest.json").write_text(json.dumps(m))
+    rs = E.resume_structure(ck, copy)
+    assert rs["replicated_layout_equal"]
+    assert not rs["private"]["0"]["layout_equal"]
+
+
+def test_resume_structure_reports_private_values(tmp_path):
+    cfg = E.ready("cpu_dense_tiny32k_soap_eo_stock")
+    _, a = _short_run(tmp_path / "a", cfg, steps=2)
+    _, b = _short_run(tmp_path / "b", cfg, steps=3)
+    rs = E.resume_structure(a, b)
+    e = rs["private"]["0"]
+    assert e["layout_equal"] and not e["scalars_equal"]  # step counters 2 vs 3
+    assert e["max_abs"] > 0 and e["finite"]
+
+
+def _metrics(tmp_path, rows):
+    d = tmp_path / "run"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return d
+
+
+def _row(step, n, k, layers, n_check=None, sums=None):
+    want = float(k * (n if n_check is None else n_check))
+    return {
+        "step": step,
+        "accepted": True,
+        "n_tokens": n,
+        "routing_check": {
+            "ok": True,
+            "k": k,
+            "n_tokens": n if n_check is None else n_check,
+            "k_times_n": want,
+            "layer_sums": [want] * layers if sums is None else sums,
+        },
+    }
+
+
+def test_routing_rows_are_bound_to_the_case(tmp_path):
+    """RV-0026 F6: a self-consistent row with the wrong k, N or layer count fails; fractions are not truncated."""
+    e = {"k": 2, "layers": 4, "experts": 8}
+    good = _metrics(tmp_path / "g", [_row(1, 1024, 2, 4), _row(2, 1000, 2, 4)])
+    assert E.routing_rows_ok(good, 1, 2, e)["all_ok"]
+    for label, row in {
+        "self-validating k=1, N=1": _row(1, 1024, 1, 1, n_check=1, sums=[1.0]),
+        "check N not the row's N": _row(1, 1024, 2, 4, n_check=512),
+        "a layer missing": _row(1, 1024, 2, 3),
+        "fractional sum": _row(1, 1024, 2, 4, sums=[2048.5, 2048.0, 2048.0, 2048.0]),
+    }.items():
+        bad = _metrics(tmp_path / label.replace(" ", "_"), [row])
+        assert not E.routing_rows_ok(bad, 1, 1, e)["all_ok"], label
+    assert not E.routing_rows_ok(good, 1, 3, e)["steps_complete"]
+
+
+def test_compare_tensors_rejects_nonfinite_and_signed_zero():
+    """RV-0026 F8: NaN against a finite value is a non-finite difference, never max abs 0; +0.0 vs -0.0 is not
+    bitwise."""
+    acc = {
+        "n": 0,
+        "max_abs": 0.0,
+        "mismatch": [],
+        "structure_ok": True,
+        "differing": {},
+        "nonfinite": [],
+    }
+    E._compare_tensors(
+        {"a": torch.tensor([1.0, float("nan")]), "z": torch.tensor([0.0]), "same": torch.ones(3)},
+        {"a": torch.tensor([1.0, 2.0]), "z": torch.tensor([-0.0]), "same": torch.ones(3)},
+        acc,
+    )
+    assert acc["nonfinite"] == ["a"]
+    assert acc["differing"]["a"] == float("inf")
+    assert "z" in acc["differing"] and "same" not in acc["differing"]
+
+
+def test_clip_unit_errors_never_skip_a_nan():
+    """RV-0026 F13: a NaN post-clip gradient makes the unit non-finite with an infinite error."""
+    pre = [torch.ones(3), torch.ones(2)]
+    good = E.clip_unit_errors(pre, [torch.ones(3) * 0.5, torch.ones(2) * 0.5], [0, 1], 0.5)
+    assert good["finite"] and good["post_rel_err"] == 0.0
+    bad = E.clip_unit_errors(
+        pre, [torch.ones(3) * 0.5, torch.tensor([0.5, float("nan")])], [0, 1], 0.5
+    )
+    assert not bad["finite"] and bad["post_rel_err"] == float("inf")
+    gone = E.clip_unit_errors(pre, [torch.ones(3) * 0.5, None], [0, 1], 0.5)
+    assert not gone["finite"]
+
+
+def test_gpu_sampler_distinguishes_failure_from_an_empty_gpu(monkeypatch):
+    import os
+    import subprocess
+
+    class R:
+        def __init__(self, rc, out):
+            self.returncode, self.stdout = rc, out
+
+    def run_with(rc, out):
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: R(rc, out))
+        g = E.GpuSampler(interval=0.01)
+        g.sample()
+        return g.stop("test")
+
+    assert run_with(0, "")["contended"] is False
+    assert run_with(9, "")["contended"] is None  # a failed query is unknown, not free
+    assert run_with(0, f"{os.getpid()}, python, 100\n")["contended"] is False  # our own process
+    assert run_with(0, "1, other, 100\n")["contended"] is True  # pid 1 is not ours
+
+
+def test_l4_resume_arm_end_to_end_on_cpu(tmp_path, monkeypatch):
+    """The L4 resume arm, shortened and on CPU configs (evidence packs expect a GPU run and are left out): every
+    other C9 item holds, including the cold reload and the in-process resume at the arm's split."""
+    _small(
+        monkeypatch,
+        RESUME_STEPS=4,
+        RESUME_SPLIT=2,
+        TIMING_SKIP=0,
+        L4_RESUME_ARMS={
+            "l4_resume_dense_soap_det": (
+                E.ready("cpu_dense_tiny32k_soap_eo_stock"),
+                ["runtime.deterministic=true"],
+            ),
+            "l4_resume_m67_hash_muon_det": (
+                E.ready("cpu_moe_tiny32k_hash_muon_eo_stock"),
+                ["runtime.deterministic=true"],
+            ),
+        },
+    )
+    for arm in E.L4_RESUME_ARMS:
+        r = E.run_arm(arm, tmp_path / "out", tmp_path / "runs")
+        ok = E._l4_resume_ok(r)
+        ok.pop("evidence_packs")
+        assert all(ok.values()), (arm, {k: v for k, v in ok.items() if not v})
+        assert r["gpu"]["window"]
+
+
+def test_l4_runs_arm_end_to_end_on_cpu(tmp_path, monkeypatch):
+    _small(
+        monkeypatch,
+        L4_STEPS=3,
+        TIMING_SKIP=0,
+        L4_RUNS={"m67_top2_soap_eo_stock": (E.ready("cpu_moe_tiny32k_top2_soap_eo_stock"), [])},
+    )
+    res = E.run_arm("l4_runs", tmp_path / "out", tmp_path / "runs")
+    r = res["runs"]["m67_top2_soap_eo_stock"]
+    ok = E._l4_run_ok(r)
+    assert ok["count_check_every_step"] and ok["soap_refresh_events"], (ok, r["routing_rows"])
+    assert "contended" in r["gpu"]

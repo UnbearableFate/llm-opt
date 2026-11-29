@@ -8,32 +8,40 @@ import pytest
 from physopt.experiments import e2_m2 as E
 
 SHA = {"sha": "a" * 40, "dirty": False}
+VDIR = str(E.VENDOR_DIR.resolve())
+HASH = {"k": 2, "layers": 4, "experts": 8}
+TINY = {"k": 2, "layers": 1, "experts": 8}
+REF = {"k": 4, "layers": 5, "experts": 16}
+SOAP_DENSE = [f"model.layers.{i}.mlp.down_proj.weight" for i in range(3)]
 
 
 def _ev(ok=True):
     return {"ok": ok}
 
 
-def _sa_steps(bitwise=True, floor=0.0, adapter=0.0):
+def _side(differing=None, bitwise=None, finite=True):
+    differing = dict(differing or {})
+    return {
+        "bitwise": (not differing and finite) if bitwise is None else bitwise,
+        "max_abs": max(differing.values(), default=0.0),
+        "n": 60,
+        "n_state_entries": 20,
+        "mismatch": [],
+        "structure_ok": True,
+        "finite": finite,
+        "nonfinite": [] if finite else ["param/x"],
+        "differing": differing,
+    }
+
+
+def _sa_steps(adapter=None, floor=None):
     return [
         {
             "step": i + 1,
             "accepted": True,
             "loss": 10.0,
-            "adapter_vs_stock": {
-                "bitwise": bitwise,
-                "max_abs": adapter,
-                "n": 60,
-                "n_state_entries": 20,
-                "mismatch": [],
-                "structure_ok": True,
-            },
-            "stock_vs_floor": {
-                "bitwise": floor == 0.0,
-                "max_abs": floor,
-                "n": 60,
-                "structure_ok": True,
-            },
+            "adapter_vs_stock": _side(adapter),
+            "stock_vs_floor": _side(floor),
         }
         for i in range(E.SA_STEPS)
     ]
@@ -59,9 +67,13 @@ def _group_case(opt="muon_eo_stock"):
 
 
 def _owner_case(name):
+    moe = "moe" in name
+    key = "module/moe_routing/exposure"
     return {
         "tolerance": 1e-10,
         "world_sizes": [1, 2],
+        "keys_equal": True,
+        "n_model_tensors": 30,
         "shapes_dtypes_equal": True,
         "model_rel_l2_max": 1e-15,
         "loss_steps": [list(range(1, E.OWNER_STEPS + 1))] * 2,
@@ -69,7 +81,10 @@ def _owner_case(name):
         "owner_ranks": [0, 1],
         "private_state_on_rank": {"0": True, "1": True},
         "is_matrix_optimizer": "adamw_torch" not in name,
-        "exposure_max_abs": 0.0 if "moe" in name else None,
+        "routing_expect": TINY if moe else None,
+        "exposure_keys": [[key], [key]] if moe else [[], []],
+        "exposure_shapes": [[[1, 8]], [[1, 8]]] if moe else [[], []],
+        "exposure_max_abs": 0.0 if moe else None,
         "evidence": [_ev(), _ev()],
     }
 
@@ -95,12 +110,17 @@ def _cmp(identical=True, max_abs=0.0):
         "clock_equal": True,
         "optimizer_scalars_equal": True,
         "optimizer_hyper_equal": True,
+        "optimizer_class_equal": True,
+        "optimizer_composite_equal": True,
+        "optimizer_structure_equal": True,
+        "optimizer_private_equal": identical,
         "schedule_equal": True,
     }
     return {
         "identical": identical,
         "only_in_a": [],
         "only_in_b": [],
+        "max_abs": max_abs,
         "dtype_all_equal": True,
         "scalars": s,
         "ranks": {"0": {"rng_equal": True, "data_cursor_equal": True}},
@@ -125,11 +145,17 @@ def _owner_resume_case():
     }
 
 
+def _rows(first, last):
+    return {"first": first, "last": last, "steps_complete": True, "all_ok": True, "bad_steps": []}
+
+
 def _routing_case(variants):
     return {
+        "runs": {v: f"/runs/{v}" for v in variants},
+        "routing_expect": TINY,
         "tables_equal_every_step": [True] * E.ROUTE_STEPS,
         "increments_equal_k_times_n": {v: True for v in variants},
-        "routing_rows": {v: {"steps_complete": True, "all_ok": True} for v in variants},
+        "routing_rows": {v: _rows(1, E.ROUTE_STEPS) for v in variants},
         "evidence": {v: _ev() for v in variants},
     }
 
@@ -137,11 +163,13 @@ def _routing_case(variants):
 def _unit(norm, thr):
     coef = min(1.0, thr / (norm + 1e-6))
     return {
+        "n_with_grad": 10,
         "norm": norm,
         "norm_fp64": norm,
         "fp32_vs_fp64_rel": 1e-4,
         "coef": coef,
         "binds": coef < 1.0,
+        "finite": True,
         "post_rel_err": 1e-7,
         "unchanged_when_not_binding": True if coef == 1.0 else None,
         "logged_norm": norm,
@@ -150,25 +178,42 @@ def _unit(norm, thr):
     }
 
 
-def _clip_case(rule):
+def _clip_case(rule, tight):
     if rule == "global":
         steps = [
-            {"step": i + 1, "accepted": True, "global": _unit(0.5 + 0.2 * i, 1.0)}
+            {
+                "step": i + 1,
+                "accepted": True,
+                "presence_match": True,
+                "global": _unit(0.5 + 0.2 * i, 1.0),
+            }
             for i in range(E.CLIP_STEPS)
         ]
         return {
             "rule": rule,
+            "tight_unit": tight,
             "units": {"global": {}},
             "hook_units_match": None,
             "all_params_covered": True,
             "per_step": steps,
         }
+    if tight == "adamw" and rule == "per_unit":
+        a, m = (0.56, 0.3), (0.34, 1.0)
+    else:
+        a, m = (0.56, 1.0), (0.34, 0.2)
     steps = [
-        {"step": i + 1, "accepted": True, "adamw": _unit(0.56, 0.3), "matrix": _unit(0.34, 1.0)}
+        {
+            "step": i + 1,
+            "accepted": True,
+            "presence_match": True,
+            "adamw": _unit(*a),
+            "matrix": _unit(*m),
+        }
         for i in range(E.CLIP_STEPS)
     ]
     return {
         "rule": rule,
+        "tight_unit": tight,
         "units": {"adamw": {}, "matrix": {}},
         "hook_units_match": True,
         "all_params_covered": True,
@@ -176,35 +221,75 @@ def _clip_case(rule):
     }
 
 
+def _private(n=4, max_abs=0.0):
+    return {
+        "present_in_both": True,
+        "n_private_tensors": n,
+        "layout_equal": True,
+        "scalars_equal": True,
+        "structure_equal": True,
+        "module_state_equal": True,
+        "max_abs": max_abs,
+        "finite": True,
+    }
+
+
 def _l4_resume(soap):
-    counts = (
-        {"continuous": [100], "first": [50], "resumed": [100]}
-        if soap
-        else {"continuous": [], "first": [], "resumed": []}
-    )
+    names = SOAP_DENSE if soap else []
+    counts = {
+        "continuous": {n: 100 for n in names},
+        "first": {n: 50 for n in names},
+        "resumed": {n: 100 for n in names},
+    }
     r = {
         "commit": SHA,
+        "optimizer": "soap_eo_stock" if soap else "muon_eo_stock",
+        "routing_expect": None if soap else HASH,
+        "soap_expected": names,
         "pairs": [{"a": 0, "b": 1, **_cmp()}],
         "pairs_default_mode": [{"a": 0, "b": 1, **_cmp(identical=False, max_abs=0.3)}],
-        "compare": _cmp(),
+        "split_vs_continuous_at_split": _cmp(),
+        "split_module_state_equal": True,
+        "reload": {
+            "verification_ok": True,
+            "compare": _cmp(),
+            "module_private_state_equal": True,
+            "reloaded": "/runs/attempt/reload/reloaded",
+        },
+        "reload_vs_continuous_at_split": _cmp(),
         "first_resumed_loss": {"continuous": 7.25, "resumed": 7.25},
         "inprocess_resume": {
-            "first_k_accepted": True,
+            "steps": E.RESUME_STEPS,
+            "split": E.RESUME_SPLIT,
+            "first_accepted": True,
             "verification_ok": True,
             "losses_equal": True,
             "compare": _cmp(),
             "module_private_state_equal": True,
         },
+        # after the split, across processes: values may drift (reported); structure exact
+        "compare": _cmp(identical=False, max_abs=5e-3) if soap else _cmp(),
+        "resume_structure": {
+            "replicated_layout_equal": True,
+            "private": {"0": _private(max_abs=4e-3 if soap else 0.0)},
+        },
+        "resumed_losses_finite": True,
         "next_ids_equal": True,
         "next_ids_absolute_ok": True,
         "split_steps": 50,
         "cursor_steps": {"continuous": {"0": 100}, "first": {"0": 50}, "resumed": {"0": 100}},
         "soap_refresh_counts": counts,
         "evidence": [_ev()] * 6,
-        "is_moe": not soap,
     }
     if not soap:
-        r["routing_rows"] = [{"steps_complete": True, "all_ok": True}] * 2
+        r["routing_rows"] = {
+            "continuous_0": _rows(1, 100),
+            "continuous_1": _rows(1, 100),
+            "default_0": _rows(1, 100),
+            "default_1": _rows(1, 100),
+            "first_half": _rows(1, 50),
+            "resumed": _rows(51, 100),
+        }
     return r
 
 
@@ -212,8 +297,12 @@ def _l4_run(name):
     opt = next(
         o for o in ("adamw_torch", "muon_eo_stock", "soap_eo_stock", "adamw") if name.endswith(o)
     )
+    expect = HASH if "m67" in name else REF if "ref" in name else None
     r = {
+        "config": f"src/physopt/configs/e2_ready/l4_{name}.yaml",
+        "model": "kaggle_t4" if "ref" in name else "moe_m67" if "m67" in name else "dense_42m",
         "optimizer": opt,
+        "routing_expect": expect,
         "evidence": _ev(),
         "loss": {"finite": True, "decreased": True},
         "throughput": {
@@ -223,14 +312,20 @@ def _l4_run(name):
             "peak_reserved_bytes": 2**30,
         },
         "segments_mean_seconds": {},
-        "gpu_apps_before": [],
-        "gpu_apps_after": [],
+        "gpu": {
+            "window": "the whole run (launch to exit)",
+            "interval_seconds": 2.0,
+            "n_samples": 30,
+            "n_failed_queries": 0,
+            "foreign_processes": [],
+            "contended": False,
+        },
     }
-    if "m67" in name or "ref" in name:
-        r["routing_rows"] = {"steps_complete": True, "all_ok": True}
+    if expect is not None:
+        r["routing_rows"] = _rows(1, E.L4_STEPS)
     if opt == "soap_eo_stock":
-        r["soap_refresh_counts"] = [E.L4_STEPS]
-        r["n_soap_matrices"] = 56
+        r["soap_expected"] = SOAP_DENSE
+        r["soap_refresh_counts"] = {n: E.L4_STEPS for n in SOAP_DENSE}
     if "ref" in name:
         r["bias_updates"] = [E.L4_STEPS]
         r["clip_metrics_every_step"] = True
@@ -251,22 +346,28 @@ def good():
     res["grouping"]["cases"] = {
         k: _group_case(k.split("/")[1].split(":")[0]) for k in E.GROUP_CASES
     }
+    common = {"ok": True, "identity": {"recipe": "common_hypotheses"}, "tfg_modules": {}}
     res["recipes"].update(
-        common={"ok": True, "identity": {"recipe": "common_hypotheses"}, "vendor_modules": []},
-        common_top2={"ok": True, "identity": {"recipe": "common_hypotheses"}, "vendor_modules": []},
+        common={**common, "vendor_files": []},
+        common_top2={**common, "vendor_files": []},
         reference={
             "ok": True,
             "identity": {"recipe": "reference_reproduction"},
-            "vendor_modules": ["tfg", "tfg.model"],
+            "tfg_modules": {
+                "tfg": f"{VDIR}/code/tfg/__init__.py",
+                "tfg.model": f"{VDIR}/code/tfg/model.py",
+            },
+            "vendor_files": [f"{VDIR}/code/tfg/__init__.py", f"{VDIR}/code/tfg/model.py"],
         },
         vendor_head=E.VENDOR_COMMIT,
+        vendor_clean=True,
     )
     res["owner_w2"]["cases"] = {k: _owner_case(k) for k in E.OWNER_CASES}
     res["owner_resume_w2"]["cases"] = {k: _owner_resume_case() for k in E.OWNER_RESUME_CASES}
     res["routing_counts"]["cases"] = {
         k: _routing_case([f"w{r}_mb{m}" for r, m in v[2]]) for k, v in E.ROUTE_CASES.items()
     }
-    res["clipping"]["cases"] = {k: _clip_case(v[2]) for k, v in E.CLIP_CASES.items()}
+    res["clipping"]["cases"] = {k: _clip_case(v[2], v[3]) for k, v in E.CLIP_CASES.items()}
     res["l4_resume_dense_soap_det"].update(_l4_resume(True))
     res["l4_resume_m67_hash_muon_det"].update(_l4_resume(False))
     res["l4_runs"]["runs"] = {k: _l4_run(k) for k in E.L4_RUNS}
@@ -293,6 +394,10 @@ def _mut(fn):
     return r
 
 
+def _resume(r, arm="l4_resume_dense_soap_det"):
+    return r[arm]
+
+
 CASES = {
     "dirty tree": (lambda r: r["grouping"]["commit"].update(dirty=True), "C0_one_clean_commit"),
     "two commits": (
@@ -303,21 +408,40 @@ CASES = {
         lambda r: r["cpu_contracts"]["pytest"].update(skipped=1),
         "C1_contract_tests",
     ),
+    # C2 (RV-0026 F8)
     "cpu stock differs at one step": (
-        lambda r: r["stock_adapter_cpu"]["cases"]["soap_eo_stock"]["per_step"][7][
-            "adapter_vs_stock"
-        ].update(bitwise=False, max_abs=1e-9),
-        "C2_stock_equals_adapter",
-    ),
-    "l4 adapter beyond 2x floor": (
-        lambda r: r["stock_adapter_l4"]["cases"]["muon_eo_stock"].update(
-            per_step=_sa_steps(bitwise=False, floor=1e-6, adapter=3e-6)
+        lambda r: r["stock_adapter_cpu"]["cases"]["soap_eo_stock"]["per_step"][7].update(
+            adapter_vs_stock=_side({"param/w": 1e-9})
         ),
         "C2_stock_equals_adapter",
     ),
-    "l4 adapter differs while floor bitwise": (
+    "cpu +0 vs -0 is a difference": (
+        lambda r: r["stock_adapter_cpu"]["cases"]["muon_eo_stock"]["per_step"][3].update(
+            adapter_vs_stock=_side({"state/w/momentum_buffer": 0.0})
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "l4 adapter beyond 2x floor of the same tensor": (
         lambda r: r["stock_adapter_l4"]["cases"]["muon_eo_stock"].update(
-            per_step=_sa_steps(bitwise=False, floor=0.0, adapter=0.0)
+            per_step=_sa_steps(adapter={"param/w": 3e-6}, floor={"param/w": 1e-6})
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "l4 adapter differs where the floor is bitwise": (
+        lambda r: r["stock_adapter_l4"]["cases"]["muon_eo_stock"].update(
+            per_step=_sa_steps(adapter={"param/w": 1e-9})
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "l4 noise in one tensor does not license an error in another": (
+        lambda r: r["stock_adapter_l4"]["cases"]["soap_eo_stock"].update(
+            per_step=_sa_steps(adapter={"param/b": 1e-7}, floor={"param/a": 1e-3})
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "l4 nonfinite against finite": (
+        lambda r: r["stock_adapter_l4"]["cases"]["kl_shampoo_eo_stock"]["per_step"][0].update(
+            adapter_vs_stock=_side(bitwise=False, finite=False)
         ),
         "C2_stock_equals_adapter",
     ),
@@ -348,11 +472,33 @@ CASES = {
         lambda r: r["grouping"]["cases"]["dense_110m/soap_eo_stock"].update(total_parameters=99),
         "C3_unique_grouping",
     ),
-    "common recipe loads vendor code": (
-        lambda r: r["recipes"]["common"].update(vendor_modules=["tfg"]),
+    # C4 (F4)
+    "common recipe loads tfg": (
+        lambda r: r["recipes"]["common"].update(
+            tfg_modules={"tfg": f"{VDIR}/code/tfg/__init__.py"}
+        ),
+        "C4_recipes_apart",
+    ),
+    "common recipe loads a vendor file": (
+        lambda r: r["recipes"]["common_top2"].update(vendor_files=[f"{VDIR}/code/x.py"]),
+        "C4_recipes_apart",
+    ),
+    "reference tfg shadowed from outside vendor": (
+        lambda r: r["recipes"]["reference"]["tfg_modules"].update(
+            {"tfg.model": "/tmp/shadow/tfg/model.py"}
+        ),
+        "C4_recipes_apart",
+    ),
+    "top-2 common identity wrong": (
+        lambda r: r["recipes"]["common_top2"].update(identity={"recipe": "reference_reproduction"}),
         "C4_recipes_apart",
     ),
     "vendor not at pin": (lambda r: r["recipes"].update(vendor_head="0" * 40), "C4_recipes_apart"),
+    "vendor checkout modified": (
+        lambda r: r["recipes"].update(vendor_clean=False),
+        "C4_recipes_apart",
+    ),
+    # C5 (F7)
     "owner beyond tolerance": (
         lambda r: r["owner_w2"]["cases"]["dense_soap_eo_stock_fp64"].update(model_rel_l2_max=1e-8),
         "C5_owner_w2_equals_w1",
@@ -364,6 +510,22 @@ CASES = {
     "expert counts differ across W": (
         lambda r: r["owner_w2"]["cases"]["moe_top2_soap_eo_stock_fp64"].update(
             exposure_max_abs=1.0
+        ),
+        "C5_owner_w2_equals_w1",
+    ),
+    "a W2 model tensor missing": (
+        lambda r: r["owner_w2"]["cases"]["dense_adamw_torch_fp64"].update(keys_equal=False),
+        "C5_owner_w2_equals_w1",
+    ),
+    "moe exposure table missing": (
+        lambda r: r["owner_w2"]["cases"]["moe_hash_adamw_torch_fp64"].update(
+            exposure_keys=[[], []], exposure_shapes=[[], []], exposure_max_abs=None
+        ),
+        "C5_owner_w2_equals_w1",
+    ),
+    "moe exposure table wrong shape": (
+        lambda r: r["owner_w2"]["cases"]["moe_hash_muon_eo_stock_fp32_highest"].update(
+            exposure_shapes=[[[1, 4]], [[1, 4]]]
         ),
         "C5_owner_w2_equals_w1",
     ),
@@ -379,6 +541,7 @@ CASES = {
         ].update({"1": 9}),
         "C6_owner_resume_w2",
     ),
+    # C7 (F6)
     "count table differs at one step": (
         lambda r: r["routing_counts"]["cases"]["hash"]["tables_equal_every_step"].__setitem__(
             3, False
@@ -391,18 +554,54 @@ CASES = {
         ),
         "C7_routing_counts",
     ),
+    "a routing variant omitted": (
+        lambda r: [
+            r["routing_counts"]["cases"]["hash"][k].pop("w1_mb2")
+            for k in ("runs", "increments_equal_k_times_n", "routing_rows", "evidence")
+        ],
+        "C7_routing_counts",
+    ),
+    "routing rows over the wrong range": (
+        lambda r: r["routing_counts"]["cases"]["hash"]["routing_rows"].update(w2_mb2=_rows(1, 5)),
+        "C7_routing_counts",
+    ),
+    # C8 (F13)
     "clip formula broken": (
         lambda r: r["clipping"]["cases"]["reference_muon_matrix_unit_tight"]["per_step"][2][
             "adamw"
         ].update(post_rel_err=1e-3),
         "C8_clipping_rules",
     ),
+    "nonfinite post-clip gradient on the last step": (
+        lambda r: r["clipping"]["cases"]["reference_muon_matrix_unit_tight"]["per_step"][-1][
+            "matrix"
+        ].update(finite=False),
+        "C8_clipping_rules",
+    ),
+    "a gradient appeared or vanished at the clip": (
+        lambda r: r["clipping"]["cases"]["common_hash_adamw_torch"]["per_step"][4].update(
+            presence_match=False
+        ),
+        "C8_clipping_rules",
+    ),
+    "tight matrix unit never binds": (
+        lambda r: [
+            s.update(matrix=_unit(0.15, 0.2))
+            for s in r["clipping"]["cases"]["reference_muon_matrix_unit_tight"]["per_step"]
+        ],
+        "C8_clipping_rules",
+    ),
     "global clip never binds": (
         lambda r: r["clipping"]["cases"].update(
             common_hash_adamw_torch={
-                **_clip_case("global"),
+                **_clip_case("global", "global"),
                 "per_step": [
-                    {"step": i + 1, "accepted": True, "global": _unit(0.5, 1.0)}
+                    {
+                        "step": i + 1,
+                        "accepted": True,
+                        "presence_match": True,
+                        "global": _unit(0.5, 1.0),
+                    }
                     for i in range(E.CLIP_STEPS)
                 ],
             }
@@ -422,32 +621,98 @@ CASES = {
         ].update(fp32_vs_fp64_rel=1e-2),
         "C8_clipping_rules",
     ),
-    "l4 resume beyond the process noise floor": (
-        lambda r: r["l4_resume_dense_soap_det"].update(compare=_cmp(identical=False, max_abs=0.7)),
+    # C9 (F1, F2, F3, F5)
+    "resumed private optimizer tensor missing": (
+        lambda r: _resume(r)["resume_structure"]["private"]["0"].update(layout_equal=False),
+        "C9_l4_resume",
+    ),
+    "resumed private scalars differ": (
+        lambda r: _resume(r)["resume_structure"]["private"]["0"].update(scalars_equal=False),
+        "C9_l4_resume",
+    ),
+    "resumed replicated layout differs": (
+        lambda r: _resume(r)["resume_structure"].update(replicated_layout_equal=False),
+        "C9_l4_resume",
+    ),
+    "resumed values not finite": (
+        lambda r: _resume(r)["resume_structure"]["private"]["0"].update(finite=False),
+        "C9_l4_resume",
+    ),
+    "split state is not the trajectory state": (
+        lambda r: _resume(r).update(split_vs_continuous_at_split=_cmp(identical=False)),
+        "C9_l4_resume",
+    ),
+    "cold reload loses state": (
+        lambda r: _resume(r)["reload"].update(compare=_cmp(identical=False)),
+        "C9_l4_resume",
+    ),
+    "cold reload differs from the trajectory": (
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det").update(
+            reload_vs_continuous_at_split=_cmp(identical=False)
+        ),
         "C9_l4_resume",
     ),
     "in-process resume not bitwise": (
-        lambda r: r["l4_resume_m67_hash_muon_det"]["inprocess_resume"].update(
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det")["inprocess_resume"].update(
             compare=_cmp(identical=False, max_abs=1e-9)
         ),
         "C9_l4_resume",
     ),
+    "in-process resume at another split": (
+        lambda r: _resume(r)["inprocess_resume"].update(split=5),
+        "C9_l4_resume",
+    ),
     "first resumed loss differs": (
-        lambda r: r["l4_resume_dense_soap_det"]["first_resumed_loss"].update(resumed=7.2500001),
+        lambda r: _resume(r)["first_resumed_loss"].update(resumed=7.2500001),
         "C9_l4_resume",
     ),
     "deterministic repeats differ": (
-        lambda r: r["l4_resume_m67_hash_muon_det"].update(
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det").update(
             pairs=[{"a": 0, "b": 1, **_cmp(identical=False, max_abs=1e-6)}]
         ),
         "C9_l4_resume",
     ),
     "soap refresh does not cross the split": (
-        lambda r: r["l4_resume_dense_soap_det"]["soap_refresh_counts"].update(first=[100]),
+        lambda r: _resume(r)["soap_refresh_counts"].update(first={n: 100 for n in SOAP_DENSE}),
         "C9_l4_resume",
     ),
+    "soap counters empty": (
+        lambda r: _resume(r).update(
+            soap_refresh_counts={"continuous": {}, "first": {}, "resumed": {}}
+        ),
+        "C9_l4_resume",
+    ),
+    "soap counter of one matrix missing": (
+        lambda r: _resume(r)["soap_refresh_counts"]["resumed"].pop(SOAP_DENSE[0]),
+        "C9_l4_resume",
+    ),
+    "resumed routing rows wrong": (
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det")["routing_rows"]["resumed"].update(
+            all_ok=False
+        ),
+        "C9_l4_resume",
+    ),
+    "resumed routing rows missing": (
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det")["routing_rows"].pop("resumed"),
+        "C9_l4_resume",
+    ),
+    "default-kernel routing rows wrong": (
+        lambda r: _resume(r, "l4_resume_m67_hash_muon_det")["routing_rows"]["default_1"].update(
+            steps_complete=False
+        ),
+        "C9_l4_resume",
+    ),
+    # C10 (F3, F6)
     "soap refresh count wrong": (
-        lambda r: r["l4_runs"]["runs"]["dense110m_soap_eo_stock"].update(soap_refresh_counts=[199]),
+        lambda r: r["l4_runs"]["runs"]["dense110m_soap_eo_stock"].update(
+            soap_refresh_counts={n: 199 for n in SOAP_DENSE}
+        ),
+        "C10_l4_runs",
+    ),
+    "one surviving soap matrix": (
+        lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"].update(
+            soap_refresh_counts={SOAP_DENSE[0]: E.L4_STEPS}
+        ),
         "C10_l4_runs",
     ),
     "loss did not decrease": (
@@ -457,9 +722,13 @@ CASES = {
         "C10_l4_runs",
     ),
     "count check failed on L4": (
-        lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"].update(
-            routing_rows={"steps_complete": True, "all_ok": False}
+        lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"]["routing_rows"].update(
+            all_ok=False
         ),
+        "C10_l4_runs",
+    ),
+    "count rows missing on an MoE run": (
+        lambda r: r["l4_runs"]["runs"]["ref_kaggle_t4_muon_eo_stock"].pop("routing_rows"),
         "C10_l4_runs",
     ),
     "bias update count wrong": (
@@ -486,27 +755,34 @@ def test_missing_arm_fails_c0_and_its_criterion():
     assert not c["C0_one_clean_commit"]["pass"] and not c["C4_recipes_apart"]["pass"]
 
 
-def test_l4_resume_within_process_noise_passes():
+def test_l4_resume_drift_after_the_split_is_reported_not_judged():
+    """Values after the split may drift across processes (FP32 1-ulp, amplified); exact restore is what is
+    judged."""
     r = good()
-    r["l4_resume_dense_soap_det"]["compare"] = _cmp(identical=False, max_abs=0.5)  # <= 2 x 0.3
+    r["l4_resume_dense_soap_det"]["compare"] = _cmp(identical=False, max_abs=0.9)
+    r["l4_resume_dense_soap_det"]["resume_structure"]["private"]["0"]["max_abs"] = 0.8
     assert E.criteria(r)["C9_l4_resume"]["pass"]
 
 
 def test_l4_floor_nonzero_allows_matching_noise():
     r = good()
     r["stock_adapter_l4"]["cases"]["soap_eo_stock"]["per_step"] = _sa_steps(
-        bitwise=False, floor=1e-6, adapter=1.5e-6
+        adapter={"param/w": 1.5e-6}, floor={"param/w": 1e-6}
     )
     assert E.criteria(r)["C2_stock_equals_adapter"]["pass"]
 
 
 def test_timing_is_reported_not_judged():
     r = good()
-    r["l4_runs"]["runs"]["dense42m_adamw_torch"]["gpu_apps_before"] = ["123, python, 500 MiB"]
-    r["l4_runs"]["runs"]["dense42m_adamw_torch"]["throughput"]["tokens_per_second"] = 1.0
+    run = r["l4_runs"]["runs"]["dense42m_adamw_torch"]
+    run["gpu"].update(foreign_processes=["123 python"], contended=True)
+    run["throughput"]["tokens_per_second"] = 1.0
+    r["l4_runs"]["runs"]["dense42m_muon_eo_stock"]["gpu"].update(n_failed_queries=3, contended=None)
     assert E.criteria(r)["pass"]
     rep = E.report(r)
     assert rep["timing"]["dense42m_adamw_torch"]["gpu_contended"] is True
+    assert rep["timing"]["dense42m_muon_eo_stock"]["gpu_contended"] is None  # unknown, not "free"
+    assert "lifetime_peak_allocated_gib" in rep["timing"]["dense42m_adamw_torch"]
 
 
 def test_criteria_do_not_mutate_results():

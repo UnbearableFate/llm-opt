@@ -27,10 +27,16 @@ def _all_runs():
         for ranks, mb in variants:
             s = [*sets, f"runtime.microbatch_size={mb}", "protocol.checkpoint_every=1"]
             yield f"routing/{k}/w{ranks}_mb{mb}", cfg, E.steps_sets(cfg, s, E.ROUTE_STEPS)
-    for k, (cfg, sets, _rule) in E.CLIP_CASES.items():
+    for k, (cfg, sets, _rule, _tight) in E.CLIP_CASES.items():
         yield f"clip/{k}", cfg, E.steps_sets(cfg, sets, E.CLIP_STEPS)
     for k, (cfg, sets) in E.L4_RESUME_ARMS.items():
-        yield k, cfg, E.steps_sets(cfg, sets, E.RESUME_STEPS)
+        s = [*sets, f"protocol.checkpoint_every={E.RESUME_SPLIT}"]
+        yield k, cfg, E.steps_sets(cfg, s, E.RESUME_STEPS)
+        yield (
+            f"{k}/default_kernels",
+            cfg,
+            E.steps_sets(cfg, [*s, "runtime.deterministic=false"], E.RESUME_STEPS),
+        )
     for k, (cfg, sets) in E.L4_RUNS.items():
         yield f"l4_runs/{k}", cfg, E.steps_sets(cfg, sets, E.L4_STEPS)
 
@@ -93,6 +99,15 @@ def test_manifest_matches_the_code():
     assert sorted(by["owner_resume_w2"]["config"]["cases"]) == sorted(E.OWNER_RESUME_CASES)
     assert sorted(by["routing_counts"]["config"]["cases"]) == sorted(E.ROUTE_CASES)
     assert sorted(by["clipping"]["config"]["cases"]) == sorted(E.CLIP_CASES)
+    assert by["clipping"]["config"]["tight_unit"] == {k: v[3] for k, v in E.CLIP_CASES.items()}
+    assert by["routing_counts"]["config"]["variants"] == {
+        k: [f"w{r}_mb{m}" for r, m in v[2]] for k, v in E.ROUTE_CASES.items()
+    }
+    for arm, (cfg, _) in E.L4_RESUME_ARMS.items():
+        c = by[arm]["config"]
+        assert c["file"] == cfg and (c["steps"], c["split"]) == (E.RESUME_STEPS, E.RESUME_SPLIT)
+        assert c["checkpoint_every"] == E.RESUME_SPLIT
+        assert c["inprocess"] == {"steps": E.RESUME_STEPS, "split": E.RESUME_SPLIT}
     assert sorted(by["l4_runs"]["config"]["runs"]) == sorted(E.L4_RUNS)
     crit = set(man["criteria"]) - {"pass"}
     assert crit == {
