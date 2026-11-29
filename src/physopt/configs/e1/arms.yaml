@@ -5,7 +5,7 @@
 experiment: E-0001
 hypothesis: H-0001
 data: {manifest: src/physopt/configs/data/v1.json, domain: text, split: train}
-seeds: {init: 0, data: 0}
+# seeds: experiment.seed = 0 (init) and data seed = 0 in every config (each arm lists its seed)
 run_order: [cpu_contracts, cpu_resume_w1, cpu_resume_w2, l4_repeat, l4_resume, l4_repeat_det, l4_resume_det]
 arms:
   - name: cpu_contracts
