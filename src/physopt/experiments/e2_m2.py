@@ -608,6 +608,37 @@ def checkpoint_finite(ckpt: Path) -> dict[str, Any]:
     return {"finite": not bad and n > 0, "n_checked": n, "nonfinite": bad[:8]}
 
 
+def _same(a: Any, b: Any) -> bool:
+    """Exact equality that keeps types: ``True`` vs ``1`` and ``1`` vs ``1.0`` differ, floats compare by their bits
+    (``-0.0`` differs from ``0.0``, a NaN equals the same NaN), tensors by dtype, shape and bytes."""
+    import struct
+
+    import torch
+
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return set(a) == set(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, float):
+        return struct.pack("<d", a) == struct.pack("<d", b)
+    if isinstance(a, torch.Tensor):
+        return _bytes_equal(a, b)
+    return bool(a == b)
+
+
+def module_state_same(a: Path, b: Path) -> bool:
+    """Rank-private module state of every rank of two checkpoints, compared exactly with :func:`_same`."""
+    from physopt.runtime.checkpoint import load_rank_state, read_manifest
+
+    ra, rb = read_manifest(a)["rank_state"], read_manifest(b)["rank_state"]
+    return set(ra) == set(rb) and all(
+        _same(load_rank_state(a, int(r))["modules"], load_rank_state(b, int(r))["modules"])
+        for r in ra
+    )
+
+
 def _layout_of(x: Any) -> Any:
     """The shape of a nested state record: keys, list lengths and leaf types (values left out)."""
     if isinstance(x, dict):
@@ -651,9 +682,10 @@ def resume_structure(a: Path, b: Path) -> dict[str, Any]:
             # rank-private module state: keys and leaf types, and the exact counters, must match; the whole
             # record (floating telemetry included) is reported
             "module_layout_equal": _layout_of(sa.get("modules")) == _layout_of(sb.get("modules")),
-            "module_counters_equal": _module_counters(sa.get("modules"))
-            == _module_counters(sb.get("modules")),
-            "module_state_equal": sa.get("modules") == sb.get("modules"),
+            "module_counters_equal": _same(
+                _module_counters(sa.get("modules")), _module_counters(sb.get("modules"))
+            ),
+            "module_state_equal": _same(sa.get("modules"), sb.get("modules")),
             "max_abs": None,
             "finite": None,
         }
@@ -1098,7 +1130,16 @@ def where(mod):
 mods = list(sys.modules.items())
 tfg = {m: where(mod) for m, mod in mods if m == "tfg" or m.startswith("tfg.")}
 vendor_files = sorted({w for _, mod in mods if (w := where(mod)) and w.startswith(vendor)})
-print("E2-RECIPE " + json.dumps({"identity": asm.identity, "vendor_root": root, "tfg_modules": tfg, "vendor_files": vendor_files}, default=str))
+import physopt, subprocess
+def git(*a):
+    r = subprocess.run(["git", "-C", root, *a], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip()
+head_rc, head = git("rev-parse", "HEAD")
+st_rc, st = git("status", "--porcelain")
+print("E2-RECIPE " + json.dumps({
+    "identity": asm.identity, "vendor_root": root, "physopt_file": where(physopt),
+    "vendor_head": head if head_rc == 0 else None, "vendor_clean": st_rc == 0 and not st,
+    "tfg_modules": tfg, "vendor_files": vendor_files}, default=str))
 """
 
 
@@ -1319,7 +1360,7 @@ def inprocess_resume(
     import torch
 
     from physopt.experiments.compare import compare_states
-    from physopt.runtime.checkpoint import load_checkpoint, load_rank_state, save_checkpoint
+    from physopt.runtime.checkpoint import load_checkpoint, save_checkpoint
     from physopt.runtime.dist import apply_determinism
 
     sets = steps_sets(config, sets, steps)
@@ -1362,8 +1403,7 @@ def inprocess_resume(
         "losses_restored": lb,
         "losses_equal": la == lb and len(la) == steps - split,
         "compare": e1._slim(rep),
-        "module_private_state_equal": load_rank_state(work / "continuous", 0)["modules"]
-        == load_rank_state(work / "restored", 0)["modules"],
+        "module_private_state_equal": module_state_same(work / "continuous", work / "restored"),
     }
 
 
@@ -1373,7 +1413,7 @@ def reload_state(config: str, sets: list[str], ckpt: Path, work: Path) -> dict[s
     copy is the full state the resumed process starts from (parameters, every optimizer tensor and scalar
     including the owner-private ones, module state, RNG, data cursor, clock)."""
     from physopt.experiments.compare import compare_states
-    from physopt.runtime.checkpoint import load_checkpoint, load_rank_state, save_checkpoint
+    from physopt.runtime.checkpoint import load_checkpoint, save_checkpoint
 
     work.mkdir(parents=True, exist_ok=False)
     _, _, _adapter, asm = assemble_spec(config, sets)
@@ -1387,14 +1427,58 @@ def reload_state(config: str, sets: list[str], ckpt: Path, work: Path) -> dict[s
         "reloaded": str(out),
         "verification_ok": bool(verification["ok"]),
         "compare": e1._slim(rep),
-        "module_private_state_equal": load_rank_state(ckpt, 0)["modules"]
-        == load_rank_state(out, 0)["modules"],
+        "module_private_state_equal": module_state_same(ckpt, out),
     }
 
 
 # ---------------------------------------------------------------------------------------------
 # arms
 # ---------------------------------------------------------------------------------------------
+def loss_rel_diff_max(l1: dict[int, float], l2: dict[int, float]) -> float:
+    """Largest per-step relative loss difference; infinite if the steps differ or any loss or distance at any
+    step is not finite (checked before reducing, so an earlier finite step cannot hide a later NaN)."""
+    if not l1 or set(l1) != set(l2):
+        return math.inf
+    worst = 0.0
+    for k in sorted(l1):
+        a, b = float(l1[k]), float(l2[k])
+        d = abs(a - b) / max(abs(a), 1e-30)
+        if not (math.isfinite(a) and math.isfinite(b) and math.isfinite(d)):
+            return math.inf
+        worst = max(worst, d)
+    return worst
+
+
+def clip_telemetry_ok(rows: list[dict[str, Any]], units: list[str], steps: int) -> bool:
+    """Reference runs: every one of ``steps`` accepted steps logs, for each optimizer unit, a finite numeric
+    pre-clip norm >= 0 and a finite numeric coefficient in (0, 1]."""
+
+    def num(x: Any) -> bool:
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+    acc = [r for r in rows if r.get("accepted")]
+    ok = len(acc) == steps
+    for r in acc:
+        t = r.get("routing") or {}
+        for u in units:
+            g, c = t.get(f"clip/{u}/grad_norm"), t.get(f"clip/{u}/coef")
+            ok = ok and num(g) and g >= 0 and num(c) and 0 < c <= 1
+    return ok
+
+
+def median_step_seconds(run_dir: Path, skip: int) -> float:
+    """Median wall time of the accepted steps after ``skip`` (the mean of the two central steps for an even
+    count)."""
+    import statistics
+
+    secs = [
+        sum(float(v) for v in r["times"].values())
+        for r in metrics_rows(run_dir)
+        if r.get("accepted") and int(r["step"]) > skip
+    ]
+    return statistics.median(secs) if secs else math.nan
+
+
 def _model_rel_l2(cmp_items: list[dict[str, Any]]) -> float:
     """The largest model rel-L2; an invalid (NaN / infinite) distance of any tensor makes it infinite (Python's
     ``max`` would drop a NaN)."""
@@ -1464,6 +1548,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
         res["common"] = recipe_probe(ready("cpu_moe_tiny32k_hash_adamw_torch"))
         res["common_top2"] = recipe_probe(ready("cpu_moe_tiny32k_top2_adamw_torch"))
         res["reference"] = recipe_probe(ready("cpu_ref_tiny_adamw"))
+        res["repo"] = str(REPO.resolve())
         res["vendor_dir"] = str(VENDOR_DIR.resolve())
         res["vendor_head"] = vendor_head()
         res["vendor_clean"] = vendor_clean()
@@ -1507,9 +1592,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                     i["shape_equal"] and i["dtype_equal"] for i in rep["items"]
                 ),
                 "loss_steps": [sorted(l1), sorted(l2)],
-                "loss_rel_diff_max": max(abs(l1[k] - l2[k]) / max(abs(l1[k]), 1e-30) for k in l1)
-                if l1 and set(l1) == set(l2)
-                else float("inf"),
+                "loss_rel_diff_max": loss_rel_diff_max(l1, l2),
                 "owner_ranks": owners,
                 "private_state_on_rank": private,
                 "is_matrix_optimizer": "adamw_torch" not in case,
@@ -1545,7 +1628,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             ids_c, ids_r = next_ids(cc, cfg, s), next_ids(cr, cfg, s)
             expected = fresh_ids(cfg, s, OWNER_STEPS)
             mods = all(
-                load_rank_state(cc, r)["modules"] == load_rank_state(cr, r)["modules"]
+                _same(load_rank_state(cc, r)["modules"], load_rank_state(cr, r)["modules"])
                 for r in (0, 1)
             )
             res["cases"][case] = {
@@ -1705,16 +1788,13 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "a": 0,
                 "b": 1,
                 **e1._slim(e1._compare(cks[0], cks[1])),
-                "module_private_state_equal": load_rank_state(cks[0], 0)["modules"]
-                == load_rank_state(cks[1], 0)["modules"],
+                "module_private_state_equal": module_state_same(cks[0], cks[1]),
             }
         ]
         # exact restore: the saved split state is the continuous trajectory's state at the split, and the
         # cold-process reload reproduces it in full
         res["split_vs_continuous_at_split"] = e1._slim(e1._compare(c_at_split, cf))
-        res["split_module_state_equal"] = (
-            load_rank_state(c_at_split, 0)["modules"] == load_rank_state(cf, 0)["modules"]
-        )
+        res["split_module_state_equal"] = module_state_same(c_at_split, cf)
         res["reload_vs_continuous_at_split"] = e1._slim(
             e1._compare(c_at_split, Path(res["reload"]["reloaded"]))
         )
@@ -1814,6 +1894,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 "final_checkpoint_finite": checkpoint_finite(ck),
                 "loss": loss_trend(d),
                 "throughput": e1.throughput(d, skip=TIMING_SKIP),
+                "median_step_seconds": median_step_seconds(d, TIMING_SKIP),
                 "segments_mean_seconds": segments(d, TIMING_SKIP),
                 "routing_expect": expect,
             }
@@ -1827,13 +1908,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 rec["bias_updates"] = [int(v.item()) for v in bu.values()]
                 rows = [r for r in metrics_rows(d) if r.get("accepted")]
                 units = ["adamw"] + (["matrix"] if spec.optimizer.name != "adamw" else [])
-                rec["clip_metrics_every_step"] = (
-                    all(
-                        all(f"clip/{u}/grad_norm" in (r.get("routing") or {}) for u in units)
-                        for r in rows
-                    )
-                    and len(rows) == L4_STEPS
-                )
+                rec["clip_metrics_every_step"] = clip_telemetry_ok(rows, units, L4_STEPS)
             res["runs"][run_name] = rec
 
     res["seconds"] = time.time() - t0
@@ -2129,11 +2204,15 @@ def _recipes_ok(rc: dict[str, Any]) -> dict[str, bool]:
     com, com2, ref = rc.get("common") or {}, rc.get("common_top2") or {}, rc.get("reference") or {}
     # the vendor checkout of the checkout that ran the probe (recorded by the probe itself), so that the
     # results judge the same way when summarized from another checkout
-    root = ref.get("vendor_root")
+    # it must also be the vendor checkout of the repository that ran the arm (where the arm checked HEAD and
+    # cleanliness), and every probe imported physopt from that repository's src/
+    root, repo = ref.get("vendor_root"), rc.get("repo")
     root_ok = (
         isinstance(root, str)
-        and Path(root).parts[-2:] == ("vendor", "muon-moe-routing")
+        and isinstance(repo, str)
+        and root == rc.get("vendor_dir") == f"{repo}/vendor/muon-moe-routing"
         and all(x.get("vendor_root") == root for x in (com, com2))
+        and all(str(x.get("physopt_file", "")).startswith(f"{repo}/src/") for x in (com, com2, ref))
     )
     vdir = f"{root}/"
     ref_tfg = ref.get("tfg_modules") or {}
@@ -2147,7 +2226,13 @@ def _recipes_ok(rc: dict[str, Any]) -> dict[str, bool]:
         "reference_loads_tfg_from_vendor": root_ok
         and bool(ref_tfg)
         and all(isinstance(f, str) and f.startswith(vdir) for f in ref_tfg.values()),
-        "vendor_at_pin": rc.get("vendor_head") == VENDOR_COMMIT and rc.get("vendor_clean") is True,
+        # checked by the arm and inside every probe, at the root the probe used
+        "vendor_at_pin": rc.get("vendor_head") == VENDOR_COMMIT
+        and rc.get("vendor_clean") is True
+        and all(
+            x.get("vendor_head") == VENDOR_COMMIT and x.get("vendor_clean") is True
+            for x in (com, com2, ref)
+        ),
         "identities_differ": all(
             (x.get("identity") or {}).get("recipe") == "common_hypotheses" for x in (com, com2)
         )
@@ -2246,7 +2331,8 @@ def report(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         rep["timing"][k] = {
             # throughput: steps 21-200 (segment times of the accepted steps after the warm-up)
             "tokens_per_second": t["tokens_per_second"],
-            "median_step_seconds": t["median_step_seconds"],
+            # the conventional median over steps 21-200 (mean of the two central steps of 180)
+            "median_step_seconds": r["median_step_seconds"],
             # memory: torch.cuda.max_memory_* high-water marks of the whole process (never reset, so warm-up
             # and step 1 included), as read at the last step
             "lifetime_peak_allocated_gib": t["peak_allocated_bytes"] / 2**30,

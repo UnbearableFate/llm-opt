@@ -126,6 +126,8 @@ def test_recipe_probes():
         "common": com,
         "common_top2": com2,
         "reference": ref,
+        "repo": str(E.REPO.resolve()),
+        "vendor_dir": str(E.VENDOR_DIR.resolve()),
         "vendor_head": E.vendor_head(),
         "vendor_clean": E.vendor_clean(),
     }
@@ -154,10 +156,16 @@ def test_recipe_probe_detects_a_shadowed_tfg(tmp_path, monkeypatch):
         "common": {
             "ok": True,
             "identity": {"recipe": "common_hypotheses"},
+            "vendor_root": ref["vendor_root"],
+            "physopt_file": ref["physopt_file"],
+            "vendor_head": E.VENDOR_COMMIT,
+            "vendor_clean": True,
             "tfg_modules": {},
             "vendor_files": [],
         },
         "reference": ref,
+        "repo": str(E.REPO.resolve()),
+        "vendor_dir": str(E.VENDOR_DIR.resolve()),
         "vendor_head": E.vendor_head(),
         "vendor_clean": True,
     }
@@ -508,3 +516,49 @@ def test_resume_structure_sees_cleared_module_counters(tmp_path):
     e = rs["private"]["0"]
     assert rs["replicated_layout_equal"] and e["layout_equal"]
     assert not e["module_counters_equal"] and not e["module_state_equal"]
+
+
+def test_recipe_probe_detects_a_copied_checkout_on_pythonpath(tmp_path, monkeypatch):
+    """Negative control (RV-0027 F1): physopt and tfg imported from a copy without Git metadata (PYTHONPATH). The
+    probes agree with each other on the copy's vendor root, but it is not the root the arm checked, physopt does not
+    come from the repository, and the probe's own Git check at that root fails: C4 fails."""
+    import shutil
+
+    copy = tmp_path / "copy"
+    shutil.copytree(E.REPO / "src" / "physopt", copy / "src" / "physopt")
+    tfg_src = next(E.VENDOR_DIR.glob("code/tfg/__init__.py")).parent
+    shutil.copytree(tfg_src, copy / "vendor" / "muon-moe-routing" / "code" / "tfg")
+    monkeypatch.setenv("PYTHONPATH", str(copy / "src"))
+    probes = {
+        "common": E.recipe_probe(E.ready("cpu_moe_tiny32k_hash_adamw_torch")),
+        "common_top2": E.recipe_probe(E.ready("cpu_moe_tiny32k_top2_adamw_torch")),
+        "reference": E.recipe_probe(E.ready("cpu_ref_tiny_adamw")),
+    }
+    assert all(p["ok"] for p in probes.values()), probes
+    root = probes["reference"]["vendor_root"]
+    assert root.startswith(str(copy.resolve()))
+    assert all(f.startswith(root) for f in probes["reference"]["tfg_modules"].values())
+    rc = {
+        **probes,
+        "repo": str(E.REPO.resolve()),
+        "vendor_dir": str(E.VENDOR_DIR.resolve()),
+        "vendor_head": E.vendor_head(),
+        "vendor_clean": E.vendor_clean(),
+    }
+    ok = E._recipes_ok(rc)
+    assert not ok["reference_loads_tfg_from_vendor"] and not ok["vendor_at_pin"], ok
+
+
+def test_module_state_same_sees_a_type_change(tmp_path):
+    """Negative control (RV-0027 F3): last_check.ok True vs 1 between two genuine saves: Python == calls them
+    equal, the exact comparison does not."""
+    from physopt.runtime.checkpoint import load_rank_state
+
+    def retype(runner):
+        mod = next(m for m in runner.modules if getattr(m, "name", "") == "moe_routing")
+        mod.last_check = {**mod.last_check, "ok": 1}
+
+    a, b = _two_saves(tmp_path, E.ready("cpu_moe_tiny32k_hash_adamw_torch"), retype)
+    assert load_rank_state(a, 0)["modules"] == load_rank_state(b, 0)["modules"]
+    assert not E.module_state_same(a, b)
+    assert not E.resume_structure(a, b)["private"]["0"]["module_counters_equal"]

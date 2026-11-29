@@ -8,7 +8,14 @@ import pytest
 from physopt.experiments import e2_m2 as E
 
 SHA = {"sha": "a" * 40, "dirty": False}
+REPO = str(E.REPO.resolve())
 VDIR = str(E.VENDOR_DIR.resolve())
+PROBE = {
+    "vendor_root": VDIR,
+    "physopt_file": f"{REPO}/src/physopt/__init__.py",
+    "vendor_head": E.VENDOR_COMMIT,
+    "vendor_clean": True,
+}
 HASH = {"k": 2, "layers": 4, "experts": 8}
 TINY = {"k": 2, "layers": 1, "experts": 8}
 REF = {"k": 4, "layers": 5, "experts": 16}
@@ -321,6 +328,7 @@ def _l4_run(name):
             "peak_allocated_bytes": 2**30,
             "peak_reserved_bytes": 2**30,
         },
+        "median_step_seconds": 0.3,
         "segments_mean_seconds": {},
         "gpu": {
             "window": "the whole run (launch to exit)",
@@ -356,25 +364,22 @@ def good():
     res["grouping"]["cases"] = {
         k: _group_case(k.split("/")[1].split(":")[0]) for k in E.GROUP_CASES
     }
-    common = {
-        "ok": True,
-        "identity": {"recipe": "common_hypotheses"},
-        "vendor_root": VDIR,
-        "tfg_modules": {},
-    }
+    common = {"ok": True, "identity": {"recipe": "common_hypotheses"}, **PROBE, "tfg_modules": {}}
     res["recipes"].update(
         common={**common, "vendor_files": []},
         common_top2={**common, "vendor_files": []},
         reference={
             "ok": True,
             "identity": {"recipe": "reference_reproduction"},
-            "vendor_root": VDIR,
+            **PROBE,
             "tfg_modules": {
                 "tfg": f"{VDIR}/code/tfg/__init__.py",
                 "tfg.model": f"{VDIR}/code/tfg/model.py",
             },
             "vendor_files": [f"{VDIR}/code/tfg/__init__.py", f"{VDIR}/code/tfg/model.py"],
         },
+        repo=REPO,
+        vendor_dir=VDIR,
         vendor_head=E.VENDOR_COMMIT,
         vendor_clean=True,
     )
@@ -746,6 +751,47 @@ CASES = {
         lambda r: r["recipes"]["common"].update(vendor_root="/elsewhere/vendor/muon-moe-routing"),
         "C4_recipes_apart",
     ),
+    # RV-0027 F1
+    "probes used another vendor root than the arm checked": (
+        lambda r: (
+            [
+                x.update(vendor_root="/copy/vendor/muon-moe-routing")
+                for x in (
+                    r["recipes"]["common"],
+                    r["recipes"]["common_top2"],
+                    r["recipes"]["reference"],
+                )
+            ]
+            + [
+                r["recipes"]["reference"].update(
+                    tfg_modules={"tfg": "/copy/vendor/muon-moe-routing/code/tfg/__init__.py"}
+                )
+            ]
+        ),
+        "C4_recipes_apart",
+    ),
+    "probe imported physopt from outside the repository": (
+        lambda r: r["recipes"]["reference"].update(physopt_file="/copy/src/physopt/__init__.py"),
+        "C4_recipes_apart",
+    ),
+    "probe's vendor root has no git checkout at the pin": (
+        lambda r: r["recipes"]["reference"].update(vendor_head=None, vendor_clean=False),
+        "C4_recipes_apart",
+    ),
+    # RV-0027 F2
+    "W2 loss undefined at a later step": (
+        lambda r: r["owner_w2"]["cases"]["dense_muon_eo_stock_fp32_highest"].update(
+            loss_rel_diff_max=float("inf")
+        ),
+        "C5_owner_w2_equals_w1",
+    ),
+    # RV-0027 F4
+    "reference clip telemetry unusable": (
+        lambda r: r["l4_runs"]["runs"]["ref_kaggle_t4_muon_eo_stock"].update(
+            clip_metrics_every_step=False
+        ),
+        "C10_l4_runs",
+    ),
     "vendor root is not a vendor checkout": (
         lambda r: [
             x.update(vendor_root="/tmp/shadow")
@@ -857,10 +903,13 @@ def test_recipes_judge_the_same_after_relocation():
     """RV-0026 F16: archived recipe results re-summarized from another checkout judge by the vendor root the
     probe recorded, not by the summarizer's checkout."""
     r = good()
-    other = "/archive/llm-opt/vendor/muon-moe-routing"
+    repo = "/archive/llm-opt"
+    other = f"{repo}/vendor/muon-moe-routing"
     rc = r["recipes"]
+    rc.update(repo=repo, vendor_dir=other)
     for x in (rc["common"], rc["common_top2"], rc["reference"]):
         x["vendor_root"] = other
+        x["physopt_file"] = f"{repo}/src/physopt/__init__.py"
     rc["reference"]["tfg_modules"] = {
         "tfg": f"{other}/code/tfg/__init__.py",
         "tfg.model": f"{other}/code/tfg/model.py",
@@ -898,3 +947,57 @@ def test_criteria_do_not_mutate_results():
     before = copy.deepcopy(r)
     E.criteria(r)
     assert r == before
+
+
+def test_loss_rel_diff_never_hides_a_later_nan():
+    """RV-0027 F2: a NaN at the last step, after finite steps, gives an infinite difference."""
+    a = {1: 10.0, 2: 9.0, 3: 8.0}
+    assert E.loss_rel_diff_max(a, dict(a)) == 0.0
+    assert E.loss_rel_diff_max(a, {1: 10.0, 2: 9.0, 3: float("nan")}) == float("inf")
+    assert E.loss_rel_diff_max({**a, 3: float("nan")}, a) == float("inf")
+    assert E.loss_rel_diff_max(a, {1: 10.0, 2: 9.0}) == float("inf")
+
+
+def test_same_keeps_types_and_bits():
+    """RV-0027 F3: exact module-state comparison keeps types (True vs 1) and float bits."""
+    assert E._same({"ok": True, "s": [1.0, 2.0]}, {"ok": True, "s": [1.0, 2.0]})
+    assert not E._same({"ok": True}, {"ok": 1})
+    assert not E._same([1], [1.0])
+    assert not E._same(0.0, -0.0)
+    nan = float("nan")
+    assert E._same(nan, nan)
+
+
+def test_clip_telemetry_requires_usable_numbers():
+    """RV-0027 F4: present keys are not enough; every unit needs a finite norm >= 0 and a coefficient in (0, 1]."""
+
+    def rows(**over):
+        t = {"clip/adamw/grad_norm": 0.5, "clip/adamw/coef": 1.0, "clip/matrix/grad_norm": 2.0}
+        t["clip/matrix/coef"] = 0.5
+        t.update(over)
+        return [{"step": i + 1, "accepted": True, "routing": dict(t)} for i in range(3)]
+
+    units = ["adamw", "matrix"]
+    assert E.clip_telemetry_ok(rows(), units, 3)
+    assert not E.clip_telemetry_ok(rows(**{"clip/matrix/coef": None}), units, 3)
+    assert not E.clip_telemetry_ok(rows(**{"clip/adamw/grad_norm": None}), units, 3)
+    assert not E.clip_telemetry_ok(rows(**{"clip/adamw/grad_norm": float("nan")}), units, 3)
+    assert not E.clip_telemetry_ok(rows(**{"clip/matrix/coef": 0.0}), units, 3)
+    assert not E.clip_telemetry_ok(rows(**{"clip/matrix/coef": True}), units, 3)
+    r = rows()
+    del r[2]["routing"]["clip/adamw/coef"]
+    assert not E.clip_telemetry_ok(r, units, 3)
+    assert not E.clip_telemetry_ok(rows(), units, 4)
+
+
+def test_median_step_seconds_is_the_conventional_median(tmp_path):
+    """RV-0027 F5: 180 steps, 90 of 1 s and 90 of 3 s: the median is 2 s (not the upper median 3 s)."""
+    import json
+
+    rows = [
+        {"step": i + 1, "accepted": True, "times": {"fwd": 1.0 if i % 2 else 3.0}}
+        for i in range(200)
+    ]
+    (tmp_path / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    # steps 21-200: 90 one-second and 90 three-second steps
+    assert E.median_step_seconds(tmp_path, 20) == 2.0
