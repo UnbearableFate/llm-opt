@@ -25,7 +25,7 @@ echo "$OUT" > research/work/T-0022/e8/OUT.txt
 - Register one run per arm (main, sysrep, data, crit, hidden, procnoise, ema, sweep; seeds 100–119, split
   synthetic) against the one command above (it runs all arms in one process). Commit research/work/T-0022/e8/.
 - Report, one line each, as they come out of summary.md / result.json: the verdict with challenge_reasons; G1,
-  G2, G3 (both PRED ratios with bounds), G3_excluded, C, response_fail, accuracy_loss, no_contrast; the U control
+  G2, G3 (both PRED ratios with bounds), G3_excluded, C, contrast_unresolved, response_fail, accuracy_loss, no_contrast; the U control
   gate lines; the noise-only control ratio; then per secondary section (S1 data, S2 crit, S3 hidden, S4
   procnoise, S5 ema) the x_first and y_delayed mem4 (ema) / nomem ratios at k10_g1 (both sigma); S6 gate lines per
   system; S7 x_first R5 per ny for mem4 and nomem; and the number of numerical failures. Do not interpret beyond

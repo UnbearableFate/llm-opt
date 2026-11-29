@@ -338,6 +338,19 @@ def test_decision_rule_mapping():
             r["e5"] *= np.exp(0.3 * ((r["seed"] % 2) * 2 - 1))
     dec = B.decide(B.Index(rows))
     assert dec["verdict"] == "inconclusive" and not dec["G3"] and not dec["G3_excluded"]
+    # RV-0021 F1: U passes G2 everywhere and its gain is unresolved (ratio 0.75, interval straddling 1) ->
+    # the contrast is not shown, so the rule must not support
+    u_unres = {**GOOD, ("x_first", 1.0): (0.01, 0.75)}
+    rows = _fake_rows(GOOD, u_unres)
+    for r in rows:
+        if r["route"] == "U" and r["model"] == "mem4" and r["eval"] == "x_first":
+            r["e5"] *= np.exp(1.0 * ((r["seed"] % 2) * 2 - 1))
+    dec = B.decide(B.Index(rows))
+    assert not dec["U"]["G3"] and not dec["U"]["G3_excluded"] and dec["U"]["G2"]
+    assert dec["verdict"] == "inconclusive" and dec["contrast_unresolved"] and not dec["C"]
+    # U passes G2 but its gain is excluded -> affirmative contrast
+    dec = B.decide(B.Index(_fake_rows(GOOD, {**GOOD, ("x_first", 1.0): (0.01, 1.5)})))
+    assert dec["verdict"] == "supported" and dec["C"] and dec["U"]["G3_excluded"]
     # numerical failure -> check_code
     dec = B.decide(B.Index(_fake_rows(GOOD, BAD_U, nonfinite=True)))
     assert dec["verdict"] == "check_code"

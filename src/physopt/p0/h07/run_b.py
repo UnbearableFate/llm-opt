@@ -341,10 +341,12 @@ def numerical_failures(ix: Index, arm="main") -> list[str]:
 
 RULE = (
     "check_code if any gated series (SEP cells; Kx and U, mem4 and nomem; test, x_first, x_delayed, y_delayed) is "
-    "non-finite; supported = G1 and G2 and G3 (Kx mem4; G3 vs Kx nomem) and C (U mem4 fails G2 in >= 4 SEP cells "
-    "or does not pass G3 vs U nomem); challenged = response_fail (Kx: >= 4 SEP cells pass G1, fail G2) or "
-    "accuracy_loss (Kx fails G1 in >= 4) or G3_excluded or no_contrast (U mem4 passes G2 in all 8 and G3), each "
-    "named; else inconclusive (research/work/T-0021/plan.md § 3)"
+    "non-finite; supported = G1 and G2 and G3 (Kx mem4; G3 vs Kx nomem) and C (affirmative U failure: U mem4 "
+    "fails G2 in >= 4 SEP cells or its gain over U nomem is excluded, lower bound > 0.8 in both PRED cells); "
+    "challenged = response_fail (Kx: >= 4 SEP cells pass G1, fail G2) or accuracy_loss (Kx fails G1 in >= 4) or "
+    "G3_excluded or no_contrast (U mem4 passes G2 in all 8 and G3), each named; else inconclusive (incl. "
+    "contrast_unresolved: U neither fails affirmatively nor passes). Hidden kicks are gated after h = 4 post-kick "
+    "observations (y_delayed) only; y_first is reported (research/work/T-0021/plan.md § 3, revised after RV-0021)"
 )
 
 
@@ -352,8 +354,10 @@ def decide(ix: Index) -> dict:
     kx = route_gates(ix, "main", TESTED, DMD)
     u = route_gates(ix, "main", CONTROL, CONTROL_DMD)
     nf = numerical_failures(ix)
-    contrast = bool(u["n_fail_G2"] >= 4 or not u["G3"])
+    # RV-0021 F1: the contrast needs affirmative evidence that the unperturbed fit fails, not an unresolved gain
+    contrast = bool(u["n_fail_G2"] >= 4 or u["G3_excluded"])
     no_contrast = bool(u["G2"] and u["G3"])
+    contrast_unresolved = not contrast and not no_contrast
     flags = {
         "response_fail": kx["n_G1_ok_G2_fail"] >= 4,
         "accuracy_loss": kx["n_fail_G1"] >= 4,
@@ -371,7 +375,8 @@ def decide(ix: Index) -> dict:
         verdict = "inconclusive"
     return {
         "verdict": verdict, "challenge_reasons": reasons if verdict == "challenged" else [], "rule": RULE,
-        "G1": kx["G1"], "G2": kx["G2"], "G3": kx["G3"], "C": contrast, **flags,
+        "G1": kx["G1"], "G2": kx["G2"], "G3": kx["G3"], "C": contrast,
+        "contrast_unresolved": contrast_unresolved, **flags,
         "numerical_failures": nf, "Kx": kx, "U": u,
     }  # fmt: skip
 
@@ -529,7 +534,7 @@ def render_md(res: dict, prov: dict) -> str:
                 f"**verdict: {dec['verdict']}** {dec['challenge_reasons'] or ''} — G1 {dec['G1']}, "
                 f"G2 {dec['G2']}, G3 {dec['G3']} (excluded {dec['G3_excluded']}), C {dec['C']}, "
                 f"response_fail {dec['response_fail']}, accuracy_loss {dec['accuracy_loss']}, "
-                f"no_contrast {dec['no_contrast']}"
+                f"no_contrast {dec['no_contrast']}, contrast_unresolved {dec['contrast_unresolved']}"
             ),
             "",
             f"Rule: {dec['rule']}",
