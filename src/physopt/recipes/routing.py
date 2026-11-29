@@ -92,6 +92,10 @@ class RoutingStatsModule:
         # the sum_e n_e == k * N check of the last *committed* step: kept with last_metrics (rank-private state
         # that a shadow exit or a resume restores), so it never describes a trial or a rejected step
         self.last_check: dict[str, Any] | None = None
+        # the same check for the step in flight, set by ``after_backward`` whether or not the step ends up
+        # committed (a step rejected for a non-finite gradient has been counted and checked). Not state: a
+        # driver resets it before each step and reads it right after; it is None until the check has run.
+        self.attempt_check: dict[str, Any] | None = None
 
     # ---- ResearchModule state ----------------------------------------------------------------
     def state_dict(self) -> dict[str, torch.Tensor]:
@@ -173,6 +177,7 @@ class RoutingStatsModule:
                 f"sum_e n_e != k*N: layers {self.layers} sums {sums.tolist()} vs k*N = {want} "
                 f"(k={self.top_k}, N={ctx.n_tokens})"
             )
+        self.attempt_check = check
         self._pending = (counts, self._telemetry(counts, ctx) if self.telemetry else {}, check)
 
     def after_commit(self, runner: Runner, ctx: StepContext) -> None:

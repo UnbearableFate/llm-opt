@@ -200,3 +200,45 @@ def test_the_bias_moves_only_on_successful_steps_through_the_driver(tmp_path, mo
     done = [r for r in rows if r["accepted"]]
     assert len(done) == 3 and all(r["routing_check"]["ok"] for r in done)
     assert done[0]["routing"] != done[1]["routing"]  # each accepted step has its own telemetry
+
+
+def test_a_step_rejected_for_a_nonfinite_gradient_keeps_its_own_count_check(tmp_path, monkeypatch):
+    """RV-0022#F8: the check ran on the rejected attempt (it was counted); its row keeps it. The telemetry of a
+    rejected step stays null."""
+    from physopt.experiments import assemble
+
+    spec = load_runspec(
+        dh.REPO / dh.cfg("cpu_ref_tiny_adamw"),
+        ["runtime.nonfinite_policy=reject", "protocol.steps=3"],
+    )
+    original = assemble.build_runner
+
+    def with_nan_on_step_two(*args, **kwargs):
+        asm = original(*args, **kwargs)
+        seen = {"n": 0}
+
+        def inject(runner, ctx):
+            seen["n"] += 1
+            if seen["n"] == 2:  # after backward, before the finiteness check
+                next(p for p in runner.adapter.params if p.grad is not None).grad.view(-1)[0] = (
+                    float("nan")
+                )
+
+        asm.runner.add_post_backward_hook(inject)
+        return asm
+
+    monkeypatch.setattr(assemble, "build_runner", with_nan_on_step_two)
+    out = driver.run_training(
+        spec, DistEnv(), root=tmp_path / "runs", ledger=RunLedger(tmp_path / "l.jsonl")
+    )
+    assert out.ok and out.clock["successful_steps"] == 3 and out.clock["rejected_steps"] == 1
+    rows = dh.metrics(out.run_dir)
+    (rejected,) = [r for r in rows if not r["accepted"]]
+    assert rejected["reason"] == "nonfinite" and rejected["n_tokens"] > 0
+    chk = rejected["routing_check"]
+    assert chk["ok"] and chk["n_tokens"] == rejected["n_tokens"]
+    assert chk["layer_sums"] == [2.0 * rejected["n_tokens"]] * 2  # the attempt's own counts, k = 2
+    assert rejected["routing"] is None
+    accepted = [r for r in rows if r["accepted"]]
+    assert len(accepted) == 3 and all(r["routing_check"]["ok"] for r in accepted)
+    assert all(r["routing_check"]["n_tokens"] == r["n_tokens"] for r in accepted)

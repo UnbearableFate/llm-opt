@@ -358,6 +358,10 @@ def run_training(
             if exit_reason:
                 break
 
+            if routing is not None:
+                routing.attempt_check = (
+                    None  # set by the step's own count check, if that step reaches it
+                )
             result = runner.train_step()
             consecutive_rejects = 0 if result.accepted else consecutive_rejects + 1
             index = clock.successful_steps + clock.rejected_steps
@@ -385,10 +389,11 @@ def run_training(
                         "wall_s": time.perf_counter() - t_begin,
                     }
                 if routing is not None:
-                    # MoE recipes record their routing evidence at *every* step, sampled or not: the
-                    # sum_e n_e == k*N check (an executed step that fails it raises) and, unless switched
-                    # off, the telemetry. Both describe the committed step they are written for; a rejected
-                    # step has no committed routing, so they are null there (never the previous step's).
+                    # MoE recipes record their routing evidence at *every* step, sampled or not. The
+                    # sum_e n_e == k*N check is the attempt's own (an executed step that fails it raises):
+                    # a step rejected for a non-finite gradient was counted and checked, so it has one;
+                    # a step without a valid token never reached it (null). The telemetry is the
+                    # committed step's, null for a rejected step (never the previous step's numbers).
                     if not sampled:
                         # a compact row: what identifies the step, plus its routing evidence
                         record = {
@@ -398,7 +403,7 @@ def run_training(
                             "n_tokens": result.n_tokens,
                         }
                     record["sampled"] = sampled
-                    record["routing_check"] = routing.last_check if result.accepted else None
+                    record["routing_check"] = routing.attempt_check
                     if spec.runtime.routing_telemetry:
                         record["routing"] = routing.metrics() if result.accepted else None
                 if record:
