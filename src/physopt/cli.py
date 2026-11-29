@@ -67,6 +67,10 @@ def build_parser() -> argparse.ArgumentParser:
     params = sub.add_parser("params", help="Exact unique-parameter count of a Dense model.")
     params.add_argument("--model", required=True)
     params.add_argument("--list", action="store_true", help="List every parameter spec.")
+
+    from physopt.data.cli import add_parser as add_data_parser
+
+    add_data_parser(sub)
     return parser
 
 
@@ -156,6 +160,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if outcome.ok else 1
         finally:
             env.close()
+
+    if args.command == "data":
+        from physopt.data.cli import run as run_data
+
+        return run_data(args)
     return 2  # unreachable: argparse enforces a known subcommand
 
 
