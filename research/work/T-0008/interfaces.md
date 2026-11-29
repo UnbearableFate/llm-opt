@@ -91,4 +91,4 @@
 
 两条意见都成立，都已修（见下一次提交）：**F1** 默认的 `nonfinite_policy: fail_run` 下，非有限梯度的 `NonFiniteStepError` 在驱动写行之前就离开 `train_step`，被拒绝那一步的（已测得的）计数检查没有进 `metrics.jsonl`：驱动现在在结束运行前先写这一行（`routing_check` 保留，`routing` 为 null，`reason: nonfinite`），运行仍失败；Dense（没有路由模块）的行为不变（测试钉着）。**F2** 临时的“尝试检查”在复用的 Runner 上可能比它所属的尝试活得更久（影子退出后、checkpoint 加载后仍可见，没有走到检查的零 token 步也会读到上一次的）：改为一次性读取的 `pop_attempt_check()`（读过即清），`load_state_dict` / `load_rank_state_dict`（影子退出与 checkpoint 加载都经过它们）丢弃未读的一条，驱动在每步前后各读一次；测试直接覆盖：新建 → null、读后再读 → null、影子退出后 → null 且 `last_check` 仍是真实步的、checkpoint 加载后 → null 且 `last_check` 回到保存时的、零 token 步 → null。
 
-RV-0025 的其余项（A–D）审查者没有提意见：RV-0006 F9–F11 的 T-0005 修复在驱动的 W=2 owner 路径上由已有的 `tests/optim`、`tests/runtime` 与本任务的 `tests/driver`（W=2 恢复逐位一致、`communication` 段、`resume_verification` 事件）覆盖。
+RV-0025 的其余项审查者逐项核对后没有异议：B（MoE / reference 的 36 种模型 × 数据种类组合，声明的词表与 recipe 规则一致，Dense 仍走 T-0004 的源级检查）；C（RV-0006 的 F9 `communication` 段含 owner 等待、F10 `resume_verification` 是各 rank 汇总的结论、F11 旧 checkpoint 按字面 key 读取，三条在驱动的 W=2 owner 路径上都核实了，回归测试通过）；D（Dense / E-1 语义不变，hash 路由绑定的是分词器的 EOS 与 `dataset_spans`，没有回退到序列键）。
