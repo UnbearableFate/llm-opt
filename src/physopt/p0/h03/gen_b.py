@@ -56,7 +56,13 @@ FAMILIES = {
 # arm: (refresh, transport, align, share, omega)
 ARMS = {
     "plain": ("eigh16", "none", False, None, 0.0),
-    "eo_like": ("qr1", "none", False, None, 0.0),
+    "eo_refresh": (
+        "qr1",
+        "none",
+        False,
+        None,
+        0.0,
+    ),  # refresh-only EO v0.5.0 control (see manifest)
     "transport": ("eigh16", "diag", False, None, 0.0),  # B1
     "align": ("eigh16", "diag", True, None, 0.0),  # B2
     "share": ("eigh16", "diag", True, "cluster", 1.0),  # B3
@@ -66,11 +72,20 @@ ARMS = {
     "share_random": ("eigh16", "diag", True, "random", 1.0),
 }
 PRIMARY = "share"
-COMPETITORS = ("transport", "align", "full_ref")
-ADV_RATIO = 0.95
-N_PREDICTED_FOR_SUPPORT = 4
-N_PREDICTED_MAX_FOR_CHALLENGE = 1
+FEASIBLE = ("transport", "align")  # what a diagonal-state SOAP can do: the decision's comparators
+REFERENCE = "full_ref"  # exact transport from the full C (not storable): its own endpoint
+ADV_RATIO = 0.95  # a meaningful benefit is >= 5 % lower E_final
+MIN_ENGAGED = 0.25  # exposure: share's designed pair linked in >= 25 % of 2nd-half refreshes
+N_FOR_VERDICT = 4  # of the 6 predicted cells
 N_BOOT = 10_000
+
+
+class NumericalFailure(Exception):
+    """Non-finite update or loss (H03 § 2.2 step 11): never imputed, invalidates the run."""
+
+
+class Divergence(Exception):
+    """Finite loss above DIVERGE_FACTOR x f0: the pre-declared penalty (E = f0) applies."""
 
 
 @dataclass(frozen=True)
@@ -83,7 +98,7 @@ class Cell:
 
     @property
     def key(self) -> str:
-        return f"{self.family}|d={self.delta:g}|s={self.sigma:g}|r={self.rot:g}|{self.target}"
+        return f"{self.family};d={self.delta:g};s={self.sigma:g};r={self.rot:g};{self.target}"
 
 
 def cells() -> list[Cell]:
@@ -234,7 +249,20 @@ class Soap:
         self.trR = core.ClusterTracker(n) if (self.share and two_sided) else None
         self.groups_L = [np.array([i]) for i in range(m)]
         self.groups_R = [np.array([j]) for j in range(n)]
-        self._sizes_L: list[int] = [1] * m
+        self._sizes = {"L": [1] * m, "R": [1] * n}
+        # refresh diagnostics (H03 § 2.2 step 4/5): residual of the solver basis, of the final
+        # (post-alignment) basis, and orthogonality error, per active axis
+        self.diag: dict[str, list[float]] = {
+            k: []
+            for k in (
+                "recon_L_pre",
+                "recon_L_post",
+                "orth_L",
+                "recon_R_pre",
+                "recon_R_post",
+                "orth_R",
+            )
+        }
         self.t = 0
         self.last_U: np.ndarray | None = None
         self.refreshed = False
@@ -268,16 +296,32 @@ class Soap:
             return est[idx], Qn[:, idx]
         return core.eigh_desc(F)
 
+    def _random_groups(self, sizes: list[int], d: int) -> list[np.ndarray]:
+        perm = self.rng.permutation(d)
+        out, k = [], 0
+        for s in sizes:
+            out.append(np.sort(perm[k : k + s]))
+            k += s
+        return out
+
     def _refresh(self) -> None:
         wL, QLn = self._new_basis(self.L, self.QL)
         if self.two:
             wR, QRn = self._new_basis(self.R, self.QR)
         else:
             wR, QRn = self.wR, self.QR
+        self.diag["recon_L_pre"].append(core.recon_residual(self.L, QLn))
+        if self.two:
+            self.diag["recon_R_pre"].append(core.recon_residual(self.R, QRn))
         if self.align and self.t > 1:
             QLn = core.align_to(QLn, self.QL, core.gap_groups(wL, core.eps_lambda(self.L)))
             if self.two:
                 QRn = core.align_to(QRn, self.QR, core.gap_groups(wR, core.eps_lambda(self.R)))
+        self.diag["recon_L_post"].append(core.recon_residual(self.L, QLn))
+        self.diag["orth_L"].append(core.orth_error(QLn))
+        if self.two:
+            self.diag["recon_R_post"].append(core.recon_residual(self.R, QRn))
+            self.diag["orth_R"].append(core.orth_error(QRn))
         if self.transport == "diag":
             self.V = core.transport_diag(self.V, self.QL, QLn, self.QR, QRn)
         self.QL, self.QR, self.wL, self.wR = QLn, QRn, wL, wR
@@ -285,22 +329,27 @@ class Soap:
             self.trL.update(wL, core.eps_lambda(self.L), self.t)
             if self.trR is not None:
                 self.trR.update(wR, core.eps_lambda(self.R), self.t)
-            sizes = sorted(self.trL.sizes())
             if self.share == "cluster":
                 self.groups_L = self.trL.groups
                 if self.trR is not None:
                     self.groups_R = self.trR.groups
-            elif sizes != self._sizes_L or self.t == 1:
-                # random groups of the tracker's sizes, redrawn when the cluster structure changes
-                perm = self.rng.permutation(self.m)
-                out, k = [], 0
-                for s in self.trL.sizes():
-                    out.append(np.sort(perm[k : k + s]))
-                    k += s
-                self.groups_L = out
-                if sizes != self._sizes_L:
-                    self.trL.changed_at[:] = self.t  # a new random grouping restarts the ramp
-            self._sizes_L = sizes
+            else:
+                # random groups of the tracker's sizes on every active axis, redrawn (and the ramp
+                # restarted) when that axis's cluster sizes change
+                axes = [("L", self.trL, self.m)] + (
+                    [("R", self.trR, self.n)] if self.trR is not None else []
+                )
+                for ax, tr, d in axes:
+                    sizes = sorted(tr.sizes())
+                    if sizes != self._sizes[ax] or self.t == 1:
+                        groups = self._random_groups(tr.sizes(), d)
+                        if ax == "L":
+                            self.groups_L = groups
+                        else:
+                            self.groups_R = groups
+                        if sizes != self._sizes[ax]:
+                            tr.changed_at[:] = self.t
+                    self._sizes[ax] = sizes
 
     def step(self, G: np.ndarray) -> np.ndarray:
         """Returns the update direction U (the caller multiplies by the lr)."""
@@ -324,7 +373,7 @@ class Soap:
         Mh = self.M / (1 - BETA1**self.t)
         U = core.soap_direction(Mh, self.QL, self.QR, self.V_use(self.V_hat()))
         if not np.all(np.isfinite(U)):
-            raise FloatingPointError(f"non-finite update at step {self.t}")
+            raise NumericalFailure(f"non-finite update at step {self.t}")
         self.last_U = U
         return U
 
@@ -368,15 +417,16 @@ def run_one(job: tuple[Cell, str, float, int, str]) -> dict:
     f0 = prob.loss(W)
     losses = np.empty(STEPS)
     jumps_ref, jumps_non, S_probe, engaged = [], [], [], []
-    diverged = False
+    status, fail_step, fail_cause = "ok", 0, ""
     prevU = None
+    t = 0
     try:
         for t in range(1, STEPS + 1):
             G = prob.grad(W)
             U = opt.step(G)
             if t > STEPS // 2 and prevU is not None:
                 j = float(np.linalg.norm(U - prevU) / (np.linalg.norm(prevU) + 1e-300))
-                (jumps_ref if (t - 1) % REFRESH == 0 else jumps_non).append(j)
+                (jumps_ref if opt.refreshed else jumps_non).append(j)
                 if (t - 1) % (4 * REFRESH) == 0:
                     s = opt.probe_S(probe_rng)
                     if s is not None:
@@ -386,12 +436,22 @@ def run_one(job: tuple[Cell, str, float, int, str]) -> dict:
             prevU = U
             W = W - lr_at(t, lr) * U
             losses[t - 1] = prob.loss(W)
-            if not np.isfinite(losses[t - 1]) or losses[t - 1] > DIVERGE_FACTOR * max(f0, 1e-12):
-                raise FloatingPointError(f"divergence at step {t}")
-    except FloatingPointError:
-        diverged = True
-        losses[t - 1 :] = f0  # a diverged run counts as no progress (finite, bad)
+            if not np.isfinite(losses[t - 1]) or not np.all(np.isfinite(W)):
+                raise NumericalFailure(f"non-finite loss or iterate at step {t}")
+            if losses[t - 1] > DIVERGE_FACTOR * max(f0, 1e-12):
+                raise Divergence(f"loss {losses[t - 1]:.3g} > {DIVERGE_FACTOR:g} f0 at step {t}")
+    except Divergence as e:
+        status, fail_step, fail_cause = "diverged", t, str(e)
+        losses[t - 1 :] = f0  # pre-declared penalty: a finite divergence counts as no progress
+    except NumericalFailure as e:
+        status, fail_step, fail_cause = "numerical_failure", t, str(e)
+        losses[t - 1 :] = np.nan  # never imputed: propagates into the validity decision
     E_final = float(np.mean(losses[-FINAL_WINDOW:]))
+
+    def summ(key: str, fn) -> float:
+        v = opt.diag[key]
+        return float(fn(v)) if v else float("nan")
+
     checkpoints = {
         f"E_{k}": float(np.mean(losses[k - 64 : k])) if k <= STEPS else float("nan")
         for k in (512, 1024, 2048, 3072)
@@ -403,10 +463,15 @@ def run_one(job: tuple[Cell, str, float, int, str]) -> dict:
         "seed": seed,
         "phase": phase,
         "E_final": E_final,
-        "E_logmean": float(np.mean(np.log(np.maximum(losses, E_FLOOR)))),
+        "E_logmean": float(np.mean(np.log(np.maximum(losses, E_FLOOR))))
+        if status != "numerical_failure"
+        else float("nan"),
         **checkpoints,
         "f0": f0,
-        "diverged": diverged,
+        "status": status,
+        "diverged": status == "diverged",
+        "fail_step": fail_step,
+        "fail_cause": fail_cause,
         "jump_refresh_med": float(np.median(jumps_ref)) if jumps_ref else float("nan"),
         "jump_other_med": float(np.median(jumps_non)) if jumps_non else float("nan"),
         "S_probe_med": float(np.median(S_probe)) if S_probe else float("nan"),
@@ -414,6 +479,13 @@ def run_one(job: tuple[Cell, str, float, int, str]) -> dict:
         "engaged_frac": float(np.mean(engaged)) if engaged else float("nan"),
         "merges": opt.trL.n_merges if opt.trL is not None else 0,
         "splits": opt.trL.n_splits if opt.trL is not None else 0,
+        "n_refresh_steps_2nd_half": len(jumps_ref),
+        "recon_L_pre_max": summ("recon_L_pre", np.max),
+        "recon_L_post_med": summ("recon_L_post", np.median),
+        "recon_L_post_max": summ("recon_L_post", np.max),
+        "orth_L_max": summ("orth_L", np.max),
+        "recon_R_post_max": summ("recon_R_post", np.max),
+        "orth_R_max": summ("orth_R", np.max),
         "wall_s": time.time() - t0,
     }
 
@@ -439,59 +511,98 @@ def advantage(r: dict) -> bool:
 
 
 def choose_lr(rows: list[dict]) -> dict[tuple[str, str], float]:
-    """Per (cell, arm): the lr with the lowest mean log E_final over the tuning seeds (diverged runs
-    count with their no-progress value); ties go to the smaller lr."""
-    best: dict[tuple[str, str], tuple[float, float]] = {}
+    """Per (cell, arm): the lr with the lowest mean log E_final over the tuning seeds (a finite
+    divergence counts with its no-progress value); ties go to the smaller lr. An lr with a numerical
+    failure on any tuning seed is not eligible (the failure itself invalidates the run); if no lr is
+    eligible the smallest is used so the evaluation still runs and records what happens."""
     acc: dict[tuple[str, str, float], list[float]] = {}
     for r in rows:
+        e = r["E_final"]
         acc.setdefault((r["cell"], r["arm"], r["lr"]), []).append(
-            np.log(max(r["E_final"], E_FLOOR))
+            np.log(max(e, E_FLOOR)) if np.isfinite(e) else np.nan
         )
+    best: dict[tuple[str, str], tuple[float, float]] = {}
     for (cell, arm, lr), v in sorted(acc.items(), key=lambda kv: kv[0][2]):
         score = float(np.mean(v))
-        if (cell, arm) not in best or score < best[(cell, arm)][1] - 1e-12:
+        if not np.isfinite(score):
+            best.setdefault((cell, arm), (lr, np.inf))
+            continue
+        if score < best.get((cell, arm), (lr, np.inf))[1] - 1e-12:
             best[(cell, arm)] = (lr, score)
     return {k: v[0] for k, v in best.items()}
 
 
-def analyse(eval_rows: list[dict], lrs: dict) -> dict:
-    """Per-cell comparisons and the pre-registered decision (arms_b.yaml criteria)."""
+def _nanmedian(x) -> float:
+    x = np.asarray(x, dtype=float)
+    x = x[np.isfinite(x)]
+    return float(np.median(x)) if x.size else float("nan")
+
+
+def classify(res: dict) -> str:
+    """Pre-registered class of a predicted cell (arms_b.yaml criteria):
+    unexercised -- share's pair engagement < MIN_ENGAGED (sharing barely acted);
+    advantage   -- share beats every FEASIBLE comparator: gm ratio <= ADV_RATIO and CI upper < 1;
+    no_benefit  -- for at least one FEASIBLE comparator the CI lower bound is > ADV_RATIO, so a
+                   meaningful (>= 5 %) benefit over transport/alignment is excluded;
+    imprecise   -- otherwise."""
+    eng = res["arms"][PRIMARY]["engaged_frac"]
+    if eng is None or not np.isfinite(eng) or eng < MIN_ENGAGED:
+        return "unexercised"
+    if all(advantage(res["vs"][c]) for c in FEASIBLE):
+        return "advantage"
+    if any(res["vs"][c]["ci_lo"] > ADV_RATIO for c in FEASIBLE):
+        return "no_benefit"
+    return "imprecise"
+
+
+def analyse(eval_rows: list[dict], lrs: dict, tune_rows: list[dict] | None = None) -> dict:
+    """Per-cell comparisons, the mechanism decision (share vs FEASIBLE) and the separate reference
+    endpoint (share vs REFERENCE), as pre-registered in arms_b.yaml."""
     rng = np.random.default_rng(12345)
+    failures = [
+        {k: r[k] for k in ("cell", "arm", "lr", "seed", "phase", "fail_step", "fail_cause")}
+        for r in (tune_rows or []) + eval_rows
+        if r.get("status") == "numerical_failure" or not np.isfinite(r["E_final"])
+    ]
     by: dict[tuple[str, str], dict[int, dict]] = {}
     for r in eval_rows:
         by.setdefault((r["cell"], r["arm"]), {})[r["seed"]] = r
     out_cells = {}
-    n_adv = 0
-    n_pred = 0
-    nonfinite = []
+    counts = {"advantage": 0, "no_benefit": 0, "imprecise": 0, "unexercised": 0}
+    ref = {"share_beats_reference": 0, "reference_benefit_excluded": 0}
     for c in cells():
         res: dict = {"predicted": predicted(c), "lr": {}, "arms": {}, "vs": {}}
         for arm in ARMS:
             rows = by[(c.key, arm)]
             E = np.array([rows[s]["E_final"] for s in EVAL_SEEDS])
-            if not np.all(np.isfinite(E)):
-                nonfinite.append([c.key, arm])
             res["lr"][arm] = lrs[(c.key, arm)]
             res["arms"][arm] = {
-                "E_final_gm": float(np.exp(np.mean(np.log(np.maximum(E, E_FLOOR))))),
-                "diverged": int(sum(rows[s]["diverged"] for s in EVAL_SEEDS)),
+                "E_final_gm": float(np.exp(np.mean(np.log(np.maximum(E, E_FLOOR)))))
+                if np.all(np.isfinite(E))
+                else float("nan"),
+                "diverged": int(sum(rows[s]["status"] == "diverged" for s in EVAL_SEEDS)),
+                "numerical_failures": int(
+                    sum(rows[s]["status"] == "numerical_failure" for s in EVAL_SEEDS)
+                ),
                 "lr_at_grid_edge": lrs[(c.key, arm)] in (LRS[0], LRS[-1]),
                 "E_logmean_mean": float(np.mean([rows[s]["E_logmean"] for s in EVAL_SEEDS])),
-                "jump_ratio_med": float(
-                    np.nanmedian(
-                        [
-                            rows[s]["jump_refresh_med"] / rows[s]["jump_other_med"]
-                            for s in EVAL_SEEDS
-                        ]
-                    )
-                ),
-                "S_probe_med": float(np.nanmedian([rows[s]["S_probe_med"] for s in EVAL_SEEDS]))
-                if any(np.isfinite(rows[s]["S_probe_med"]) for s in EVAL_SEEDS)
-                else None,
+                "jump_ratio_med": _nanmedian(
+                    [rows[s]["jump_refresh_med"] / rows[s]["jump_other_med"] for s in EVAL_SEEDS]
+                ),  # nan when the arm has no off-refresh steps (eo_refresh)
+                "S_probe_med": _nanmedian([rows[s]["S_probe_med"] for s in EVAL_SEEDS]),
                 "engaged_frac": float(np.nanmean([rows[s]["engaged_frac"] for s in EVAL_SEEDS]))
                 if ARMS[arm][3]
                 else None,
+                "recon_L_post_max": float(
+                    np.nanmax([rows[s]["recon_L_post_max"] for s in EVAL_SEEDS])
+                ),
+                "recon_L_post_med": _nanmedian([rows[s]["recon_L_post_med"] for s in EVAL_SEEDS]),
+                "orth_L_max": float(np.nanmax([rows[s]["orth_L_max"] for s in EVAL_SEEDS])),
             }
+        if any(not np.isfinite(by[(c.key, a)][s]["E_final"]) for a in ARMS for s in EVAL_SEEDS):
+            res["class"] = "invalid"
+            out_cells[c.key] = res
+            continue
         Eshare = np.array([by[(c.key, PRIMARY)][s]["E_final"] for s in EVAL_SEEDS])
         for other in [a for a in ARMS if a != PRIMARY]:
             Eo = np.array([by[(c.key, other)][s]["E_final"] for s in EVAL_SEEDS])
@@ -499,32 +610,43 @@ def analyse(eval_rows: list[dict], lrs: dict) -> dict:
         Etr = np.array([by[(c.key, "transport")][s]["E_final"] for s in EVAL_SEEDS])
         Epl = np.array([by[(c.key, "plain")][s]["E_final"] for s in EVAL_SEEDS])
         res["transport_vs_plain"] = paired_log_ratio(Etr, Epl, rng)
-        res["advantage"] = all(advantage(res["vs"][o]) for o in COMPETITORS)
+        res["class"] = classify(res) if predicted(c) else None
+        res["mechanism_advantage"] = all(advantage(res["vs"][o]) for o in FEASIBLE)
+        res["reference_advantage"] = advantage(res["vs"][REFERENCE])
         if predicted(c):
-            n_pred += 1
-            n_adv += int(res["advantage"])
+            counts[res["class"]] += 1
+            ref["share_beats_reference"] += int(res["reference_advantage"])
+            ref["reference_benefit_excluded"] += int(res["vs"][REFERENCE]["ci_lo"] > ADV_RATIO)
         out_cells[c.key] = res
-    if nonfinite:
+    n_pred = sum(predicted(c) for c in cells())
+    if failures:
         verdict = "invalid"
-    elif n_adv >= N_PREDICTED_FOR_SUPPORT:
+    elif counts["advantage"] >= N_FOR_VERDICT:
         verdict = "online_advantage"
-    elif n_adv <= N_PREDICTED_MAX_FOR_CHALLENGE:
+    elif counts["no_benefit"] >= N_FOR_VERDICT:
         verdict = "no_online_advantage"
     else:
-        verdict = "mixed"
+        verdict = "inconclusive"
     return {
         "cells": out_cells,
         "decision": {
             "n_predicted": n_pred,
-            "n_predicted_with_advantage": n_adv,
+            "classes": counts,
             "rule": (
-                f"advantage(cell) = share beats each of {list(COMPETITORS)} with gm ratio <= {ADV_RATIO} "
-                f"and bootstrap 95% CI upper < 1; online_advantage if >= {N_PREDICTED_FOR_SUPPORT} of "
-                f"{n_pred} predicted cells, no_online_advantage if <= {N_PREDICTED_MAX_FOR_CHALLENGE}, "
-                "else mixed; any non-finite E_final -> invalid"
+                f"predicted cell: unexercised if share engagement < {MIN_ENGAGED}; advantage if share beats "
+                f"each of {list(FEASIBLE)} with gm ratio <= {ADV_RATIO} and 95% CI upper < 1; no_benefit if "
+                f"for some comparator in {list(FEASIBLE)} the CI lower bound > {ADV_RATIO}; else imprecise. "
+                f"online_advantage if >= {N_FOR_VERDICT} advantage cells; no_online_advantage if >= "
+                f"{N_FOR_VERDICT} no_benefit cells; else inconclusive; any numerical failure -> invalid"
             ),
             "verdict_B": verdict,
-            "nonfinite": nonfinite,
+            "reference_endpoint": {
+                "comparator": REFERENCE,
+                **ref,
+                "note": "reported, not part of verdict_B: exact transport needs the full C, which a "
+                "diagonal-state SOAP cannot store",
+            },
+            "numerical_failures": failures,
         },
     }
 
@@ -543,8 +665,10 @@ def _git(*args: str) -> str:
 
 FIELDS = [
     "cell", "arm", "lr", "seed", "phase", "E_final", "E_logmean", "E_512", "E_1024", "E_2048",
-    "E_3072", "f0", "diverged", "jump_refresh_med", "jump_other_med", "S_probe_med", "n_probe",
-    "engaged_frac", "merges", "splits", "wall_s",
+    "E_3072", "f0", "status", "diverged", "fail_step", "fail_cause", "jump_refresh_med",
+    "jump_other_med", "S_probe_med", "n_probe", "engaged_frac", "merges", "splits",
+    "n_refresh_steps_2nd_half", "recon_L_pre_max", "recon_L_post_med", "recon_L_post_max",
+    "orth_L_max", "recon_R_post_max", "orth_R_max", "wall_s",
 ]  # fmt: skip
 
 
@@ -568,7 +692,7 @@ def run(out: Path, workers: int, cell_filter: list[Cell] | None = None) -> dict:
         w.writeheader()
         for r in tune_rows + eval_rows:
             w.writerow(r)
-    result = analyse(eval_rows, lrs) if cell_filter is None else {"partial": True}
+    result = analyse(eval_rows, lrs, tune_rows) if cell_filter is None else {"partial": True}
     prov = {
         "commit": _git("rev-parse", "HEAD"),
         "dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
@@ -586,6 +710,10 @@ def run(out: Path, workers: int, cell_filter: list[Cell] | None = None) -> dict:
     return result
 
 
+def _md(x: str) -> str:
+    return x.replace("|", "\\|")
+
+
 def render_md(res: dict, prov: dict) -> str:
     dec = res["decision"]
     L = [
@@ -596,30 +724,37 @@ def render_md(res: dict, prov: dict) -> str:
             f"cpu {prov['cpu_seconds']:.0f}s runs {prov['n_runs']}"
         ),
         "",
+        f"**verdict_B: {dec['verdict_B']}** — predicted-cell classes {json.dumps(dec['classes'])}",
+        "",
+        f"Rule: {_md(dec['rule'])}",
+        "",
         (
-            f"**verdict_B: {dec['verdict_B']}** — {dec['n_predicted_with_advantage']} of "
-            f"{dec['n_predicted']} predicted cells with an advantage. Rule: {dec['rule']}"
+            f"Reference endpoint (share vs {REFERENCE}, not in verdict_B): "
+            f"{_md(json.dumps({k: v for k, v in dec['reference_endpoint'].items() if k != 'note'}))}"
         ),
         "",
-        "## share vs competitors (gm ratio of E_final [95% CI]); engagement; lr",
+        f"Numerical failures: {len(dec['numerical_failures'])}",
+        "",
+        "## share vs other arms (gm ratio of E_final [95% CI]); engagement; class",
         "",
         (
-            "| cell | pred | vs transport | vs align | vs full_ref | vs plain | vs eo_like "
-            "| vs share_random | transport/plain | engaged | adv |"
+            "| cell | pred | class | vs transport | vs align | vs full_ref | vs plain | vs eo_refresh "
+            "| vs share_random | transport/plain | engaged |"
         ),
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
 
-    def f(r: dict) -> str:
-        return f"{r['gm_ratio']:.3f} [{r['ci_lo']:.3f}, {r['ci_hi']:.3f}]"
+    def f(r: dict | None) -> str:
+        return "n/a" if r is None else f"{r['gm_ratio']:.3f} [{r['ci_lo']:.3f}, {r['ci_hi']:.3f}]"
 
     for key, c in res["cells"].items():
         v = c["vs"]
         eng = c["arms"]["share"]["engaged_frac"]
         L.append(
-            f"| {key} | {'P' if c['predicted'] else ''} | {f(v['transport'])} | {f(v['align'])} | "
-            f"{f(v['full_ref'])} | {f(v['plain'])} | {f(v['eo_like'])} | {f(v['share_random'])} | "
-            f"{f(c['transport_vs_plain'])} | {eng:.2f} | {'yes' if c['advantage'] else ''} |"
+            f"| {_md(key)} | {'P' if c['predicted'] else ''} | {c.get('class') or ''} | "
+            f"{f(v.get('transport'))} | {f(v.get('align'))} | {f(v.get('full_ref'))} | "
+            f"{f(v.get('plain'))} | {f(v.get('eo_refresh'))} | {f(v.get('share_random'))} | "
+            f"{f(c.get('transport_vs_plain'))} | {eng:.2f} |"
         )
     L += ["", "## per-arm E_final (geometric mean over 20 seeds), lr, divergences", ""]
     arms = list(ARMS)
@@ -631,9 +766,21 @@ def render_md(res: dict, prov: dict) -> str:
             x = c["arms"][a]
             edge = "*" if x["lr_at_grid_edge"] else ""
             div = f" div{x['diverged']}" if x["diverged"] else ""
-            vals.append(f"{x['E_final_gm']:.3g} ({c['lr'][a]:g}{edge}){div}")
-        L.append(f"| {key} | " + " | ".join(vals) + " |")
-    L += ["", "(* lr at the grid edge)", ""]
+            nf = f" NF{x['numerical_failures']}" if x["numerical_failures"] else ""
+            vals.append(f"{x['E_final_gm']:.3g} ({c['lr'][a]:g}{edge}){div}{nf}")
+        L.append(f"| {_md(key)} | " + " | ".join(vals) + " |")
+    L += ["", "(* lr at the grid edge; divN finite divergences; NFN numerical failures)", ""]
+    L += [
+        "## refresh diagnostics (max post-alignment reconstruction residual / orthogonality error)",
+        "",
+    ]
+    L.append("| cell | " + " | ".join(arms) + " |")
+    L.append("|---|" + "---|" * len(arms))
+    for key, c in res["cells"].items():
+        vals = [
+            f"{c['arms'][a]['recon_L_post_max']:.2g}/{c['arms'][a]['orth_L_max']:.1g}" for a in arms
+        ]
+        L.append(f"| {_md(key)} | " + " | ".join(vals) + " |")
     return "\n".join(L) + "\n"
 
 

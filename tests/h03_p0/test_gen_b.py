@@ -182,12 +182,12 @@ def test_share_is_basis_invariant_online_and_random_groups_keep_sizes():
     assert probes and max(probes) < 1e-10
 
 
-def test_eo_like_refreshes_every_step_and_never_moves_V():
+def test_eo_refresh_refreshes_every_step_and_never_moves_V():
     c = C_("doc4x4", sigma=1.0)
     p = gen_b.Problem(c, 0)
-    o = gen_b.Soap("eo_like", 4, 4, True, np.random.default_rng(0))
+    o = gen_b.Soap("eo_refresh", 4, 4, True, np.random.default_rng(0))
     W = np.zeros((4, 4))
-    for t in range(1, 40):
+    for _ in range(1, 40):
         G = p.grad(W)
         V_before = o.V.copy()
         o.step(G)
@@ -198,15 +198,73 @@ def test_eo_like_refreshes_every_step_and_never_moves_V():
         )
 
 
+def test_random_groups_match_tracker_sizes_on_both_axes():
+    """RV-0009#F3: two-sided share_random pools as much as share on each active axis."""
+    o = gen_b.Soap("share_random", 4, 4, True, np.random.default_rng(0))
+    o.L = np.diag([2.0, 1.0, 1.0, 0.1])  # left pair (1, 2)
+    o.R = np.diag([3.0, 3.0, 3.0, 0.5])  # right triple (0, 1, 2)
+    for t in (1, 17, 33):
+        o.t = t
+        o._refresh()
+    assert sorted(o.trL.sizes()) == [1, 1, 2] and sorted(o.trR.sizes()) == [1, 3]
+    assert sorted(len(g) for g in o.groups_L) == [1, 1, 2]
+    assert sorted(len(g) for g in o.groups_R) == [1, 3]
+    assert sorted(np.concatenate(o.groups_R).tolist()) == [0, 1, 2, 3]
+
+
+def test_refresh_diagnostics_are_recorded_per_axis():
+    """RV-0009#F5: solver and post-alignment reconstruction residuals and orthogonality errors."""
+    for two, fam in ((True, "doc4x4"), (False, "rep4x256")):
+        p = gen_b.Problem(C_(fam, delta=0.01, sigma=1.0), 0)
+        o = gen_b.Soap("align", 4, p.n, two, np.random.default_rng(0))
+        W = np.zeros((4, p.n))
+        for t in range(1, 200):
+            W = W - gen_b.lr_at(t, 1e-2) * o.step(p.grad(W))
+        n_ref = len(range(1, 200, gen_b.REFRESH))
+        assert len(o.diag["recon_L_pre"]) == len(o.diag["recon_L_post"]) == n_ref
+        assert max(o.diag["orth_L"]) < 1e-12
+        assert max(o.diag["recon_L_pre"]) < 1e-12  # eigh diagonalises the factor
+        assert len(o.diag["recon_R_post"]) == (n_ref if two else 0)
+
+
 def test_run_one_is_deterministic_and_reports_divergence(monkeypatch):
     monkeypatch.setattr(gen_b, "STEPS", 300)
     job = (C_("doc4x4", sigma=0.1, rot=0.002, target="curv"), "share", 1e-2, 0, "tune")
     a, b = gen_b.run_one(job), gen_b.run_one(job)
     for k in ("E_final", "E_logmean", "S_probe_med", "jump_refresh_med"):
         assert a[k] == b[k] or (np.isnan(a[k]) and np.isnan(b[k]))
-    assert not a["diverged"]
+    assert a["status"] == "ok" and not a["diverged"]
     d = gen_b.run_one((C_("doc4x4", sigma=1.0), "transport", 1e5, 0, "tune"))
-    assert d["diverged"] and np.isfinite(d["E_final"]) and d["E_final"] == pytest.approx(d["f0"])
+    assert d["status"] == "diverged" and d["fail_step"] > 0
+    assert np.isfinite(d["E_final"]) and d["E_final"] == pytest.approx(d["f0"])
+
+
+def test_numerical_failure_is_not_imputed(monkeypatch):
+    """RV-0009#F6: a non-finite update is recorded with step and cause and stays non-finite."""
+    monkeypatch.setattr(gen_b, "STEPS", 300)
+    orig = gen_b.core.soap_direction
+
+    def broken(M, QL, QR, V, eps=gen_b.core.EPS_ADAM):
+        U = orig(M, QL, QR, V, eps)
+        broken.n += 1
+        if broken.n == 50:
+            U = U * np.nan
+        return U
+
+    broken.n = 0
+    monkeypatch.setattr(gen_b.core, "soap_direction", broken)
+    r = gen_b.run_one((C_("doc4x4", sigma=1.0), "transport", 1e-2, 0, "eval"))
+    assert r["status"] == "numerical_failure" and r["fail_step"] == 50
+    assert "non-finite update" in r["fail_cause"] and np.isnan(r["E_final"])
+
+
+def test_jump_ratio_unavailable_without_off_refresh_steps(monkeypatch):
+    """RV-0009#F7: eo_refresh refreshes every step, so it has no off-refresh jumps."""
+    monkeypatch.setattr(gen_b, "STEPS", 300)
+    r = gen_b.run_one((C_("doc4x4", sigma=1.0), "eo_refresh", 1e-2, 0, "eval"))
+    assert np.isnan(r["jump_other_med"]) and r["n_refresh_steps_2nd_half"] == 150  # steps 151-300
+    t = gen_b.run_one((C_("doc4x4", sigma=1.0), "transport", 1e-2, 0, "eval"))
+    assert np.isfinite(t["jump_other_med"]) and t["n_refresh_steps_2nd_half"] == 9
 
 
 # --------------------------------------------------------------------- statistics and decision
@@ -222,7 +280,14 @@ def test_paired_log_ratio():
     assert gen_b.advantage(r)
 
 
-def _synthetic_eval(factor_by_cell: dict, nan_cell: str | None = None):
+def _synthetic_eval(
+    factor_by_cell: dict,
+    noise: float = 0.001,
+    engaged: float = 0.5,
+    ref_factor: float = 1.0,
+    fail_cell: str | None = None,
+):
+    """share's E_final = competitor's x factor (x ref_factor against full_ref only)."""
     rows, lrs = [], {}
     rng = np.random.default_rng(0)
     for c in gen_b.cells():
@@ -230,35 +295,62 @@ def _synthetic_eval(factor_by_cell: dict, nan_cell: str | None = None):
         for arm in gen_b.ARMS:
             lrs[(c.key, arm)] = 1e-2
             fac = factor_by_cell.get(c.key, 1.0) if arm == gen_b.PRIMARY else 1.0
+            if arm == gen_b.REFERENCE and c.key in factor_by_cell:
+                fac = factor_by_cell[c.key] * ref_factor  # share / full_ref = 1 / ref_factor
             for i, s in enumerate(gen_b.EVAL_SEEDS):
-                e = base[i] * fac * (1 + 0.001 * rng.standard_normal())
-                if nan_cell == c.key and arm == "align" and i == 0:
-                    e = float("nan")
+                e = base[i] * fac * np.exp(noise * rng.standard_normal())
+                status = "ok"
+                if fail_cell == c.key and arm == "align" and i == 0:
+                    e, status = float("nan"), "numerical_failure"
                 rows.append({
-                    "cell": c.key, "arm": arm, "seed": s, "E_final": e, "E_logmean": 0.0,
-                    "diverged": False, "jump_refresh_med": 1.0, "jump_other_med": 1.0,
-                    "S_probe_med": float("nan"), "engaged_frac": 0.5,
+                    "cell": c.key, "arm": arm, "lr": 1e-2, "seed": s, "phase": "eval",
+                    "E_final": e, "E_logmean": 0.0, "status": status, "fail_step": 0,
+                    "fail_cause": "", "jump_refresh_med": 1.0, "jump_other_med": 1.0,
+                    "S_probe_med": float("nan"), "engaged_frac": engaged,
+                    "recon_L_post_max": 0.0, "recon_L_post_med": 0.0, "orth_L_max": 0.0,
                 })  # fmt: skip
     return rows, lrs
 
 
-def test_decision_rule():
-    pred = [c.key for c in gen_b.cells() if gen_b.predicted(c)]
-    rows, lrs = _synthetic_eval({k: 0.9 for k in pred[:4]})
-    assert gen_b.analyse(rows, lrs)["decision"]["verdict_B"] == "online_advantage"
-    rows, lrs = _synthetic_eval({k: 0.9 for k in pred[:1]})
-    assert gen_b.analyse(rows, lrs)["decision"]["verdict_B"] == "no_online_advantage"
-    rows, lrs = _synthetic_eval({k: 0.9 for k in pred[:3]})
-    assert gen_b.analyse(rows, lrs)["decision"]["verdict_B"] == "mixed"
-    # 0.97 is better but not by the pre-registered 5 %
-    rows, lrs = _synthetic_eval({k: 0.97 for k in pred})
-    assert gen_b.analyse(rows, lrs)["decision"]["verdict_B"] == "no_online_advantage"
-    # an advantage outside the predicted cells does not count
+PRED = [c.key for c in gen_b.cells() if gen_b.predicted(c)]
+
+
+def verdict(rows, lrs):
+    return gen_b.analyse(rows, lrs)["decision"]
+
+
+def test_decision_advantage_and_negative_evidence():
+    assert verdict(*_synthetic_eval({k: 0.9 for k in PRED[:4]}))["verdict_B"] == "online_advantage"
+    # equal performance, tight intervals: a >= 5 % benefit is excluded in all 6 cells
+    d = verdict(*_synthetic_eval({k: 1.0 for k in PRED}))
+    assert d["verdict_B"] == "no_online_advantage" and d["classes"]["no_benefit"] == 6
+    # 0.97 with tight intervals: better, but a 5 % benefit is excluded -> no_benefit
+    assert verdict(*_synthetic_eval({k: 0.97 for k in PRED}))["verdict_B"] == "no_online_advantage"
+
+
+def test_decision_imprecise_and_unexercised_cells_are_inconclusive():
+    """RV-0009#F2: failing to show a benefit is not evidence of its absence."""
+    d = verdict(*_synthetic_eval({k: 0.97 for k in PRED}, noise=0.3))
+    assert d["classes"]["imprecise"] >= 3 and d["verdict_B"] == "inconclusive"
+    d = verdict(*_synthetic_eval({k: 1.0 for k in PRED}, engaged=0.1))
+    assert d["classes"]["unexercised"] == 6 and d["verdict_B"] == "inconclusive"
+
+
+def test_reference_endpoint_is_separate_from_the_decision():
+    """RV-0009#F1: losing to the exact-transport reference does not erase a mechanism advantage."""
+    d = verdict(*_synthetic_eval({k: 0.9 for k in PRED}, ref_factor=0.8))
+    assert d["verdict_B"] == "online_advantage"
+    assert d["reference_endpoint"]["share_beats_reference"] == 0
+    d = verdict(*_synthetic_eval({k: 0.9 for k in PRED}, ref_factor=1.25))
+    assert d["reference_endpoint"]["share_beats_reference"] == 6
+
+
+def test_decision_ignores_non_predicted_cells_and_fails_on_numerical_failure():
     others = [c.key for c in gen_b.cells() if not gen_b.predicted(c)][:6]
-    rows, lrs = _synthetic_eval({k: 0.5 for k in others})
-    assert gen_b.analyse(rows, lrs)["decision"]["n_predicted_with_advantage"] == 0
-    rows, lrs = _synthetic_eval({k: 0.9 for k in pred}, nan_cell=pred[0])
-    assert gen_b.analyse(rows, lrs)["decision"]["verdict_B"] == "invalid"
+    d = verdict(*_synthetic_eval({k: 0.5 for k in others}))
+    assert d["classes"]["advantage"] == 0
+    d = verdict(*_synthetic_eval({k: 0.9 for k in PRED}, fail_cell=PRED[0]))
+    assert d["verdict_B"] == "invalid" and len(d["numerical_failures"]) == 1
 
 
 def test_choose_lr_prefers_lowest_mean_log_loss_and_smaller_on_ties():
@@ -267,6 +359,8 @@ def test_choose_lr_prefers_lowest_mean_log_loss_and_smaller_on_ties():
         for s in gen_b.TUNE_SEEDS:
             rows.append({"cell": "x", "arm": "a", "lr": lr, "E_final": e})
     assert gen_b.choose_lr(rows)[("x", "a")] == 1e-2
+    rows = [r | {"E_final": float("nan")} if r["lr"] == 1e-2 else r for r in rows]
+    assert gen_b.choose_lr(rows)[("x", "a")] == 1e-1  # an lr with a numerical failure is ineligible
 
 
 def test_summary_renders_from_an_analysis():
@@ -275,7 +369,11 @@ def test_summary_renders_from_an_analysis():
     res = gen_b.analyse(rows, lrs)
     prov = {"commit": "x", "dirty": False, "wall_seconds": 1.0, "cpu_seconds": 2.0, "n_runs": 3}
     md = gen_b.render_md(res, prov)
-    assert "verdict_B: online_advantage" in md and md.count("\n| rep4x256|") >= 39
+    assert "verdict_B: online_advantage" in md
+    assert all("|" not in c.key for c in gen_b.cells())  # RV-0009#F8
+    for line in md.splitlines():
+        if line.startswith("| rep4x256;d=0;s=1;r=0;none |"):
+            assert line.count("|") in (12, len(gen_b.ARMS) + 2)  # 11 columns or cell + 9 arms
 
 
 def test_driver_end_to_end_on_one_cell(tmp_path, monkeypatch):

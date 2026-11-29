@@ -38,7 +38,7 @@ arms:   # one run covers every cell, variant, lr and seed (paired: common random
       lr_selection: per (cell, variant), lowest mean log E_final over the tuning seeds (ties -> smaller lr)
       variants:  # gen_b.ARMS: (basis refresh, V transport, alignment, sharing, omega)
         - {name: plain,         refresh: eigh/16, transport: none,  align: false, share: none,    omega: 0}
-        - {name: eo_like,       refresh: 1 power-iter QR + sort every step (EO v0.5.0 legacy SOAP), transport: none, align: false, share: none, omega: 0}
+        - {name: eo_refresh,    refresh: 1 warm-start power-iter QR + sort every step, transport: none, align: false, share: none, omega: 0}  # refresh-only EO control, see below
         - {name: transport,     refresh: eigh/16, transport: diag,  align: false, share: none,    omega: 0}  # B1
         - {name: align,         refresh: eigh/16, transport: diag,  align: true,  share: none,    omega: 0}  # B2
         - {name: share,         refresh: eigh/16, transport: diag,  align: true,  share: cluster, omega: 1}  # B3 (primary)
@@ -48,18 +48,35 @@ arms:   # one run covers every cell, variant, lr and seed (paired: common random
         - {name: share_random,  refresh: eigh/16, transport: diag,  align: true,  share: random groups of the cluster sizes, omega: 1}
       clusters: tau_in 0.03, tau_out 0.06, 2 consecutive refreshes, <= 8 per axis, not across the floor, 4-step ramp, none before step 128
       alignment: Procrustes to the previous basis inside static gap groups (relative gap < 0.03), sign for singletons
+      share_random: size-matched random partitions on every active axis (left; right too when two-sided), redrawn with a ramp restart when that axis's cluster sizes change
+      eo_refresh_fidelity: >-
+        Matches EO 78d0548 legacy_soap.SOAP in the refresh only (first refresh eigh, then one warm-start
+        power iteration + QR every step, columns sorted by estimated eigenvalue, exp_avg_sq neither
+        rotated nor permuted). It differs from the locked default in the factors: plain Gram EMAs here
+        (EO defaults to use_kl_shampoo=True), FP64 here (EO FP32 with qr_fp32_matmul_prec "high"), and
+        on rep4x256 the right side is identity (EO would also precondition the 256-dim side). No
+        baseline-fidelity claim beyond the refresh rule is made from this arm.
 metrics:
   - E_final = mean of f_t(W_t) over the last 256 steps (primary); E_logmean = mean log f over all steps
   - E at steps 512/1024/2048/3072 (64-step means)
   - online S_basis probe every 64 steps in the 2nd half (rotation inside static gap groups, arm's own V handling)
   - update jump ||U_t - U_t-1|| / ||U_t-1|| at refresh vs other steps (median ratio, 2nd half)
   - engagement: fraction of refreshes after step 128 (2nd half) with the designed pair linked
-  - divergences (non-finite or loss > 1e6 f0; counted as no progress, E = f0), chosen lr and grid-edge flags
-criteria:   # gen_b.analyse; pre-registered in research/work/T-0010/plan.md (sr/T-0010)
+  - "status per run -- ok | diverged (finite loss > 1e6 f0; pre-declared penalty E = f0) | numerical_failure (non-finite update, loss or iterate; never imputed, E = NaN, step and cause kept); chosen lr and grid-edge flags"
+  - refresh diagnostics per active axis -- reconstruction residual of the solver basis and of the final (post-alignment) basis, orthogonality error (median/max per run)
+  - update jumps are split by the arm's own refresh flag; eo_refresh has no off-refresh steps (ratio unavailable)
+criteria:   # gen_b.analyse / gen_b.classify; pre-registered in research/work/T-0010/plan.md (sr/T-0010)
   predicted_cells: rep4x256, delta in {0, 0.01}, sigma 1, rot 0 or 0.002 (curv, noise) — 6 cells
-  advantage(cell): share vs each of transport, align, full_ref — paired geometric-mean ratio of E_final over 20 eval seeds <= 0.95 and bootstrap 95 % CI upper < 1 (10,000 resamples)
-  verdict_B: online_advantage if >= 4 of 6 predicted cells have an advantage; no_online_advantage if <= 1; mixed if 2-3; invalid if any E_final is non-finite
-  reported_not_gated: every other cell, share vs plain/eo_like/share_random/share_noalign/share_w0.5, transport vs plain, het16 (harm of sharing), doc4x4 engagement
+  comparators: feasible = transport (B1), align (B2) — what a diagonal-state SOAP can do; decides verdict_B
+  statistic: share vs each feasible comparator, paired geometric-mean ratio of E_final over the 20 eval seeds, percentile bootstrap 95 % CI (10,000 resamples)
+  cell_class:   # predicted cells only
+    unexercised: share's designed-pair engagement (mean over eval seeds) < 0.25 — sharing barely acted
+    advantage: ratio <= 0.95 and CI upper < 1 against both transport and align
+    no_benefit: CI lower > 0.95 against at least one of transport, align — a >= 5 % benefit over transport/alignment is excluded
+    imprecise: otherwise
+  verdict_B: invalid if any run (tuning or evaluation) has a numerical failure; online_advantage if >= 4 advantage cells; no_online_advantage if >= 4 no_benefit cells; else inconclusive
+  reference_endpoint: share vs full_ref (exact transport from the full C, not storable by diagonal SOAP) in the predicted cells — counts of advantage and of excluded benefit; reported beside verdict_B, not part of it
+  reported_not_gated: every other cell, share vs plain/eo_refresh/share_random/share_noalign/share_w0.5, transport vs plain, het16 (harm of sharing), doc4x4 engagement, refresh diagnostics
 stop_when: the whole grid ran once (tuning then evaluation); no retries other than for an infrastructure failure
 output: >-
   $OUT outside the repository while running; then copy runs.csv (gzip), result.json, summary.md,
