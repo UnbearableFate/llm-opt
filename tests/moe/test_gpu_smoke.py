@@ -33,7 +33,6 @@ def test_common_moe_trains_on_gpu_with_bf16_autocast(policy):
     assert all(float(row.sum()) % 2 == 0 for row in module.exposure)  # k * N per layer, k = 2
 
 
-@h.requires_vendor
 def test_reference_trains_on_gpu_with_bf16_autocast():
     env = DistEnv(device=torch.device("cuda", 0))
     a = build_reference(ref_tiny_tier(), vocab_size=h.VOCAB, seed=0, device=env.device)

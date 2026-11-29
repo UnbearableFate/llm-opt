@@ -87,7 +87,6 @@ def reference_runner(**kw):
     return a, runner, module
 
 
-@h.requires_vendor
 @pytest.mark.parametrize("mode", ["probe", "eval", "recompute"])
 def test_reference_non_train_forwards_do_not_count_or_touch_vendor_state(mode):
     a, runner, _module = reference_runner()
@@ -106,7 +105,6 @@ def test_reference_non_train_forwards_do_not_count_or_touch_vendor_state(mode):
     assert a.model.training  # the flags are restored
 
 
-@h.requires_vendor
 def test_reference_train_forward_counts_without_writing_vendor_caches():
     a, runner, _module = reference_runner()
     mb = a_microbatch(runner)
@@ -122,7 +120,6 @@ def test_reference_train_forward_counts_without_writing_vendor_caches():
     assert all(blk.residual is None for blk in a.model.decoder.blocks) and a.model.training
 
 
-@h.requires_vendor
 def test_reference_vendor_recompute_counts_once_and_writes_no_vendor_state():
     """tfg's own activation recompute (Decoder(recompute=K)) re-runs the mixtures inside backward, where the
     flags used to be back to ``training=True``: nothing may be counted twice and no vendor cache written."""
