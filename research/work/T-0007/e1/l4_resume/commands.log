@@ -1,0 +1,4 @@
+$ /home/yu/workspace/llm-opt-worktrees/T-0007/.venv/bin/python -m physopt.cli run --config /home/yu/workspace/llm-opt-worktrees/T-0007/src/physopt/configs/e1/l4_dense42m.yaml --runs-root /home/yu/workspace/llm-opt-runs/e1/l4_resume --stop-after-steps 50
+20261129T134546-e1-l4-dense42m-da51c3e0-a876: stop_after_steps at step 50 -> /home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134546-e1-l4-dense42m-da51c3e0-a876
+$ /home/yu/workspace/llm-opt-worktrees/T-0007/.venv/bin/python -m physopt.cli run --config /home/yu/workspace/llm-opt-worktrees/T-0007/src/physopt/configs/e1/l4_dense42m.yaml --runs-root /home/yu/workspace/llm-opt-runs/e1/l4_resume --resume /home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134546-e1-l4-dense42m-da51c3e0-a876
+20261129T134617-e1-l4-dense42m-da51c3e0-addf: steps_reached at step 100 -> /home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134617-e1-l4-dense42m-da51c3e0-addf

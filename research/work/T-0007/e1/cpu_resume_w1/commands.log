@@ -1,0 +1,6 @@
+$ /home/yu/workspace/llm-opt-worktrees/T-0007/.venv/bin/python -m physopt.cli run --config /home/yu/workspace/llm-opt-worktrees/T-0007/src/physopt/configs/e1/cpu_tiny32k.yaml --runs-root /home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1
+20261129T133913-e1-cpu-tiny32k-b2205213-9324: steps_reached at step 100 -> /home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133913-e1-cpu-tiny32k-b2205213-9324
+$ /home/yu/workspace/llm-opt-worktrees/T-0007/.venv/bin/python -m physopt.cli run --config /home/yu/workspace/llm-opt-worktrees/T-0007/src/physopt/configs/e1/cpu_tiny32k.yaml --runs-root /home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1 --stop-after-steps 50
+20261129T133955-e1-cpu-tiny32k-b2205213-86e6: stop_after_steps at step 50 -> /home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133955-e1-cpu-tiny32k-b2205213-86e6
+$ /home/yu/workspace/llm-opt-worktrees/T-0007/.venv/bin/python -m physopt.cli run --config /home/yu/workspace/llm-opt-worktrees/T-0007/src/physopt/configs/e1/cpu_tiny32k.yaml --runs-root /home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1 --resume /home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133955-e1-cpu-tiny32k-b2205213-86e6
+20261129T134035-e1-cpu-tiny32k-b2205213-c50d: steps_reached at step 100 -> /home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T134035-e1-cpu-tiny32k-b2205213-c50d

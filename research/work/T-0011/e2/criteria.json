@@ -1,0 +1,21 @@
+{
+  "A0_all_finite": {
+    "pass": true,
+    "nonfinite_configs": []
+  },
+  "A1_sharing_invariant": {
+    "pass": true,
+    "max_S_full_sharing_clustered": 5.271463299411429e-14,
+    "tol": 1e-10
+  },
+  "A2_sensitivity_without_sharing": {
+    "pass": true,
+    "min_median_S_transport_fullref_r16_45deg": 0.1054498411873476,
+    "threshold": 0.05
+  },
+  "A3_control_no_cluster": {
+    "pass": true,
+    "max_abs_diff_share_vs_transport": 0.0
+  },
+  "pass": true
+}

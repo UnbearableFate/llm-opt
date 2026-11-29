@@ -1,0 +1,195 @@
+{
+ "arm": "cpu_resume_w1",
+ "commit": {
+  "dirty": false,
+  "sha": "5aaa1fee43fa4c507b281cce9fa171ea6af3845a"
+ },
+ "compare": {
+  "by_part": {
+   "buffer": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "opt": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": true,
+  "max_abs": 0.0,
+  "max_rel": 0.0,
+  "n_differing": 0,
+  "n_tensors": 94,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 102400,
+    "consumed_tokens": 102400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_b": {
+    "committed_main_tokens": 102400,
+    "consumed_tokens": 102400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_scalars_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "continuous_run": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133913-e1-cpu-tiny32k-b2205213-9324",
+ "cursor_steps": {
+  "continuous": {
+   "0": 100
+  },
+  "first_half": {
+   "0": 50
+  },
+  "resumed": {
+   "0": 100
+  }
+ },
+ "cursor_steps_ok": true,
+ "evidence": [
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133913-e1-cpu-tiny32k-b2205213-9324"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133955-e1-cpu-tiny32k-b2205213-86e6"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T134035-e1-cpu-tiny32k-b2205213-c50d"
+  }
+ ],
+ "expected_next_batch_ids": [
+  549755914162,
+  549755860428,
+  549755948817,
+  549755926559,
+  549755993658,
+  549755975723,
+  549755855773,
+  549755841181
+ ],
+ "first_half_run": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133955-e1-cpu-tiny32k-b2205213-86e6",
+ "loss_first_last": [
+  10.377987146377563,
+  7.834144353866577
+ ],
+ "max_abs_loss_diff_51_100": 0.0,
+ "next_batch_ids": {
+  "0": [
+   549755914162,
+   549755860428,
+   549755948817,
+   549755926559,
+   549755993658,
+   549755975723,
+   549755855773,
+   549755841181
+  ]
+ },
+ "next_batch_ids_absolute_ok": true,
+ "next_batch_ids_equal": true,
+ "resumed_run": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T134035-e1-cpu-tiny32k-b2205213-c50d",
+ "seconds": 108.95864367485046,
+ "split_checkpoint_steps": 50,
+ "started": 1795959549.2375345
+}

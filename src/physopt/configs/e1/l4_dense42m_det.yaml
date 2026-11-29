@@ -1,0 +1,7 @@
+# Same as l4_dense42m.yaml with deterministic algorithms (torch.use_deterministic_algorithms +
+# CUBLAS_WORKSPACE_CONFIG), to separate GPU nondeterminism from resume errors.
+extends: l4_dense42m.yaml
+experiment:
+  tag: e1-l4-dense42m-det
+runtime:
+  deterministic: true

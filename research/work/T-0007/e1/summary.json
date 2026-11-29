@@ -1,0 +1,553 @@
+{
+ "C0_one_clean_commit": {
+  "pass": true,
+  "shas": [
+   "5aaa1fee43fa4c507b281cce9fa171ea6af3845a"
+  ]
+ },
+ "C1_cpu_contracts": {
+  "errors": 0,
+  "failures": 0,
+  "pass": true,
+  "returncode": 0,
+  "skipped": 0,
+  "tests": 74
+ },
+ "C2_cpu_resume_w1": {
+  "bitwise_identical": true,
+  "clock_equal": true,
+  "cursor_steps_ok": true,
+  "data_cursor_equal": true,
+  "dtypes_equal": true,
+  "loss_decreased": true,
+  "next_batch_ids_absolute_ok": true,
+  "next_batch_ids_equal": true,
+  "optimizer_hyper_equal": true,
+  "optimizer_scalars_equal": true,
+  "pass": true,
+  "rng_equal": true,
+  "same_tensor_keys": true,
+  "schedule_equal": true
+ },
+ "C2_cpu_resume_w2": {
+  "bitwise_identical": true,
+  "clock_equal": true,
+  "cursor_steps_ok": true,
+  "data_cursor_equal": true,
+  "dtypes_equal": true,
+  "loss_decreased": true,
+  "next_batch_ids_absolute_ok": true,
+  "next_batch_ids_equal": true,
+  "optimizer_hyper_equal": true,
+  "optimizer_scalars_equal": true,
+  "pass": true,
+  "rng_equal": true,
+  "same_tensor_keys": true,
+  "schedule_equal": true
+ },
+ "C3_l4_resume": {
+  "clock_equal": true,
+  "cursor_steps_ok": true,
+  "data_cursor_equal": true,
+  "dtypes_equal": true,
+  "loss_decreased": true,
+  "next_batch_ids_absolute_ok": true,
+  "next_batch_ids_equal": true,
+  "optimizer_hyper_equal": true,
+  "optimizer_scalars_equal": true,
+  "parts": {
+   "buffer": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   },
+   "clock": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   },
+   "model": {
+    "ok": true,
+    "repeat_max_abs": 0.022878080839291215,
+    "resume_max_abs": 0.01651691598817706
+   },
+   "opt": {
+    "ok": true,
+    "repeat_max_abs": 0.0020340977353043854,
+    "resume_max_abs": 0.0019650215726869646
+   },
+   "sched": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   }
+  },
+  "pass": true,
+  "repeat_runs_bitwise": false,
+  "rng_equal": true,
+  "same_tensor_keys": true,
+  "schedule_equal": true
+ },
+ "C3_l4_resume_det": {
+  "clock_equal": true,
+  "cursor_steps_ok": true,
+  "data_cursor_equal": true,
+  "dtypes_equal": true,
+  "loss_decreased": true,
+  "next_batch_ids_absolute_ok": true,
+  "next_batch_ids_equal": true,
+  "optimizer_hyper_equal": true,
+  "optimizer_scalars_equal": true,
+  "parts": {
+   "buffer": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   },
+   "clock": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   },
+   "model": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   },
+   "opt": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   },
+   "sched": {
+    "ok": true,
+    "repeat_max_abs": 0.0,
+    "resume_max_abs": 0.0
+   }
+  },
+  "pass": true,
+  "repeat_runs_bitwise": true,
+  "rng_equal": true,
+  "same_tensor_keys": true,
+  "schedule_equal": true
+ },
+ "C4_evidence_pack": {
+  "pass": true,
+  "runs": [
+   {
+    "arm": "cpu_resume_w1",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133913-e1-cpu-tiny32k-b2205213-9324"
+   },
+   {
+    "arm": "cpu_resume_w1",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T133955-e1-cpu-tiny32k-b2205213-86e6"
+   },
+   {
+    "arm": "cpu_resume_w1",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w1/20261129T134035-e1-cpu-tiny32k-b2205213-c50d"
+   },
+   {
+    "arm": "cpu_resume_w2",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w2/20261129T134109-e1-cpu-tiny32k-w2-df9660fa-ea5a"
+   },
+   {
+    "arm": "cpu_resume_w2",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w2/20261129T134132-e1-cpu-tiny32k-w2-df9660fa-b100"
+   },
+   {
+    "arm": "cpu_resume_w2",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/cpu_resume_w2/20261129T134152-e1-cpu-tiny32k-w2-df9660fa-5b12"
+   },
+   {
+    "arm": "l4_repeat",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_repeat/20261129T134212-e1-l4-dense42m-da51c3e0-2651"
+   },
+   {
+    "arm": "l4_repeat",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_repeat/20261129T134256-e1-l4-dense42m-da51c3e0-be8d"
+   },
+   {
+    "arm": "l4_repeat",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_repeat/20261129T134340-e1-l4-dense42m-da51c3e0-c845"
+   },
+   {
+    "arm": "l4_repeat",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_repeat/20261129T134424-e1-l4-dense42m-da51c3e0-b6b9"
+   },
+   {
+    "arm": "l4_resume",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134546-e1-l4-dense42m-da51c3e0-a876"
+   },
+   {
+    "arm": "l4_resume",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_resume/20261129T134617-e1-l4-dense42m-da51c3e0-addf"
+   },
+   {
+    "arm": "l4_repeat_det",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_repeat_det/20261129T134656-e1-l4-dense42m-det-56b12be9-af14"
+   },
+   {
+    "arm": "l4_repeat_det",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_repeat_det/20261129T134742-e1-l4-dense42m-det-56b12be9-e5ec"
+   },
+   {
+    "arm": "l4_resume_det",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_resume_det/20261129T134845-e1-l4-dense42m-det-56b12be9-6532"
+   },
+   {
+    "arm": "l4_resume_det",
+    "complete_checkpoint": true,
+    "manifest": {
+     "code_clean": true,
+     "code_commit_matches": true,
+     "cost_recorded": true,
+     "eo_pinned": true,
+     "final_clock_steps": true,
+     "finished": true,
+     "gpu_platform_recorded": true,
+     "readable": true,
+     "resumed_from_matches": true,
+     "run_id_and_spec_digest": true,
+     "seed_recorded": true,
+     "torch_recorded": true,
+     "vendor_pinned": true
+    },
+    "metrics_fields_ok": true,
+    "metrics_steps_complete": true,
+    "missing_files": [],
+    "ok": true,
+    "resume_verification_event": true,
+    "run_dir": "/home/yu/workspace/llm-opt-runs/e1/l4_resume_det/20261129T134918-e1-l4-dense42m-det-56b12be9-cc35"
+   }
+  ]
+ },
+ "commits": [
+  "{\"dirty\": false, \"sha\": \"5aaa1fee43fa4c507b281cce9fa171ea6af3845a\"}"
+ ],
+ "pass": true,
+ "report_l4_dense42m": {
+  "median_step_seconds_runs": [
+   0.31536123796831816,
+   0.31738423893693835,
+   0.3188418979989365,
+   0.3193737929686904
+  ],
+  "peak_allocated_bytes": 6360058880,
+  "peak_reserved_bytes": 7178551296,
+  "tokens_per_second_runs": [
+   51994.91760211019,
+   51580.31286193411,
+   51451.27512921651,
+   51301.4922005307
+  ]
+ }
+}
