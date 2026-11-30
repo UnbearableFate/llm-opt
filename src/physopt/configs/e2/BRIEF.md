@@ -52,11 +52,11 @@ Each L4 resume arm runs 4 deterministic and 2 default-kernel processes of 100 or
 
 | Criterion | What to report |
 | --- | --- |
-| C1 | Test counts |
+| C1 | Test counts: collected and run (both must be 608), the two required tests, and the dropped `PYTEST_*` variables |
 | C2 | Whether every step was bitwise (CPU and L4), and the stock class recorded per case |
 | C5 | The largest rel-L2 per case |
 | C9 | Each exact-restore item: split state = continuous step-50 state, cold reload, first resumed loss, in-process resume at step 50. Also, as numbers, the cross-process drift at step 100 (compare_states by part, owner-private max_abs) beside the default-kernel repeat difference. |
-| C10 | The SOAP refresh counters (min / max per run), and for the M67 runs the idle (step, expert) pairs per routed layer with the last step that had one |
-| C11 | Idle / active (step, expert) pairs and mismatches per variant |
+| C10 | The SOAP refresh counters (min / max per run), and for the M67 runs the idle (step, expert) pairs per routed layer with the last step that had one. State the scope: on the L4 this is per-layer agreement (counter shortfall = idle pairs) plus the per-matrix minimum of 2 refresh events. It does not identify which expert was idle on which step. |
+| C11 | Idle / active (step, expert) pairs, mismatches and counter problems per variant, with each variant's recorded topology. The exact per-expert, per-step rule holds only for these CPU configurations. |
 
 Also report the L4 timing table: tokens/s, median s/step over steps 21-200, process-lifetime peak allocated / reserved, and contention with the number of GPU samples and failed queries.
