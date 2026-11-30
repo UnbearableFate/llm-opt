@@ -54,10 +54,16 @@ def _moe_soap(idle=None):
     return counts, activity
 
 
-def _expert_variant():
+def _expert_variant(ranks=1, mb=2):
     return {
         "run": "/x",
-        "ranks": 1,
+        "ranks": ranks,
+        "topology": {
+            "run_world_size": ranks,
+            "checkpoint_world_size": ranks,
+            "checkpoint_rank_states": ranks,
+            "microbatch_size": mb,
+        },
         "per_step": {
             "steps": E.EXPERT_STEPS,
             "table_shape_ok": True,
@@ -66,6 +72,8 @@ def _expert_variant():
             "active_expert_steps": 307,
             "mismatches": [],
             "n_mismatches": 0,
+            "counter_problems": [],
+            "n_counter_problems": 0,
         },
         "routing_rows": _rows(1, E.EXPERT_STEPS),
         "final_checkpoint_finite": _fin(),
@@ -109,9 +117,14 @@ def _sa_steps(adapter=None, floor=None):
     ]
 
 
-def _sa_case(opt="adamw_torch"):
+def _sa_case(opt="adamw_torch", dev="cpu"):
     want = E.STOCK_PROVENANCE.get(opt)
+    cfg, sets = E._sa_case(dev, opt)
     return {
+        "config": cfg,
+        "sets": [*sets, f"protocol.steps={E.SA_STEPS}", "protocol.target_main_tokens=1", "x=1"],
+        "device": "cpu" if dev == "cpu" else "cuda:0",
+        "steps": E.SA_STEPS,
         "optimizer": opt,
         "stock_classes": [".".join(want)] if want else [],
         "initial_weights_equal": True,
@@ -353,6 +366,7 @@ def _l4_resume(soap):
         "split_steps": 50,
         "cursor_steps": {"continuous": {"0": 100}, "first": {"0": 50}, "resumed": {"0": 100}},
         "soap_refresh_counts": counts,
+        "soap_counter_problems": [],
         "evidence": [_ev()] * 6,
     }
     if not soap:
@@ -368,13 +382,12 @@ def _l4_resume(soap):
 
 
 def _l4_run(name):
-    opt = next(
-        o for o in ("adamw_torch", "muon_eo_stock", "soap_eo_stock", "adamw") if name.endswith(o)
-    )
+    plan = E.l4_run_plan(name)
+    opt = plan["optimizer"]
     expect = HASH if "m67" in name else REF if "ref" in name else None
     r = {
-        "config": f"src/physopt/configs/e2_ready/l4_{name}.yaml",
-        "model": "kaggle_t4" if "ref" in name else "moe_m67" if "m67" in name else "dense_42m",
+        "config": plan["config"],
+        "model": plan["model"],
         "optimizer": opt,
         "routing_expect": expect,
         "evidence": _ev(),
@@ -410,6 +423,8 @@ def _l4_run(name):
     elif opt == "soap_eo_stock":
         r["soap_expected"] = SOAP_DENSE
         r["soap_refresh_counts"] = {n: E.L4_STEPS for n in SOAP_DENSE}
+    if opt == "soap_eo_stock":
+        r["soap_counter_problems"] = []
     if "ref" in name:
         r["bias_updates"] = [E.L4_STEPS]
         r["clip_metrics_every_step"] = True
@@ -418,15 +433,19 @@ def _l4_run(name):
 
 def good():
     res = {name: {"commit": dict(SHA)} for name in E.ARMS}
+    res["cpu_contracts"]["collected"] = {
+        "n": E.CONTRACT_TEST_COUNT,
+        "required_present": {t: True for t in E.REQUIRED_CONTRACT_TESTS},
+    }
     res["cpu_contracts"]["pytest"] = {
-        "tests": 700,
+        "tests": E.CONTRACT_TEST_COUNT,
         "failures": 0,
         "errors": 0,
         "skipped": 0,
         "returncode": 0,
     }
-    for arm in ("stock_adapter_cpu", "stock_adapter_l4"):
-        res[arm]["cases"] = {k: _sa_case(k) for k in E.OPTIMIZERS}
+    for arm, dev in (("stock_adapter_cpu", "cpu"), ("stock_adapter_l4", "cuda")):
+        res[arm]["cases"] = {k: _sa_case(k, dev) for k in E.OPTIMIZERS}
     res["grouping"]["cases"] = {
         k: _group_case(k.split("/")[1].split(":")[0]) for k in E.GROUP_CASES
     }
@@ -462,7 +481,7 @@ def good():
         routing_expect={"k": 2, "layers": 2, "experts": 8},
         moe_layers=[1, 3],
         soap_expected=sorted(SOAP_MOE),
-        variants={f"w{r}_mb{m}": _expert_variant() for r, m in E.EXPERT_CASE[2]},
+        variants={f"w{r}_mb{m}": _expert_variant(r, m) for r, m in E.EXPERT_CASE[2]},
     )
     return res
 
@@ -500,6 +519,57 @@ CASES = {
     "a skipped contract test": (
         lambda r: r["cpu_contracts"]["pytest"].update(skipped=1),
         "C1_contract_tests",
+    ),
+    # C1 (RV-0028 F1): the whole selection collected and run
+    "contract tests partially collected and run": (
+        lambda r: (
+            r["cpu_contracts"]["collected"].update(n=2),
+            r["cpu_contracts"]["pytest"].update(tests=2),
+        ),
+        "C1_contract_tests",
+    ),
+    "contract run executed fewer than collected": (
+        lambda r: r["cpu_contracts"]["pytest"].update(tests=E.CONTRACT_TEST_COUNT - 1),
+        "C1_contract_tests",
+    ),
+    "a rev-1 regression not collected": (
+        lambda r: r["cpu_contracts"]["collected"]["required_present"].update(
+            {E.REQUIRED_CONTRACT_TESTS[1]: False}
+        ),
+        "C1_contract_tests",
+    ),
+    "collection not recorded": (
+        lambda r: r["cpu_contracts"].pop("collected"),
+        "C1_contract_tests",
+    ),
+    # C2 (RV-0028 F2): the case is the planned one for its key
+    "adamw result under the soap key": (
+        lambda r: r["stock_adapter_cpu"]["cases"].update(soap_eo_stock=_sa_case("adamw_torch")),
+        "C2_stock_equals_adapter",
+    ),
+    "muon result relabelled as soap": (
+        lambda r: r["stock_adapter_l4"]["cases"].update(
+            soap_eo_stock={
+                **_sa_case("muon_eo_stock", "cuda"),
+                "optimizer": "soap_eo_stock",
+                "stock_classes": [".".join(E.STOCK_PROVENANCE["soap_eo_stock"])],
+            }
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "cpu result in the l4 arm": (
+        lambda r: r["stock_adapter_l4"]["cases"].update(
+            muon_eo_stock=_sa_case("muon_eo_stock", "cpu")
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "stock run shorter than planned": (
+        lambda r: r["stock_adapter_cpu"]["cases"]["kl_soap_v3_eo_stock"].update(steps=3),
+        "C2_stock_equals_adapter",
+    ),
+    "stock run with an override dropped": (
+        lambda r: r["stock_adapter_l4"]["cases"]["shampoo_eo_stock"].update(sets=["x=1"]),
+        "C2_stock_equals_adapter",
     ),
     # C2: the stock side must construct the upstream class itself (E-0009@2)
     "stock side built another EO class": (
@@ -988,6 +1058,79 @@ CASES = {
             _xname(3, 7, "gate_proj")
         ),
         "C10_l4_runs",
+    ),
+    # C10 (RV-0028 F3): the record is the planned run, with the measurements its plan requires
+    "top2 adamw record under the top2 soap key": (
+        lambda r: r["l4_runs"]["runs"].update(
+            m67_top2_soap_eo_stock=_l4_run("m67_top2_adamw_torch")
+        ),
+        "C10_l4_runs",
+    ),
+    "reference record without bias updates": (
+        lambda r: r["l4_runs"]["runs"]["ref_kaggle_t4_muon_eo_stock"].pop("bias_updates"),
+        "C10_l4_runs",
+    ),
+    "reference record without clip telemetry": (
+        lambda r: r["l4_runs"]["runs"]["ref_kaggle_t4_adamw"].pop("clip_metrics_every_step"),
+        "C10_l4_runs",
+    ),
+    "dense record under a moe key": (
+        lambda r: r["l4_runs"]["runs"].update(
+            m67_hash_muon_eo_stock=_l4_run("dense42m_muon_eo_stock")
+        ),
+        "C10_l4_runs",
+    ),
+    "moe run without routing telemetry": (
+        lambda r: r["l4_runs"]["runs"]["m67_hash_adamw_torch"].pop("expert_activity"),
+        "C10_l4_runs",
+    ),
+    "moe run without routing rows and expectation": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_muon_eo_stock"].update(
+            routing_expect=None, routing_rows=None
+        ),
+        "C10_l4_runs",
+    ),
+    # C10 / C9 / C11 (RV-0028 F6): strict counter extraction
+    "l4 soap counter problem": (
+        lambda r: r["l4_runs"]["runs"]["dense42m_soap_eo_stock"].update(
+            soap_counter_problems=["x: rank 0 step 10.5 not an integral counter"]
+        ),
+        "C10_l4_runs",
+    ),
+    "l4 soap counter problems not recorded": (
+        lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"].pop("soap_counter_problems"),
+        "C10_l4_runs",
+    ),
+    "resume soap counter problem": (
+        lambda r: _resume(r).update(soap_counter_problems=["x: SOAP state on ranks 0 and 1"]),
+        "C9_l4_resume",
+    ),
+    "expert refresh counter problem": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w2_mb2"]["per_step"].update(
+            n_counter_problems=1
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    # C11 (RV-0028 F4): each variant's topology is the planned one
+    "w1 result in the w2 slot": (
+        lambda r: r["expert_refresh_cpu"]["variants"].update(w2_mb2=_expert_variant(1, 2)),
+        "C11_expert_refresh_rule",
+    ),
+    "w2 run with a one-rank checkpoint": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w2_mb2"]["topology"].update(
+            checkpoint_rank_states=1
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh microbatch not as planned": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w1_mb2"]["topology"].update(
+            microbatch_size=8
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh topology not recorded": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w1_mb2"].pop("topology"),
+        "C11_expert_refresh_rule",
     ),
     # C11: the per-step, per-expert rule on CPU
     "expert counter advanced on an idle step": (

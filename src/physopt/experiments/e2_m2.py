@@ -294,6 +294,70 @@ L4_RUNS: dict[str, tuple[str, list[str]]] = {
     "ref_kaggle_t4_muon_eo_stock": (e2cfg("l4_ref_kaggle_t4_muon_eo_stock"), []),
 }
 CONTRACT_TESTS = ["tests/optim", "tests/moe", "tests/driver", "tests/e2"]
+# C1 (RV-0028 F1): the whole selection must be collected and run. The count is that of the design commit
+# (tests/e2/test_e2_configs.py re-collects it); the two rev-1 regressions must be among the collected tests.
+CONTRACT_TEST_COUNT = 606
+REQUIRED_CONTRACT_TESTS = (
+    "tests/optim/test_optim_registry.py::test_only_eo_adapter_imports_emerging_optimizers",
+    "tests/optim/test_optim_integration.py::test_driver_runs_saves_and_resumes_with_owner_state[ddp-2]",
+)
+_L4_OPTIMIZERS = ("adamw_torch", "muon_eo_stock", "soap_eo_stock", "adamw")
+_L4_MODELS = {
+    "dense42m": "dense_42m",
+    "dense110m": "dense_110m",
+    "m67": "moe_m67",
+    "ref": "kaggle_t4",
+}
+
+
+def pytest_env() -> dict[str, str]:
+    """The caller's environment without any PYTEST_* variable (PYTEST_ADDOPTS could select, deselect or skip
+    tests: RV-0028 F1); OMP_NUM_THREADS as for every other subprocess."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    env["OMP_NUM_THREADS"] = os.environ.get("OMP_NUM_THREADS", "2")
+    return env
+
+
+def _pytest_run(cmd: list[str], log: Path) -> int:
+    with log.open("a") as f:
+        f.write(f"$ {' '.join(cmd)}\n")
+        f.flush()
+        p = subprocess.run(
+            cmd, check=False, cwd=REPO, stdout=f, stderr=subprocess.STDOUT, env=pytest_env()
+        )
+    return p.returncode
+
+
+def collect_contract_tests(log: Path) -> list[str]:
+    """Node ids of the contract-test selection, collected without running (same environment as the run)."""
+    cmd = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+    p = subprocess.run(
+        [*cmd, *CONTRACT_TESTS],
+        check=False,
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        env=pytest_env(),
+    )
+    with log.open("a") as f:
+        f.write(
+            f"$ {' '.join([*cmd, *CONTRACT_TESTS])} (rc {p.returncode})\n{p.stdout[-3000:]}{p.stderr[-3000:]}\n"
+        )
+    return [x.strip() for x in p.stdout.splitlines() if "::" in x and not x.startswith(" ")]
+
+
+def l4_run_plan(name: str) -> dict[str, Any]:
+    """What an l4_runs entry must be, from its planned name and config alone (RV-0028 F3): the config file, the
+    optimizer, the model, and the family (dense / moe / ref) that decides which measurements are required."""
+    opt = next(o for o in _L4_OPTIMIZERS if name.endswith("_" + o))
+    family = "ref" if name.startswith("ref_") else "moe" if name.startswith("m67_") else "dense"
+    return {
+        "config": L4_RUNS[name][0],
+        "optimizer": opt,
+        "model": _L4_MODELS[name.split("_")[0]],
+        "family": family,
+    }
+
 
 ARMS: dict[str, dict[str, Any]] = {
     "cpu_contracts": {"kind": "pytest"},
@@ -491,22 +555,52 @@ def fresh_ids(config: str, sets: list[str], step: int) -> list[int]:
     return [int(x) for x in src.peek_global_batch()]
 
 
-def soap_refresh_counts(ckpt: Path) -> dict[str, int]:
+def _integral_counter(v: Any) -> int | None:
+    """``v`` as an int if it is an integral, non-negative number (an int, or a float / 0-d tensor holding an
+    integer), else None; nothing is truncated."""
+    if hasattr(v, "item") and getattr(v, "numel", lambda: 1)() == 1:
+        v = v.item()
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if isinstance(v, float) and not (math.isfinite(v) and v.is_integer()):
+        return None
+    return int(v) if v >= 0 else None
+
+
+def soap_refresh_counts(ckpt: Path, problems: list[str] | None = None) -> dict[str, int]:
     """Per SOAP matrix (parameter name): the optimizer's own update counter. EO v0.5.0 SOAP has no refresh
     interval: every step accumulates the Kronecker factors and recomputes the eigenbasis (eigh on the first, QR
     power iteration after), so this counter is the number of eigenbasis refreshes of that matrix. Owner-private
-    state of every rank."""
+    state of every rank. Strict (RV-0028 F6): every SOAP matrix (one with a ``Q_L`` tensor) must have exactly one
+    owner rank and an integral, non-negative ``step`` there; a duplicate owner, a missing or non-integral counter is
+    a problem. Problems are appended to ``problems``; without that list the first one raises."""
     from physopt.runtime.checkpoint import load_rank_state, read_manifest
 
+    found: list[str] = []
     m = read_manifest(ckpt)
     out: dict[str, int] = {}
+    owner: dict[str, int] = {}
     for r in sorted(int(k) for k in m["rank_state"]):
         opt = load_rank_state(ckpt, r).get("optimizer") or {}
         tensors = opt.get("tensors") or {}
         soap = {k.split("/")[1] for k in tensors if k.endswith("/Q_L")}
-        for name, sc in (opt.get("scalars") or {}).items():
-            if name in soap:
-                out[name] = int(sc["step"])
+        scalars = opt.get("scalars") or {}
+        for name in sorted(soap):
+            if name in owner:
+                found.append(f"{name}: SOAP state on ranks {owner[name]} and {r}")
+                continue
+            owner[name] = r
+            c = _integral_counter((scalars.get(name) or {}).get("step"))
+            if c is None:
+                found.append(
+                    f"{name}: rank {r} step {(scalars.get(name) or {}).get('step')!r} not an integral counter"
+                )
+                continue
+            out[name] = c
+    if found and problems is None:
+        raise RuntimeError(f"{ckpt}: " + "; ".join(found[:5]))
+    if problems is not None:
+        problems.extend(f"{Path(ckpt).name}: {x}" for x in found)
     return out
 
 
@@ -591,7 +685,12 @@ def soap_counts_routed_ok(
     does not touch it on that step). Every expected matrix and no other has a counter; every non-expert matrix
     ``n``; the projections of one expert share one counter; per routed layer the counters' total shortfall
     from ``n`` (one projection per expert) equals that layer's idle (step, expert) pairs in the routing telemetry;
-    every counter >= MIN_REFRESH_EVENTS. A Dense run (no layers) needs every counter = ``n``."""
+    every counter >= MIN_REFRESH_EVENTS. A Dense run (no layers) needs every counter = ``n``.
+
+    Scope (RV-0028 F5): the telemetry gives idle pairs per layer, not per expert, so this is a per-layer
+    consistency check plus the M2 minimum (>= 2 refresh events per matrix); it does not identify which expert was
+    idle on which step (exchanging two experts' counters within a layer passes). The per-expert, per-step rule is
+    established on CPU by C11 (expert_refresh_cpu, 1 process and 2 ranks)."""
     if layers is None:
         return {"matrices": soap_counts_ok(counts, expected, n)}
     by_expert: dict[tuple[int, int], set[int]] = {}
@@ -628,6 +727,21 @@ def soap_counts_routed_ok(
     }
 
 
+def run_topology(run_dir: Path, ckpt: Path) -> dict[str, Any]:
+    """What a run actually was (RV-0028 F4): world size from the run manifest and from the checkpoint (its
+    manifest and its number of rank states), and the microbatch size the run manifest's spec records."""
+    from physopt.runtime.checkpoint import read_manifest
+
+    man = json.loads((run_dir / "manifest.json").read_text())
+    ck = read_manifest(ckpt)
+    return {
+        "run_world_size": man.get("world_size"),
+        "checkpoint_world_size": ck.get("world_size"),
+        "checkpoint_rank_states": len(ck.get("rank_state") or {}),
+        "microbatch_size": ((man.get("spec") or {}).get("runtime") or {}).get("microbatch_size"),
+    }
+
+
 def expert_refresh_steps(
     run_dir: Path, steps: int, layers: list[int], experts: int
 ) -> dict[str, Any]:
@@ -638,12 +752,13 @@ def expert_refresh_steps(
     prev_c: dict[str, int] | None = None
     prev_t = None
     mismatches: list[dict[str, Any]] = []
+    problems: list[str] = []
     idle = active = 0
     names: set[str] | None = None
     shape_ok = True
     for st in range(1, steps + 1):
         ck = step_checkpoint(run_dir, st)
-        c = soap_refresh_counts(ck)
+        c = soap_refresh_counts(ck, problems)
         tabs = list(module_tensors(ck, "exposure").values())
         if len(tabs) != 1 or tuple(tabs[0].shape) != (len(layers), experts):
             shape_ok = False
@@ -677,6 +792,8 @@ def expert_refresh_steps(
         "active_expert_steps": active,
         "mismatches": mismatches[:50],
         "n_mismatches": len(mismatches),
+        "counter_problems": problems[:50],
+        "n_counter_problems": len(problems),
     }
 
 
@@ -1715,6 +1832,12 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
 
     if kind == "pytest":
         xml = adir / "junit.xml"
+        res["pytest_env_dropped"] = sorted(k for k in os.environ if k.startswith("PYTEST_"))
+        nodes = collect_contract_tests(log)
+        res["collected"] = {
+            "n": len(nodes),
+            "required_present": {t: t in nodes for t in REQUIRED_CONTRACT_TESTS},
+        }
         cmd = [
             sys.executable,
             "-m",
@@ -1725,11 +1848,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             *CONTRACT_TESTS,
             f"--junitxml={xml}",
         ]
-        try:
-            e1._run(cmd, log)
-            rc = 0
-        except RuntimeError:
-            rc = 1
+        rc = _pytest_run(cmd, log)
         root = ET.parse(xml).getroot()
         suites = [root] if root.tag == "testsuite" else list(root)
         res["pytest"] = {
@@ -1961,6 +2080,7 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             res["variants"][f"w{ranks}_mb{mb}"] = {
                 "run": str(d),
                 "ranks": ranks,
+                "topology": run_topology(d, step_checkpoint(d, EXPERT_STEPS)),
                 "per_step": expert_refresh_steps(d, EXPERT_STEPS, layers, expect["experts"]),
                 "routing_rows": routing_rows_ok(d, 1, EXPERT_STEPS, expect),
                 "final_checkpoint_finite": checkpoint_finite(step_checkpoint(d, EXPERT_STEPS)),
@@ -2074,10 +2194,12 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             "first": e1.cursor_steps(cf),
             "resumed": e1.cursor_steps(cr),
         }
+        soap_problems: list[str] = []
+        res["soap_counter_problems"] = soap_problems
         res["soap_refresh_counts"] = {
-            "continuous": soap_refresh_counts(cks[0]),
-            "first": soap_refresh_counts(cf),
-            "resumed": soap_refresh_counts(cr),
+            "continuous": soap_refresh_counts(cks[0], soap_problems),
+            "first": soap_refresh_counts(cf, soap_problems),
+            "resumed": soap_refresh_counts(cr, soap_problems),
         }
         ev = {"commit": sha, "gpu": True}
         res["evidence"] = [
@@ -2144,7 +2266,8 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 rec["expert_activity"] = expert_activity(d, 1, L4_STEPS, expect)
             if spec.optimizer.name == "soap_eo_stock":
                 rec["soap_expected"] = soap_expected
-                rec["soap_refresh_counts"] = soap_refresh_counts(ck)
+                rec["soap_counter_problems"] = []
+                rec["soap_refresh_counts"] = soap_refresh_counts(ck, rec["soap_counter_problems"])
             if "ref" in cfg:
                 bu = module_tensors(ck, "bias_updates")
                 rec["bias_updates"] = [int(v.item()) for v in bu.values()]
@@ -2161,7 +2284,10 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------------------------------------
 # criteria (fixed before the runs; protected)
 # ---------------------------------------------------------------------------------------------
-def _sa_ok(case: dict[str, Any], device: str) -> dict[str, Any]:
+def _sa_ok(case: dict[str, Any], device: str, key: str | None = None) -> dict[str, Any]:
+    """C2 for one case. ``key``: the optimizer the arm asked for (RV-0028 F2): the result must be that case
+    (optimizer, config and overrides of _sa_case, device, steps) and its stock class the one stated for ``key``,
+    never one derived from the result itself."""
     steps = case["per_step"]
     accepted = len(steps) == SA_STEPS and all(s["accepted"] for s in steps)
     covered = all(
@@ -2186,8 +2312,18 @@ def _sa_ok(case: dict[str, Any], device: str) -> dict[str, Any]:
             )
             for s in steps
         )
-    want = STOCK_PROVENANCE.get(case.get("optimizer"))
+    key = case.get("optimizer") if key is None else key
+    want = STOCK_PROVENANCE.get(key)
+    cfg, sets = _sa_case(device, key) if key in OPTIMIZERS else (None, [])
+    planned_sets = list(sets)
+    got_sets = list(case.get("sets") or [])
     return {
+        "case_is_the_planned_one": key in OPTIMIZERS
+        and case.get("optimizer") == key
+        and case.get("config") == cfg
+        and got_sets[: len(planned_sets)] == planned_sets
+        and str(case.get("device", "")).split(":")[0] == device
+        and case.get("steps") == SA_STEPS,
         "stock_class_upstream": case.get("stock_classes") == ([".".join(want)] if want else []),
         "initial_weights_equal": bool(case["initial_weights_equal"]),
         "all_steps_accepted": accepted,
@@ -2317,13 +2453,24 @@ def _clip_ok(c: dict[str, Any]) -> dict[str, bool]:
     return out
 
 
-def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
+def _l4_run_ok(r: dict[str, Any], name: str | None = None) -> dict[str, bool]:
+    """C10 for one run. ``name``: the planned run (RV-0028 F3): the record must be that run (config, optimizer,
+    model), and the measurements its plan requires (count check for MoE / reference, routing telemetry for MoE,
+    SOAP counters for SOAP, bias updates and clip telemetry for the reference) must be there; nothing is chosen
+    from the record itself."""
+    plan = l4_run_plan(name) if name in L4_RUNS else None
     out = {
+        "run_is_the_planned_one": plan is not None
+        and r.get("config") == plan["config"]
+        and r.get("optimizer") == plan["optimizer"]
+        and r.get("model") == plan["model"],
         "evidence_pack": bool(r["evidence"]["ok"]),
         "final_checkpoint_finite": bool(r["final_checkpoint_finite"]["finite"]),
         "loss_finite_and_decreased": bool(r["loss"]["finite"] and r["loss"]["decreased"]),
     }
-    if r["routing_expect"] is not None or r["model"].startswith("moe") or "ref" in r["config"]:
+    family = plan["family"] if plan else ("moe" if r["model"].startswith("moe") else "dense")
+    opt = plan["optimizer"] if plan else r["optimizer"]
+    if family in ("moe", "ref") or r["routing_expect"] is not None:
         rr = r.get("routing_rows") or {}
         out["count_check_every_step"] = bool(
             r["routing_expect"] is not None
@@ -2331,10 +2478,17 @@ def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
             and rr.get("all_ok")
             and (rr.get("first"), rr.get("last")) == (1, L4_STEPS)
         )
-    if r["optimizer"] == "soap_eo_stock":
+    if family == "moe":
+        act = r.get("expert_activity") or {}
+        out["routing_telemetry_every_step"] = bool(
+            r.get("moe_layers")
+            and act.get("complete")
+            and (act.get("first"), act.get("last")) == (1, L4_STEPS)
+        )
+    if opt == "soap_eo_stock":
         # Dense: every expected matrix (independent rule), and no other, refreshed at each of the 200 steps;
         # common MoE: idle experts are not refreshed on their idle steps (soap_counts_routed_ok), >= 2 events each
-        is_moe = r["model"].startswith("moe")
+        is_moe = family == "moe"
         layers = r.get("moe_layers")
         sub = soap_counts_routed_ok(
             r.get("soap_refresh_counts") or {},
@@ -2351,12 +2505,12 @@ def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
             )
             and len(sub) == (5 if is_moe else 1)
             and all(sub.values())
+            and r.get("soap_counter_problems") == []
         )
-    if "bias_updates" in r:
-        out["bias_updated_every_successful_step"] = bool(r["bias_updates"]) and all(
-            b == L4_STEPS for b in r["bias_updates"]
-        )
-        out["clip_metrics_every_step"] = bool(r["clip_metrics_every_step"])
+    if family == "ref":
+        bu = r.get("bias_updates")
+        out["bias_updated_every_successful_step"] = bool(bu) and all(b == L4_STEPS for b in bu)
+        out["clip_metrics_every_step"] = bool(r.get("clip_metrics_every_step"))
     return out
 
 
@@ -2438,6 +2592,7 @@ def _l4_resume_ok(r: dict[str, Any]) -> dict[str, bool]:
             soap_counts_ok(sr["continuous"], want, RESUME_STEPS)
             and soap_counts_ok(sr["first"], want, RESUME_SPLIT)
             and soap_counts_ok(sr["resumed"], want, RESUME_STEPS)
+            and r.get("soap_counter_problems") == []
         )
     if r["routing_expect"] is not None or r.get("is_moe"):
         rr = r.get("routing_rows") or {}
@@ -2515,13 +2670,24 @@ def _expert_refresh_ok(r: dict[str, Any]) -> dict[str, bool]:
         "variants_complete": set(variants) == want,
         "layers_from_size_table": bool(layers) and len(layers) == expect.get("layers"),
     }
+    planned = {f"w{ranks}_mb{mb}": (ranks, mb) for ranks, mb in EXPERT_CASE[2]}
     for v, c in variants.items():
         ps = c.get("per_step") or {}
         rr = c.get("routing_rows") or {}
+        topo = c.get("topology") or {}
+        ranks, mb = planned.get(v, (None, None))
+        out[f"{v}/topology_as_planned"] = bool(
+            ranks is not None
+            and topo.get("run_world_size") == ranks
+            and topo.get("checkpoint_world_size") == ranks
+            and topo.get("checkpoint_rank_states") == ranks
+            and topo.get("microbatch_size") == mb
+        )
         out[f"{v}/counter_follows_tokens"] = bool(
             ps.get("steps") == EXPERT_STEPS
             and ps.get("table_shape_ok")
             and ps.get("n_mismatches", 1) == 0
+            and ps.get("n_counter_problems", 1) == 0
             and ps.get("matrices") == sorted(r.get("soap_expected") or [])
             and bool(r.get("soap_expected"))
         )
@@ -2553,19 +2719,27 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "shas": sorted(str(s) for s in shas),
         "arms": sorted(results),
     }
-    pt = (results.get("cpu_contracts") or {}).get("pytest") or {}
+    cc = results.get("cpu_contracts") or {}
+    pt = cc.get("pytest") or {}
+    col = cc.get("collected") or {}
+    req = col.get("required_present") or {}
     out["C1_contract_tests"] = {
         "pass": pt.get("returncode") == 0
-        and pt.get("tests", 0) > 0
+        and pt.get("tests") == CONTRACT_TEST_COUNT
+        and col.get("n") == CONTRACT_TEST_COUNT
+        and set(req) == set(REQUIRED_CONTRACT_TESTS)
+        and all(req.values())
         and pt.get("failures", 1) == 0
         and pt.get("errors", 1) == 0
         and pt.get("skipped", 1) == 0,
+        "expected_tests": CONTRACT_TEST_COUNT,
+        "collected": col,
         **pt,
     }
     sa = {}
     for arm, dev in (("stock_adapter_cpu", "cpu"), ("stock_adapter_l4", "cuda")):
         cases = (results.get(arm) or {}).get("cases") or {}
-        sa[arm] = {k: _sa_ok(v, dev) for k, v in cases.items()}
+        sa[arm] = {k: _sa_ok(v, dev, k) for k, v in cases.items()}
         sa[arm]["_complete"] = set(cases) == set(OPTIMIZERS)
     out["C2_stock_equals_adapter"] = {
         "pass": all(
@@ -2611,7 +2785,7 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "arms": lr,
     }
     runs = (results.get("l4_runs") or {}).get("runs") or {}
-    rv = {k: _l4_run_ok(r) for k, r in runs.items()}
+    rv = {k: _l4_run_ok(r, k) for k, r in runs.items()}
     out["C10_l4_runs"] = {
         "pass": set(runs) == set(L4_RUNS) and all(all(v.values()) for v in rv.values()),
         "runs": rv,

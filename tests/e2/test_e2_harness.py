@@ -522,6 +522,77 @@ def test_expert_refresh_arm_end_to_end_on_cpu_and_its_negative_control(tmp_path,
     assert all(m["got"] == 1 and m["want"] == 0 for m in bad["mismatches"])
 
 
+def test_contract_collection_ignores_pytest_addopts(tmp_path, monkeypatch):
+    """RV-0028 F1: PYTEST_ADDOPTS='-k ...' deselects almost the whole selection in an inherited environment; the
+    arm's collection (and run) drop every PYTEST_* variable, so the full design-commit count is collected with
+    both rev-1 regressions."""
+    import os
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k test_registered_names")
+    inherited = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+        + E.CONTRACT_TESTS,
+        check=False,
+        cwd=E.REPO,
+        capture_output=True,
+        text=True,
+        env=dict(os.environ),
+    )
+    partial = [x for x in inherited.stdout.splitlines() if "::" in x and not x.startswith(" ")]
+    assert 0 < len(partial) < E.CONTRACT_TEST_COUNT  # the control: the variable does deselect
+    assert "PYTEST_ADDOPTS" not in E.pytest_env()
+    nodes = E.collect_contract_tests(tmp_path / "log.txt")
+    assert len(nodes) == E.CONTRACT_TEST_COUNT, len(nodes)
+    assert all(t in nodes for t in E.REQUIRED_CONTRACT_TESTS)
+
+
+def _fake_checkpoint(monkeypatch, ranks):
+    """physopt.runtime.checkpoint readers replaced by rank states given as {rank: (Q_L names, scalars)}."""
+    import torch
+
+    from physopt.runtime import checkpoint
+
+    monkeypatch.setattr(
+        checkpoint, "read_manifest", lambda ck: {"rank_state": {str(r): {} for r in ranks}}
+    )
+
+    def load(ck, r):
+        names, scalars = ranks[r]
+        return {
+            "optimizer": {
+                "tensors": {f"opt/{n}/Q_L": torch.zeros(1) for n in names},
+                "scalars": scalars,
+            }
+        }
+
+    monkeypatch.setattr(checkpoint, "load_rank_state", load)
+
+
+def test_soap_refresh_counts_is_strict(monkeypatch):
+    """RV-0028 F6: a non-integral counter is never truncated, a matrix with SOAP state on two ranks is never
+    overwritten, a missing counter is not skipped silently; each is a recorded problem (or raises)."""
+    import torch
+
+    ok = {0: (["a"], {"a": {"step": 10}}), 1: (["b"], {"b": {"step": torch.tensor(10.0)}})}
+    _fake_checkpoint(monkeypatch, ok)
+    probs: list[str] = []
+    assert E.soap_refresh_counts(Path("step-000010"), probs) == {"a": 10, "b": 10} and probs == []
+    for ranks, needle in (
+        ({0: (["a"], {"a": {"step": 10.5}})}, "integral"),
+        ({0: (["a"], {"a": {"step": True}})}, "integral"),
+        ({0: (["a"], {})}, "integral"),
+        ({0: (["a"], {"a": {"step": 10}}), 1: (["a"], {"a": {"step": 0}})}, "ranks 0 and 1"),
+    ):
+        _fake_checkpoint(monkeypatch, ranks)
+        probs = []
+        E.soap_refresh_counts(Path("step-000010"), probs)
+        assert len(probs) == 1 and needle in probs[0], probs
+        with pytest.raises(RuntimeError, match=needle):
+            E.soap_refresh_counts(Path("step-000010"))
+
+
 def test_expert_activity_counts_idle_experts_and_requires_every_step(tmp_path):
     expect = {"k": 2, "layers": 2, "experts": 8}
 
