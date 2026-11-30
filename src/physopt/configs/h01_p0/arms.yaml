@@ -1,0 +1,91 @@
+experiment: E-0012
+hypothesis: H-0002
+plan: research/work/T-0025/plan.md (branch sr/T-0025; § 1-5); pilot on seeds 900-902 (RUN-0115, RUN-0116) only set the lr and lambda grids
+source: docs/start/H01_moe_dual_clock.md § 2 (state, update order), § 4 P0, § 5
+precision: FP64 numpy on CPU (no GPU)
+command: "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h01.run all --out $OUT --workers 4"
+system: >-
+  Per seed: x ~ N(0, I_16); 4 experts, y = T_e x + sigma eps (T_e 4x16, entries N(0, 1/16)); expert input h = R(t) x,
+  R(t) rotates a fixed random 2-D plane by omega per step; optimum W_e*(t) = T_e R(t)^T. 64 samples per step:
+  uniform = 16 per expert; burstB = expert (t div B) mod 4 gets all 64. 4096 steps, W0 = 0. Update order and
+  constants of docs/start/H01 § 2 (src/physopt/p0/h01/sim.py docstring): global-N gradient (cond: 1/n_e), global
+  clip 1, probe every 32 steps (32 fixed inputs per expert, fixed 32-dim projection), beta_ref 0.9, tau = nbar /
+  -log beta_ref (nbar 16), r = max(0.1, exp(-lam D)), beta2 0.95, eps 1e-8, wd 0, zero-token rule. All runs of a cell
+  read the same data stream (paired per seed).
+grid:
+  omega: [0.0, 0.002, 0.01]
+  sigma: [0.0, 0.1]
+  arrival: [uniform, burst4, burst16, burst64]
+  gnorm: [global, cond]
+  lr: "2.5e-4 * sqrt(2)^k, k = 0..20 (2.5e-4 .. 0.256)"
+  lambda: [3, 10, 30, 100, 300, 1000]
+arms:
+  - name: F
+    what: "fixed clock b = beta_ref, r = 1 (m, c decay by b on zero-token steps)"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: fixed, lam: 0, lr: "dev-selected per cell"}
+  - name: S
+    what: "sample clock b = exp(-n / tau), r = 1"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: sample, lam: 0, lr: "dev-selected per cell"}
+  - name: D
+    what: "drift only: fixed b, r = max(0.1, exp(-lambda* D))"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: fixed, lam: "lambda*", lr: "dev-selected per cell"}
+  - name: SD
+    what: "dual clock (tested method)"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: sample, lam: "lambda*", lr: "dev-selected per cell"}
+  - name: U
+    what: "utilization-amplitude control: F x Excitation Phi_PS (gamma 1, u_e = n_e / N; arXiv 2602.21798 eq. 7) on the update"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: fixed, excite: true, lr: "dev-selected per cell"}
+  - name: H
+    what: "effective-step-size control: S direction (own S state), per-step per-expert update norm of SD at the same lr (lockstep)"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: sample, lam: 0, mag_from: SD, lr: "SD's"}
+  - name: Hp
+    what: "converse: SD direction, per-step update norm of S (reported)"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: sample, lam: "lambda*", mag_from: S, lr: "S's"}
+  - name: C_lo
+    what: "null control, omega = 0 cells only: SD with D at probe steps = mean D the seed's probe measures at omega 0.002"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: sample, lam: "lambda*", dsrc: const, dconst_omega: 0.002, lr: "dev-selected per cell"}
+  - name: C_hi
+    what: "as C_lo with omega 0.01"
+    seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    split: synthetic
+    config: {clock: sample, lam: "lambda*", dsrc: const, dconst_omega: 0.01, lr: "dev-selected per cell"}
+tuning:
+  seeds: [1000, 1001, 1002, 1003, 1004]
+  lr: "per (cell, arm): min dev mean log CEL over the lr grid (C arms and D/SD at lambda*)"
+  lambda: "one lambda* per gnorm: min over the grid of the mean over the 12 P cells of SD's dev mean log CEL at its per-cell best lr"
+  eval: "lambda* only, every lr (sensitivity); gated values read at the dev-selected lr; selections at a grid end are listed as edge"
+metrics:
+  CEL: "primary: mean over steps 1024-4095 of the routed (online) excess sum_e (n_e / N) ||W_e - W_e*(t)||_F^2 / 4 before the update"
+  FE_r: "co-primary: final population excess (= expected independent-sample MSE - sigma^2) weighted by the routing of the last step"
+  reported: "FE_all (mean over the 4 experts), Monte-Carlo MSE on 4096 fresh samples, recovery curves (excess and update RMS by phase of the active window), update RMS, mean r, mean D, clip fraction"
+  statistic: "paired per seed: ratio = exp(mean over seeds of log(M_SD / M_X)) (pooled: log ratios first averaged over cells per seed); 95 % Student-t interval, df 19; cell class advantage (ratio <= 0.95 and hi < 1), harm (lo > 1), no_benefit (lo > 0.95), imprecise"
+criteria:
+  P: "the 12 burst cells with omega > 0 (gnorm global)"
+  G0: "omega 0: every probe D = 0 and SD == S, D == F bit-identical at every lr; uniform: S/F and SD/D relative difference < 1e-6, U == F; gated series finite (else check_code)"
+  G1: "omega 0 (8 cells): C_lo and C_hi vs S pooled CEL hi >= 1, and no omega-0 cell where a C arm is advantage"
+  G2: "over P: SD vs S pooled CEL ratio <= 0.95 and hi < 1; pooled FE_r hi < 1"
+  G3: "over P: SD vs U pooled CEL hi < 1"
+  G4: "cond variant (own tuning): SD vs S pooled CEL over its P ratio <= 0.95 and hi < 1"
+  STEP: "G2's CEL part holds and phi = mean ell(H vs S) / mean ell(SD vs S) (pooled over P, CEL) >= 0.5 (bootstrap CI reported)"
+  NOGAIN: "SD vs S pooled CEL lo > 0.95"
+  DOMINATED: "SD vs U pooled CEL lo > 1"
+  verdict: "check_code if not G0; challenged if STEP or not G1 or NOGAIN or DOMINATED (each named); supported if G1 and G2 and G3 and G4; else inconclusive. Scope: P cell classes are stated with the verdict; a gain confined to some arrivals narrows the claim to them"
+  reported_not_gated: "S1 uniform-drift SD vs S and by arrival / omega; S2 Hp share; S3 recovery curves; S4 SD vs S at a shared lr; S5 dev lambda curve; S6 D vs F, F vs S, SD vs F, H vs S, Hp vs S, SD vs H; S7 FE_all, MC MSE; S8 cond tables"
+stop_when: "the all command finished once (one retry in a fresh OUT for an infrastructure failure)"
+output: "fresh OUT under /home/yu/workspace/llm-opt-runs while running; copy summary.json, summary.md, selection.json, per_cell.csv, recovery.csv, dev_meta.json, eval_meta.json to research/work/T-0030/h01_p0/ (the per-cell npz stay under OUT)"
