@@ -29,6 +29,10 @@ def _all_runs():
             yield f"routing/{k}/w{ranks}_mb{mb}", cfg, E.steps_sets(cfg, s, E.ROUTE_STEPS)
     for k, (cfg, sets, _rule, _tight) in E.CLIP_CASES.items():
         yield f"clip/{k}", cfg, E.steps_sets(cfg, sets, E.CLIP_STEPS)
+    cfg, sets, variants = E.EXPERT_CASE
+    for ranks, mb in variants:
+        s = [*sets, f"runtime.microbatch_size={mb}", "protocol.checkpoint_every=1"]
+        yield f"expert_refresh/w{ranks}_mb{mb}", cfg, E.steps_sets(cfg, s, E.EXPERT_STEPS)
     for k, (cfg, sets) in E.L4_RESUME_ARMS.items():
         s = [*sets, f"protocol.checkpoint_every={E.RESUME_SPLIT}"]
         yield k, cfg, E.steps_sets(cfg, s, E.RESUME_STEPS)
@@ -109,6 +113,10 @@ def test_manifest_matches_the_code():
         assert c["checkpoint_every"] == E.RESUME_SPLIT
         assert c["inprocess"] == {"steps": E.RESUME_STEPS, "split": E.RESUME_SPLIT}
     assert sorted(by["l4_runs"]["config"]["runs"]) == sorted(E.L4_RUNS)
+    ex = by["expert_refresh_cpu"]["config"]
+    assert ex["file"] == E.EXPERT_CASE[0] and not E.EXPERT_CASE[1]
+    assert (ex["steps"], ex["checkpoint_every"]) == (E.EXPERT_STEPS, 1)
+    assert ex["variants"] == [f"w{r}_mb{m}" for r, m in E.EXPERT_CASE[2]]
     crit = set(man["criteria"]) - {"pass"}
     assert crit == {
         "C0_one_clean_commit",
@@ -122,4 +130,5 @@ def test_manifest_matches_the_code():
         "C8_clipping_rules",
         "C9_l4_resume",
         "C10_l4_runs",
+        "C11_expert_refresh_rule",
     }

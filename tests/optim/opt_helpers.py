@@ -676,6 +676,9 @@ def job_driver(env: DistEnv, config: str, root: str, backend: str) -> dict[str, 
     second = run_training(
         spec, env, root=root, ledger=ledger, resume=first.checkpoint, init_seed_offset=1
     )
+    # rank 0 alone writes the run's files at the end of run_training and the other ranks return without
+    # waiting for it: wait here before any rank reads them (on NFS rank 1 otherwise reads before the write)
+    env.barrier()
     manifest = json.loads((second.run_dir / "manifest.json").read_text())
     cost = json.loads((second.run_dir / "cost.json").read_text())
     return {

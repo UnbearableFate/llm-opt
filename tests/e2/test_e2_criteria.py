@@ -20,6 +20,57 @@ HASH = {"k": 2, "layers": 4, "experts": 8}
 TINY = {"k": 2, "layers": 1, "experts": 8}
 REF = {"k": 4, "layers": 5, "experts": 16}
 SOAP_DENSE = [f"model.layers.{i}.mlp.down_proj.weight" for i in range(3)]
+M67_LAYERS = [1, 3, 5, 7]
+SOAP_MOE_OTHER = ["model.layers.0.mlp.down_proj.weight", "model.layers.1.self_attn.q_proj.weight"]
+
+
+def _xname(layer, e, proj="up_proj"):
+    return f"model.layers.{layer}.mlp.experts.{e}.{proj}.weight"
+
+
+SOAP_MOE = SOAP_MOE_OTHER + [
+    _xname(lay, e, p)
+    for lay in M67_LAYERS
+    for e in range(8)
+    for p in ("gate_proj", "up_proj", "down_proj")
+]
+
+
+def _moe_soap(idle=None):
+    """Counters and routing telemetry of a common-MoE SOAP run: idle = {(layer, expert): idle steps}."""
+    idle = dict(idle or {})
+    counts = {n: E.L4_STEPS for n in SOAP_MOE}
+    for (lay, e), k in idle.items():
+        for p in ("gate_proj", "up_proj", "down_proj"):
+            counts[_xname(lay, e, p)] = E.L4_STEPS - k
+    per_layer = {f"L{lay}": sum(k for (x, _), k in idle.items() if x == lay) for lay in M67_LAYERS}
+    activity = {
+        "first": 1,
+        "last": E.L4_STEPS,
+        "complete": True,
+        "idle_expert_steps": per_layer,
+        "steps_with_idle_expert": {k: [5] for k, v in per_layer.items() if v},
+    }
+    return counts, activity
+
+
+def _expert_variant():
+    return {
+        "run": "/x",
+        "ranks": 1,
+        "per_step": {
+            "steps": E.EXPERT_STEPS,
+            "table_shape_ok": True,
+            "matrices": sorted(SOAP_MOE),
+            "idle_expert_steps": 13,
+            "active_expert_steps": 307,
+            "mismatches": [],
+            "n_mismatches": 0,
+        },
+        "routing_rows": _rows(1, E.EXPERT_STEPS),
+        "final_checkpoint_finite": _fin(),
+        "evidence": _ev(),
+    }
 
 
 def _ev(ok=True):
@@ -58,8 +109,15 @@ def _sa_steps(adapter=None, floor=None):
     ]
 
 
-def _sa_case():
-    return {"initial_weights_equal": True, "n_params": 20, "per_step": _sa_steps()}
+def _sa_case(opt="adamw_torch"):
+    want = E.STOCK_PROVENANCE.get(opt)
+    return {
+        "optimizer": opt,
+        "stock_classes": [".".join(want)] if want else [],
+        "initial_weights_equal": True,
+        "n_params": 20,
+        "per_step": _sa_steps(),
+    }
 
 
 def _group_case(opt="muon_eo_stock"):
@@ -341,7 +399,15 @@ def _l4_run(name):
     }
     if expect is not None:
         r["routing_rows"] = _rows(1, E.L4_STEPS)
-    if opt == "soap_eo_stock":
+    r["moe_layers"] = M67_LAYERS if "m67" in name else None
+    if "m67" in name:
+        r["expert_activity"] = _moe_soap()[1]
+    if opt == "soap_eo_stock" and "m67" in name:
+        # learned top-2: two experts idle on some steps (their counters short by exactly that)
+        idle = {(1, 2): 3, (7, 5): 28} if "top2" in name else {}
+        r["soap_expected"] = SOAP_MOE
+        r["soap_refresh_counts"], r["expert_activity"] = _moe_soap(idle)
+    elif opt == "soap_eo_stock":
         r["soap_expected"] = SOAP_DENSE
         r["soap_refresh_counts"] = {n: E.L4_STEPS for n in SOAP_DENSE}
     if "ref" in name:
@@ -360,7 +426,7 @@ def good():
         "returncode": 0,
     }
     for arm in ("stock_adapter_cpu", "stock_adapter_l4"):
-        res[arm]["cases"] = {k: _sa_case() for k in E.OPTIMIZERS}
+        res[arm]["cases"] = {k: _sa_case(k) for k in E.OPTIMIZERS}
     res["grouping"]["cases"] = {
         k: _group_case(k.split("/")[1].split(":")[0]) for k in E.GROUP_CASES
     }
@@ -392,6 +458,12 @@ def good():
     res["l4_resume_dense_soap_det"].update(_l4_resume(True))
     res["l4_resume_m67_hash_muon_det"].update(_l4_resume(False))
     res["l4_runs"]["runs"] = {k: _l4_run(k) for k in E.L4_RUNS}
+    res["expert_refresh_cpu"].update(
+        routing_expect={"k": 2, "layers": 2, "experts": 8},
+        moe_layers=[1, 3],
+        soap_expected=sorted(SOAP_MOE),
+        variants={f"w{r}_mb{m}": _expert_variant() for r, m in E.EXPERT_CASE[2]},
+    )
     return res
 
 
@@ -428,6 +500,17 @@ CASES = {
     "a skipped contract test": (
         lambda r: r["cpu_contracts"]["pytest"].update(skipped=1),
         "C1_contract_tests",
+    ),
+    # C2: the stock side must construct the upstream class itself (E-0009@2)
+    "stock side built another EO class": (
+        lambda r: r["stock_adapter_cpu"]["cases"]["soap_eo_stock"].update(
+            stock_classes=["emerging_optimizers.shampoo.shampoo.Shampoo"]
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "stock class not recorded": (
+        lambda r: r["stock_adapter_l4"]["cases"]["muon_eo_stock"].pop("stock_classes"),
+        "C2_stock_equals_adapter",
     ),
     # C2 (RV-0026 F8)
     "cpu stock differs at one step": (
@@ -833,6 +916,132 @@ CASES = {
         ),
         "C9_l4_resume",
     ),
+    # C10, learned routing (E-0009@2): counters follow the idle experts of the routing telemetry
+    "top2 expert counter short without idle telemetry": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"]["expert_activity"][
+            "idle_expert_steps"
+        ].update(L1=0),
+        "C10_l4_runs",
+    ),
+    "top2 idle telemetry without a short counter": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"]["expert_activity"][
+            "idle_expert_steps"
+        ].update(L3=4),
+        "C10_l4_runs",
+    ),
+    "shortfall moved to another layer": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"]["soap_refresh_counts"].update(
+            {_xname(3, 2, p): E.L4_STEPS - 3 for p in ("gate_proj", "up_proj", "down_proj")}
+            | {_xname(1, 2, p): E.L4_STEPS for p in ("gate_proj", "up_proj", "down_proj")}
+        ),
+        "C10_l4_runs",
+    ),
+    "projections of one expert disagree": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"]["soap_refresh_counts"].update(
+            {_xname(7, 5, "down_proj"): E.L4_STEPS - 27}
+        ),
+        "C10_l4_runs",
+    ),
+    "non-expert matrix short on a MoE run": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"]["soap_refresh_counts"].update(
+            {SOAP_MOE_OTHER[1]: E.L4_STEPS - 1}
+        ),
+        "C10_l4_runs",
+    ),
+    "hash expert short with no idle step": (
+        lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"]["soap_refresh_counts"].update(
+            {_xname(5, 0, p): E.L4_STEPS - 1 for p in ("gate_proj", "up_proj", "down_proj")}
+        ),
+        "C10_l4_runs",
+    ),
+    "an expert with fewer than two refresh events": (
+        lambda r: r["l4_runs"]["runs"].update(
+            m67_top2_soap_eo_stock={
+                **r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"],
+                **dict(
+                    zip(
+                        ("soap_refresh_counts", "expert_activity"),
+                        _moe_soap({(1, 2): E.L4_STEPS - 1}),
+                        strict=True,
+                    )
+                ),
+            }
+        ),
+        "C10_l4_runs",
+    ),
+    "routing telemetry incomplete": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"]["expert_activity"].update(
+            complete=False
+        ),
+        "C10_l4_runs",
+    ),
+    "routing telemetry missing": (
+        lambda r: r["l4_runs"]["runs"]["m67_top2_soap_eo_stock"].pop("expert_activity"),
+        "C10_l4_runs",
+    ),
+    "moe layers not recorded": (
+        lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"].update(moe_layers=None),
+        "C10_l4_runs",
+    ),
+    "moe expert matrix missing from counters": (
+        lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"]["soap_refresh_counts"].pop(
+            _xname(3, 7, "gate_proj")
+        ),
+        "C10_l4_runs",
+    ),
+    # C11: the per-step, per-expert rule on CPU
+    "expert counter advanced on an idle step": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w2_mb2"]["per_step"].update(
+            n_mismatches=1, mismatches=[{"step": 9, "name": _xname(3, 1), "got": 1, "want": 0}]
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "no idle expert seen": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w1_mb2"]["per_step"].update(
+            idle_expert_steps=0
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh variant missing": (
+        lambda r: r["expert_refresh_cpu"]["variants"].pop("w2_mb2"),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh matrix set differs": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w1_mb2"]["per_step"].update(
+            matrices=sorted(SOAP_MOE)[1:]
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh run short": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w1_mb2"]["per_step"].update(steps=10),
+        "C11_expert_refresh_rule",
+    ),
+    "expert table shape wrong": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w2_mb2"]["per_step"].update(
+            table_shape_ok=False
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh count check failed": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w2_mb2"]["routing_rows"].update(
+            all_ok=False
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh checkpoint not finite": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w1_mb2"].update(
+            final_checkpoint_finite=_fin(False)
+        ),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh evidence incomplete": (
+        lambda r: r["expert_refresh_cpu"]["variants"]["w1_mb2"].update(evidence=_ev(False)),
+        "C11_expert_refresh_rule",
+    ),
+    "expert refresh layers not from the size table": (
+        lambda r: r["expert_refresh_cpu"].update(moe_layers=[1]),
+        "C11_expert_refresh_rule",
+    ),
     # C10 (F3, F6)
     "soap refresh count wrong": (
         lambda r: r["l4_runs"]["runs"]["dense110m_soap_eo_stock"].update(
@@ -842,7 +1051,7 @@ CASES = {
     ),
     "one surviving soap matrix": (
         lambda r: r["l4_runs"]["runs"]["m67_hash_soap_eo_stock"].update(
-            soap_refresh_counts={SOAP_DENSE[0]: E.L4_STEPS}
+            soap_refresh_counts={SOAP_MOE[0]: E.L4_STEPS}
         ),
         "C10_l4_runs",
     ),
@@ -884,6 +1093,25 @@ def test_missing_arm_fails_c0_and_its_criterion():
     r.pop("recipes")
     c = E.criteria(r)
     assert not c["C0_one_clean_commit"]["pass"] and not c["C4_recipes_apart"]["pass"]
+
+
+def test_missing_expert_refresh_arm_fails_c0_and_c11():
+    r = good()
+    r.pop("expert_refresh_cpu")
+    c = E.criteria(r)
+    assert not c["C0_one_clean_commit"]["pass"] and not c["C11_expert_refresh_rule"]["pass"]
+
+
+def test_learned_routing_shortfall_is_reported_per_run():
+    rep = E.report(good())["idle_experts"]
+    assert rep["m67_top2_soap_eo_stock"]["idle_expert_steps"] == {
+        "L1": 3,
+        "L3": 0,
+        "L5": 0,
+        "L7": 28,
+    }
+    assert rep["m67_top2_soap_eo_stock"]["last_step_with_idle_expert"] == 5
+    assert rep["m67_hash_adamw_torch"]["last_step_with_idle_expert"] is None
 
 
 def test_l4_resume_drift_after_the_split_is_reported_not_judged():

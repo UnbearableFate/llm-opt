@@ -28,6 +28,32 @@ def test_stock_vs_adapter_is_bitwise_on_cpu(name):
         assert s["adapter_vs_stock"]["n"] > r["n_params"]  # optimizer state compared too
 
 
+def test_stock_classes_are_the_upstream_classes_and_a_wrong_mapping_fails():
+    """The stock side takes the adapter's EO_CLASSES (only eo_adapter.py imports EO) but checks each class
+    against the upstream module that defines it: a mapping to another EO class, or a subclass, is refused."""
+    from physopt.optim import eo_adapter
+
+    got = E._stock_classes()
+    assert set(got) == set(E.STOCK_PROVENANCE)
+    for name, cls in got.items():
+        assert E.stock_provenance(cls)["class"] == ".".join(E.STOCK_PROVENANCE[name])
+        assert "emerging_optimizers" in str(E.stock_provenance(cls)["file"])
+    swapped = {**eo_adapter.EO_CLASSES, "soap_eo_stock": eo_adapter.EO_CLASSES["shampoo_eo_stock"]}
+    with pytest.raises(RuntimeError, match="soap_eo_stock"):
+        E._stock_classes(swapped)
+    sub = type("SOAP", (eo_adapter.EO_CLASSES["soap_eo_stock"],), {})
+    sub.__module__ = "emerging_optimizers.legacy_soap.soap"  # a look-alike subclass
+    with pytest.raises(RuntimeError, match="soap_eo_stock"):
+        E._stock_classes({**eo_adapter.EO_CLASSES, "soap_eo_stock": sub})
+
+
+def test_stock_vs_adapter_records_the_stock_class():
+    cfg, sets = E._sa_case("cpu", "kl_soap_v3_eo_stock")
+    r = E.stock_vs_adapter(cfg, sets, 1)
+    assert r["stock_classes"] == ["emerging_optimizers.shampoo.soap_v3.KlSoapV3"]
+    assert E._sa_ok({**r, "per_step": r["per_step"] * E.SA_STEPS}, "cpu")["stock_class_upstream"]
+
+
 def test_stock_vs_adapter_detects_a_wrong_stock_lr(monkeypatch):
     """Negative control: a stock side whose matrix LR is off by 1e-6 (relative) is reported as different."""
     real = E.stock_optimizers
@@ -470,6 +496,63 @@ def test_l4_runs_arm_end_to_end_on_cpu(tmp_path, monkeypatch):
     ok = E._l4_run_ok(r)
     assert ok["count_check_every_step"] and ok["soap_refresh_events"], (ok, r["routing_rows"])
     assert "contended" in r["gpu"]
+
+
+def test_expert_refresh_arm_end_to_end_on_cpu_and_its_negative_control(tmp_path, monkeypatch):
+    """The arm as run (20 steps, 1 process and 2 ranks): idle experts occur on the tiny learned top-2 model, each
+    expert projection's SOAP counter follows its expert's tokens step by step, and C11 accepts the result.
+    Negative control: counters that advance on every step regardless of tokens are caught step by step."""
+    res = E.run_arm("expert_refresh_cpu", tmp_path / "out", tmp_path / "runs")
+    ok = E._expert_refresh_ok(res)
+    assert all(ok.values()), ok
+    w1 = res["variants"]["w1_mb2"]
+    assert w1["per_step"]["idle_expert_steps"] > 0 and w1["per_step"]["n_mismatches"] == 0
+
+    real = E.soap_refresh_counts
+
+    def always(ck):  # a counter that ignores routing: every matrix advanced at every step
+        step = int(Path(ck).name.split("-")[1])
+        return {k: step for k in real(ck)}
+
+    monkeypatch.setattr(E, "soap_refresh_counts", always)
+    bad = E.expert_refresh_steps(
+        Path(w1["run"]), E.EXPERT_STEPS, res["moe_layers"], res["routing_expect"]["experts"]
+    )
+    assert bad["n_mismatches"] == 3 * w1["per_step"]["idle_expert_steps"], bad["n_mismatches"]
+    assert all(m["got"] == 1 and m["want"] == 0 for m in bad["mismatches"])
+
+
+def test_expert_activity_counts_idle_experts_and_requires_every_step(tmp_path):
+    expect = {"k": 2, "layers": 2, "experts": 8}
+
+    def write(rows):
+        d = tmp_path / f"r{len(list(tmp_path.iterdir()))}"
+        d.mkdir()
+        (d / "events.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in [{"event": "recipe_identity", "step": 0}, *rows])
+            + "\n"
+        )
+        return d
+
+    def row(step, a1, a3):
+        return {
+            "event": "moe_routing",
+            "step": step,
+            "metrics": {"moe/L1/experts_active": a1, "moe/L3/experts_active": a3, "moe/L1/x": 1.0},
+        }
+
+    a = E.expert_activity(
+        write([row(1, 8.0, 8.0), row(2, 6.0, 8.0), row(3, 8.0, 7.0)]), 1, 3, expect
+    )
+    assert a["complete"] and a["idle_expert_steps"] == {"L1": 2, "L3": 1}
+    assert a["steps_with_idle_expert"] == {"L1": [2], "L3": [3]}
+    assert not E.expert_activity(write([row(1, 8.0, 8.0), row(3, 8.0, 8.0)]), 1, 3, expect)[
+        "complete"
+    ]
+    one_layer = {"event": "moe_routing", "step": 2, "metrics": {"moe/L1/experts_active": 8.0}}
+    assert not E.expert_activity(write([row(1, 8.0, 8.0), one_layer]), 1, 2, expect)["complete"]
+    assert not E.expert_activity(write([row(1, 7.5, 8.0)]), 1, 1, expect)["complete"]
+    assert not E.expert_activity(write([row(1, 9.0, 8.0)]), 1, 1, expect)["complete"]
 
 
 def _two_saves(tmp_path, cfg, between):

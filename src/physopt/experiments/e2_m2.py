@@ -20,13 +20,17 @@ Arms (manifest ``src/physopt/configs/e2/arms.yaml``; every run starts from one c
                          identical at every step; sum_e n_e = k N at every step.
 * ``clipping``           the two clipping rules checked against an independent recomputation from pre-clip
                          gradients: common MoE (one global norm) and reference (one norm per optimizer unit).
+* ``expert_refresh_cpu`` tiny MoE, learned top-2 x EO SOAP, 1 process and 2 ranks, checkpoint every step: an
+                         expert matrix's SOAP refresh counter advances on a step exactly when that expert received a
+                         token (committed expert-count table), every other matrix on every step.
 * ``l4_resume_dense_soap_det`` / ``l4_resume_m67_hash_muon_det``  L4, deterministic algorithms, 2 repeats of 100
                          steps + 50 + resume 50 (SOAP eigenbasis state crosses the split; MoE module state): exact
                          restore at the split (saved state, cold-process reload, in-process continuation); the
                          cross-process drift after the split is reported.
 * ``l4_runs``            L4, 200 steps each: Dense 42M / 110M and M67 hash / top-2 x {AdamW, Muon, SOAP}, and the
                          reference tier kaggle_t4 x {AdamW, EO Muon}: evidence pack, finite decreasing loss,
-                         per-step count check, SOAP refresh events, bias updates; throughput / memory reported.
+                         per-step count check, SOAP refresh events (learned routing: an idle expert is not
+                         refreshed on that step), bias updates; throughput / memory reported.
 
 ``python -m physopt.experiments.e2_m2 run-arm --arm NAME --out DIR`` runs one arm and writes
 ``DIR/NAME/result.json``; ``summarize --out DIR`` applies :func:`criteria` (fixed before the runs) to all
@@ -74,6 +78,8 @@ SA_STEPS = 20
 OWNER_STEPS, OWNER_SPLIT = 10, 5
 ROUTE_STEPS = 10
 CLIP_STEPS = 10
+EXPERT_STEPS = 20
+MIN_REFRESH_EVENTS = 2  # H00 section 10 M2: a single-GPU run covers at least two refresh events
 L4_STEPS, TIMING_SKIP = 200, 20
 RESUME_STEPS, RESUME_SPLIT = 100, 50
 GPU_SAMPLE_SECONDS = 2.0  # nvidia-smi sampling interval while an L4 run is in flight (contention)
@@ -225,6 +231,12 @@ ROUTE_CASES: dict[str, tuple[str, list[str], list[tuple[int, int]]]] = {
         [(1, 2), (2, 2)],
     ),
 }
+# learned top-2 x EO SOAP on the tiny MoE (idle experts occur within 20 steps): (config, overrides, [(ranks, mb)])
+EXPERT_CASE: tuple[str, list[str], list[tuple[int, int]]] = (
+    ready("cpu_moe_tiny32k_top2_soap_eo_stock"),
+    [],
+    [(1, 2), (2, 2)],
+)
 # name -> (config, overrides, rule, the unit whose threshold is set tight: it must bind on some step)
 CLIP_CASES: dict[str, tuple[str, list[str], str, str]] = {
     "common_hash_adamw_torch": (ready("cpu_moe_tiny32k_hash_adamw_torch"), [], "global", "global"),
@@ -292,6 +304,7 @@ ARMS: dict[str, dict[str, Any]] = {
     "owner_resume_w2": {"kind": "owner_resume"},
     "routing_counts": {"kind": "routing"},
     "clipping": {"kind": "clip"},
+    "expert_refresh_cpu": {"kind": "expert_refresh"},
     "stock_adapter_l4": {"kind": "stock_adapter", "device": "cuda"},
     "l4_resume_dense_soap_det": {"kind": "l4_resume"},
     "l4_resume_m67_hash_muon_det": {"kind": "l4_resume"},
@@ -511,6 +524,160 @@ def expected_soap_matrices(spec) -> list[str]:
 def soap_counts_ok(counts: dict[str, int], expected: list[str], n: int) -> bool:
     """Every expected matrix, and no other, has been refreshed exactly ``n`` times."""
     return bool(expected) and counts == {name: n for name in expected}
+
+
+_EXPERT_MATRIX = re.compile(r"^model\.layers\.(\d+)\.mlp\.experts\.(\d+)\.[a-z_]+\.weight$")
+
+
+def expert_of(name: str) -> tuple[int, int] | None:
+    """(model layer, expert) of a common-MoE expert projection, None for any other parameter."""
+    m = _EXPERT_MATRIX.match(name)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def moe_layer_numbers(spec) -> list[int] | None:
+    """Model layer numbers of the routed layers, in the order of the expert-count table's rows (size table)."""
+    from physopt.experiments import models as model_registry
+
+    m = model_registry.MOE_MODELS.get(spec.model.name)
+    return [int(x) for x in m.moe_layers()] if m is not None else None
+
+
+def expert_activity(run_dir: Path, first: int, last: int, expect: dict[str, int]) -> dict[str, Any]:
+    """Per routed layer, from the per-step routing telemetry (``moe_routing`` events, computed from the step's
+    committed expert counts): the number of (step, expert) pairs with no token over steps ``first..last``, and the
+    steps that had one. ``complete``: exactly one event per step, each with ``experts_active`` (an integer in
+    [0, experts]) for every routed layer."""
+    ev = [json.loads(x) for x in (run_dir / "events.jsonl").read_text().splitlines() if x]
+    rows = [e for e in ev if e.get("event") == "moe_routing" and first <= int(e["step"]) <= last]
+    steps = [int(e["step"]) for e in rows]
+    complete = sorted(steps) == list(range(first, last + 1))
+    idle: dict[str, int] = {}
+    idle_steps: dict[str, list[int]] = {}
+    for e in rows:
+        act = {
+            k.split("/")[1]: v
+            for k, v in (e.get("metrics") or {}).items()
+            if k.endswith("/experts_active")
+        }
+        if len(act) != expect["layers"]:
+            complete = False
+        for layer, v in act.items():
+            if not isinstance(v, (int, float)) or v != int(v) or not 0 <= v <= expect["experts"]:
+                complete = False
+                continue
+            n_idle = expect["experts"] - int(v)
+            idle[layer] = idle.get(layer, 0) + n_idle
+            if n_idle:
+                idle_steps.setdefault(layer, []).append(int(e["step"]))
+    return {
+        "first": first,
+        "last": last,
+        "complete": complete,
+        "idle_expert_steps": idle,
+        "steps_with_idle_expert": idle_steps,
+    }
+
+
+def soap_counts_routed_ok(
+    counts: dict[str, int],
+    expected: list[str],
+    n: int,
+    activity: dict[str, Any] | None,
+    layers: list[int] | None,
+    experts: int | None,
+) -> dict[str, bool]:
+    """SOAP refresh counters of a common-MoE run (an expert with no token on a step has no gradient, so stock SOAP
+    does not touch it on that step). Every expected matrix and no other has a counter; every non-expert matrix
+    ``n``; the projections of one expert share one counter; per routed layer the counters' total shortfall
+    from ``n`` (one projection per expert) equals that layer's idle (step, expert) pairs in the routing telemetry;
+    every counter >= MIN_REFRESH_EVENTS. A Dense run (no layers) needs every counter = ``n``."""
+    if layers is None:
+        return {"matrices": soap_counts_ok(counts, expected, n)}
+    by_expert: dict[tuple[int, int], set[int]] = {}
+    other_ok = True
+    for name in expected:
+        c = counts.get(name)
+        ex = expert_of(name)
+        if ex is None:
+            other_ok = other_ok and c == n
+        elif c is not None:
+            by_expert.setdefault(ex, set()).add(int(c))
+    want_experts = {(lay, e) for lay in layers for e in range(experts or 0)}
+    shared = set(by_expert) == want_experts and all(len(v) == 1 for v in by_expert.values())
+    act = activity or {}
+    idle = act.get("idle_expert_steps") or {}
+    shortfall_ok = (
+        bool(act.get("complete"))
+        and shared
+        and set(idle) == {f"L{lay}" for lay in layers}
+        and all(
+            sum(n - next(iter(by_expert[(lay, e)])) for e in range(experts or 0)) == idle[f"L{lay}"]
+            for lay in layers
+        )
+    )
+    values = [int(c) for c in counts.values()]
+    return {
+        "matrices": bool(expected) and set(counts) == set(expected),
+        "non_expert_every_step": other_ok,
+        "one_counter_per_expert": shared,
+        "shortfall_equals_idle_expert_steps": shortfall_ok,
+        "at_least_two_refresh_events": bool(values)
+        and min(values) >= MIN_REFRESH_EVENTS
+        and max(values) <= n,
+    }
+
+
+def expert_refresh_steps(
+    run_dir: Path, steps: int, layers: list[int], experts: int
+) -> dict[str, Any]:
+    """Per step ``t`` of a run checkpointed at every step: each SOAP counter's increment from ``t-1`` to ``t``
+    against the committed expert-count table's increment (module ``exposure``, rows = ``layers``): an expert
+    projection advances by 1 when its expert received a token on ``t`` and by 0 when it received none; every other
+    matrix by 1. Counts the idle and active (step, expert) pairs seen."""
+    prev_c: dict[str, int] | None = None
+    prev_t = None
+    mismatches: list[dict[str, Any]] = []
+    idle = active = 0
+    names: set[str] | None = None
+    shape_ok = True
+    for st in range(1, steps + 1):
+        ck = step_checkpoint(run_dir, st)
+        c = soap_refresh_counts(ck)
+        tabs = list(module_tensors(ck, "exposure").values())
+        if len(tabs) != 1 or tuple(tabs[0].shape) != (len(layers), experts):
+            shape_ok = False
+            break
+        t = tabs[0]
+        inc = t if prev_t is None else t - prev_t
+        names = set(c) if names is None else names
+        if set(c) != names:
+            mismatches.append({"step": st, "name": "<matrix set changed>"})
+        for lay_i, lay in enumerate(layers):
+            for e in range(experts):
+                if float(inc[lay_i, e]) > 0:
+                    active += 1
+                else:
+                    idle += 1
+        for name, v in sorted(c.items()):
+            ex = expert_of(name)
+            if ex is not None and ex[0] not in layers:
+                mismatches.append({"step": st, "name": name, "reason": "not a routed layer"})
+                continue
+            want = 1 if ex is None else int(float(inc[layers.index(ex[0]), ex[1]]) > 0)
+            got = v - (0 if prev_c is None else prev_c.get(name, 0))
+            if got != want:
+                mismatches.append({"step": st, "name": name, "got": got, "want": want})
+        prev_c, prev_t = c, t
+    return {
+        "steps": steps,
+        "table_shape_ok": shape_ok,
+        "matrices": sorted(names or []),
+        "idle_expert_steps": idle,
+        "active_expert_steps": active,
+        "mismatches": mismatches[:50],
+        "n_mismatches": len(mismatches),
+    }
 
 
 def routing_expectation(spec) -> dict[str, int] | None:
@@ -758,19 +925,55 @@ def assemble_spec(config: str, sets: list[str], device: str | None = None, sourc
 # ---------------------------------------------------------------------------------------------
 # stock vs adapter (protected)
 # ---------------------------------------------------------------------------------------------
-def _stock_classes() -> dict[str, Any]:
-    # directly from upstream: the stock side must not go through physopt.optim
-    from emerging_optimizers.legacy_soap import SOAP
-    from emerging_optimizers.orthogonalized_optimizers import Muon
-    from emerging_optimizers.shampoo import KlShampoo, KlSoapV3, Shampoo
+# registry name -> (upstream module that defines the class, class name), written here independently of the
+# adapter's mapping. Only optim/eo_adapter.py imports Emerging-Optimizers (T-0005 contract test), so the class
+# objects are taken from eo_adapter.EO_CLASSES and must be exactly the class that upstream module defines (not a
+# subclass, wrapper or another EO class): a wrong entry in the adapter's mapping fails here.
+STOCK_PROVENANCE: dict[str, tuple[str, str]] = {
+    "muon_eo_stock": ("emerging_optimizers.orthogonalized_optimizers.muon", "Muon"),
+    "soap_eo_stock": ("emerging_optimizers.legacy_soap.soap", "SOAP"),
+    "shampoo_eo_stock": ("emerging_optimizers.shampoo.shampoo", "Shampoo"),
+    "kl_shampoo_eo_stock": ("emerging_optimizers.shampoo.shampoo", "KlShampoo"),
+    "kl_soap_v3_eo_stock": ("emerging_optimizers.shampoo.soap_v3", "KlSoapV3"),
+}
 
+
+def stock_provenance(cls: Any) -> dict[str, Any]:
+    """Where a class object comes from: defining module, qualified name, the module's file."""
+    import sys
+
+    mod = sys.modules.get(getattr(cls, "__module__", ""))
     return {
-        "muon_eo_stock": Muon,
-        "soap_eo_stock": SOAP,
-        "shampoo_eo_stock": Shampoo,
-        "kl_shampoo_eo_stock": KlShampoo,
-        "kl_soap_v3_eo_stock": KlSoapV3,
+        "class": f"{getattr(cls, '__module__', '?')}.{getattr(cls, '__qualname__', '?')}",
+        "file": getattr(mod, "__file__", None),
     }
+
+
+def _stock_classes(source: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The upstream EO classes for the stock side: the adapter's EO_CLASSES entries, each checked against
+    STOCK_PROVENANCE (``source`` replaces the mapping in tests)."""
+    import sys
+
+    if source is None:
+        from physopt.optim import eo_adapter
+
+        source = eo_adapter.EO_CLASSES
+    out: dict[str, Any] = {}
+    for name, (mod, qual) in STOCK_PROVENANCE.items():
+        cls = source.get(name)
+        defined = sys.modules.get(mod)
+        if (
+            cls is None
+            or getattr(cls, "__module__", None) != mod
+            or getattr(cls, "__qualname__", None) != qual
+            or defined is None
+            or getattr(defined, qual, None) is not cls
+        ):
+            raise RuntimeError(
+                f"stock class for {name!r} is {cls!r}, not {mod}.{qual} as defined upstream"
+            )
+        out[name] = cls
+    return out
 
 
 def stock_optimizers(spec, adapter) -> list[tuple[Any, float]]:
@@ -915,6 +1118,8 @@ def stock_vs_adapter(config: str, sets: list[str], steps: int) -> dict[str, Any]
     Runner's post-clip gradients and its LR are handed to two copies of the model updated by the upstream
     classes constructed directly (stock and stock floor). After each step, parameters and every optimizer
     state tensor / scalar of adapter vs stock and stock vs stock floor are compared."""
+    import torch
+
     from physopt.experiments import assemble
 
     sets = steps_sets(config, sets, steps)
@@ -976,10 +1181,15 @@ def stock_vs_adapter(config: str, sets: list[str], steps: int) -> dict[str, Any]
             }
         )
     n_params = len(adapter.params)
+    stock_eo = [
+        stock_provenance(type(opt)) for opt, _ in sides[0][1] if type(opt) is not torch.optim.AdamW
+    ]  # the EO class(es) the stock side constructed directly (none for adamw_torch)
     return {
         "config": config,
         "sets": sets,
         "optimizer": spec.optimizer.name,
+        "stock_classes": sorted(p["class"] for p in stock_eo),
+        "stock_files": sorted(str(p["file"]) for p in stock_eo),
         "model": spec.model.name,
         "device": str(env.device),
         "steps": steps,
@@ -1731,6 +1941,34 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
                 },
             }
 
+    elif kind == "expert_refresh":
+        cfg, sets, variants = EXPERT_CASE
+        spec = load_spec(cfg, sets)
+        expect = routing_expectation(spec)
+        layers = moe_layer_numbers(spec)
+        assert expect is not None and layers is not None and len(layers) == expect["layers"]
+        res["routing_expect"] = expect
+        res["moe_layers"] = layers
+        res["soap_expected"] = expected_soap_matrices(spec)
+        res["variants"] = {}
+        for ranks, mb in variants:
+            s = steps_sets(
+                cfg,
+                [*sets, f"runtime.microbatch_size={mb}", "protocol.checkpoint_every=1"],
+                EXPERT_STEPS,
+            )
+            d = train(cfg, ranks, runs / f"w{ranks}_mb{mb}", log, s)
+            res["variants"][f"w{ranks}_mb{mb}"] = {
+                "run": str(d),
+                "ranks": ranks,
+                "per_step": expert_refresh_steps(d, EXPERT_STEPS, layers, expect["experts"]),
+                "routing_rows": routing_rows_ok(d, 1, EXPERT_STEPS, expect),
+                "final_checkpoint_finite": checkpoint_finite(step_checkpoint(d, EXPERT_STEPS)),
+                "evidence": e1.evidence_check(
+                    d, resumed=False, last=EXPERT_STEPS, commit=sha, gpu=False
+                ),
+            }
+
     elif kind == "clip":
         res["cases"] = {
             k: {**clip_check(c, s, rule, CLIP_STEPS), "tight_unit": tight}
@@ -1900,6 +2138,10 @@ def run_arm(name: str, out: Path, runs_root: Path) -> dict[str, Any]:
             }
             if expect is not None:
                 rec["routing_rows"] = routing_rows_ok(d, 1, L4_STEPS, expect)
+            layers = moe_layer_numbers(spec)
+            rec["moe_layers"] = layers
+            if layers is not None:  # common MoE: idle experts per layer from the routing telemetry
+                rec["expert_activity"] = expert_activity(d, 1, L4_STEPS, expect)
             if spec.optimizer.name == "soap_eo_stock":
                 rec["soap_expected"] = soap_expected
                 rec["soap_refresh_counts"] = soap_refresh_counts(ck)
@@ -1944,7 +2186,9 @@ def _sa_ok(case: dict[str, Any], device: str) -> dict[str, Any]:
             )
             for s in steps
         )
+    want = STOCK_PROVENANCE.get(case.get("optimizer"))
     return {
+        "stock_class_upstream": case.get("stock_classes") == ([".".join(want)] if want else []),
         "initial_weights_equal": bool(case["initial_weights_equal"]),
         "all_steps_accepted": accepted,
         "params_and_state_compared": covered,
@@ -2088,9 +2332,25 @@ def _l4_run_ok(r: dict[str, Any]) -> dict[str, bool]:
             and (rr.get("first"), rr.get("last")) == (1, L4_STEPS)
         )
     if r["optimizer"] == "soap_eo_stock":
-        # every expected matrix (independent rule), and no other, refreshed at each of the 200 steps
-        out["soap_refresh_events"] = soap_counts_ok(
-            r.get("soap_refresh_counts") or {}, r.get("soap_expected") or [], L4_STEPS
+        # Dense: every expected matrix (independent rule), and no other, refreshed at each of the 200 steps;
+        # common MoE: idle experts are not refreshed on their idle steps (soap_counts_routed_ok), >= 2 events each
+        is_moe = r["model"].startswith("moe")
+        layers = r.get("moe_layers")
+        sub = soap_counts_routed_ok(
+            r.get("soap_refresh_counts") or {},
+            r.get("soap_expected") or [],
+            L4_STEPS,
+            r.get("expert_activity"),
+            layers,
+            (r.get("routing_expect") or {}).get("experts"),
+        )
+        out["soap_refresh_events"] = (
+            (
+                not is_moe
+                or (bool(layers) and len(layers) == (r.get("routing_expect") or {}).get("layers"))
+            )
+            and len(sub) == (5 if is_moe else 1)
+            and all(sub.values())
         )
     if "bias_updates" in r:
         out["bias_updated_every_successful_step"] = bool(r["bias_updates"]) and all(
@@ -2241,6 +2501,45 @@ def _recipes_ok(rc: dict[str, Any]) -> dict[str, bool]:
     return rec
 
 
+def _expert_refresh_ok(r: dict[str, Any]) -> dict[str, bool]:
+    """Learned top-2 x EO SOAP, every stated variant (1 process, 2 ranks), every step 1..EXPERT_STEPS: each
+    expert projection's SOAP counter advanced by 1 exactly when its expert received a token (committed table) and
+    by 0 when it received none, every other matrix by 1; the matrix set = the independent rule; both idle and active
+    (step, expert) pairs occurred (so both branches of the rule were exercised); count check bound to the size
+    tables; final checkpoint finite; evidence packs complete."""
+    expect = r.get("routing_expect") or {}
+    layers = r.get("moe_layers") or []
+    variants = r.get("variants") or {}
+    want = {f"w{ranks}_mb{mb}" for ranks, mb in EXPERT_CASE[2]}
+    out = {
+        "variants_complete": set(variants) == want,
+        "layers_from_size_table": bool(layers) and len(layers) == expect.get("layers"),
+    }
+    for v, c in variants.items():
+        ps = c.get("per_step") or {}
+        rr = c.get("routing_rows") or {}
+        out[f"{v}/counter_follows_tokens"] = bool(
+            ps.get("steps") == EXPERT_STEPS
+            and ps.get("table_shape_ok")
+            and ps.get("n_mismatches", 1) == 0
+            and ps.get("matrices") == sorted(r.get("soap_expected") or [])
+            and bool(r.get("soap_expected"))
+        )
+        out[f"{v}/idle_and_active_seen"] = bool(
+            ps.get("idle_expert_steps", 0) > 0 and ps.get("active_expert_steps", 0) > 0
+        )
+        out[f"{v}/count_check_every_step"] = bool(
+            rr.get("steps_complete")
+            and rr.get("all_ok")
+            and (rr.get("first"), rr.get("last")) == (1, EXPERT_STEPS)
+        )
+        out[f"{v}/final_checkpoint_finite"] = bool(
+            (c.get("final_checkpoint_finite") or {}).get("finite")
+        )
+        out[f"{v}/evidence_pack"] = bool((c.get("evidence") or {}).get("ok"))
+    return out
+
+
 def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """M2 acceptance (local part). Every item must hold for E-2 to pass."""
     out: dict[str, Any] = {}
@@ -2317,6 +2616,8 @@ def criteria(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "pass": set(runs) == set(L4_RUNS) and all(all(v.values()) for v in rv.values()),
         "runs": rv,
     }
+    er = _expert_refresh_ok(results.get("expert_refresh_cpu") or {})
+    out["C11_expert_refresh_rule"] = {"pass": all(er.values()), **er}
     out["pass"] = all(v["pass"] for k, v in out.items() if k.startswith("C"))
     return out
 
@@ -2345,6 +2646,18 @@ def report(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
                 for x in ("window", "interval_seconds", "n_samples", "n_failed_queries")
             },
         }
+    # learned routing: (step, expert) pairs without a token per routed layer, and the last step that had one
+    rep["idle_experts"] = {
+        k: {
+            "idle_expert_steps": r["expert_activity"]["idle_expert_steps"],
+            "last_step_with_idle_expert": max(
+                (max(v) for v in r["expert_activity"]["steps_with_idle_expert"].values()),
+                default=None,
+            ),
+        }
+        for k, r in ((results.get("l4_runs") or {}).get("runs") or {}).items()
+        if r.get("expert_activity")
+    }
     for arm in ("stock_adapter_cpu", "stock_adapter_l4"):
         for k, c in ((results.get(arm) or {}).get("cases") or {}).items():
             rep["stock_adapter_bitwise"][f"{arm}/{k}"] = all(
