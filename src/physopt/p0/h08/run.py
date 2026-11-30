@@ -84,7 +84,12 @@ ALLOC_SIGMAS, ALLOC_SEEDS, ALLOC_T = (0.0, 0.01), tuple(range(100, 110)), 5000
 G1_AUC, G1_AUC_DROP, G1_MAE = 0.80, 0.05, 0.15
 G1_FAIL_AUC, G1_FAIL_MAE = 0.70, 0.25
 G1_DEGENERATE = (0.05, 0.95)
+# G2: share of bracketed curves consistent (pass) / inconsistent (> 1 - G2_FAIL: fail)
 G2_PASS, G2_FAIL = 0.80, 0.50
+# at least 3 of the 9 stationary d-64 curves bracketed before G2 can pass or fail (RV-0031 F10)
+G2_MIN_CURVES = 3
+# gated B tags run before the indicator fit (RV-0031 F7)
+GATED_PHASE1 = ("fit", "ho_omega", "ho_d", "fine")
 U_CONS = (0.8, 1.25)
 
 
@@ -642,25 +647,87 @@ def main(argv=None):
     jobs = grid(args.smoke)
     jobs.sort(key=lambda j: -j[2])
     results = {"U": [], "A": [], "B": [], "ALLOC": []}
-    with Pool(args.workers) as pool:
-        for i, (kind, res) in enumerate(
-            pool.imap_unordered(_call, [(f, k) for f, k, _ in jobs], chunksize=1)
-        ):
-            results[kind].append(res)
-            if (i + 1) % 50 == 0:
-                print(
-                    f"[phase1] {i + 1}/{len(jobs)} jobs, {time.time() - t_start:.0f}s", flush=True
-                )
+    for i, (kind, res) in enumerate(run_jobs([(f, k) for f, k, _ in jobs], args.workers)):
+        results[kind].append(res)
+        if (i + 1) % 50 == 0:
+            print(f"[phase1] {i + 1}/{len(jobs)} jobs, {time.time() - t_start:.0f}s", flush=True)
+    result = after_phase1(results, args.smoke, args.workers, t_start)
+    result["wall_seconds"] = time.time() - t_start
+    result["cpu_seconds_jobs"] = float(sum(r["seconds"] for k in results for r in results[k]))
+    write_outputs(out_dir, results, result)
+    print(
+        json.dumps(
+            {
+                "verdict": result["verdict"],
+                "G1": result["G1"]["status"],
+                "G2": result["G2"]["status"],
+                "layerA": result["layer_A"],
+            },
+            indent=1,
+        )
+    )
+
+
+def run_jobs(jobs, workers: int):
+    """Yield (kind, result) per job; workers <= 1 runs in-process (debugging, runner regression tests)."""
+    if workers <= 1:
+        yield from map(_call, jobs)
+        return
+    with Pool(workers) as pool:
+        yield from pool.imap_unordered(_call, jobs, chunksize=1)
+
+
+def nonfinite_cells(B, tags) -> list[str]:
+    """Cells of gated B runs with a non-finite recorded trace (RV-0031 F7)."""
+    return sorted(
+        f"{r['tag']}:d{r['d']}_om{r['omega']:g}_s{r['sigma']:g}_r{r['r']}_K{r['K']}_eta{r['eta']:g}"
+        for r in B
+        if r["tag"] in tags and not r["finite"]
+    )
+
+
+def check_code_result(results, bad, smoke):
+    """Invalid gated phase-1 input: stop before the indicator fit and phase 2, report the failing cells and the
+    check_code verdict (RV-0031 F7)."""
+    out = {"experiment": "E-0011", "hypothesis": "H-0030", "smoke": smoke, "short_circuit": True}
+    out["U"] = u_analysis(results["U"])
+    out["nonfinite_cells"] = list(bad)
+    for k in ("G1", "G2"):
+        out[k] = {"status": "not_evaluated"}
+    out["layer_A"] = "not_evaluated"
+    out["check_code_reasons"] = {
+        "U_fail": not out["U"]["pass"],
+        "nonfinite_B": bool(bad),
+        "no_calibration_windows": not bad,
+    }
+    out["verdict"] = "check_code"
+    return out
+
+
+def ext_rhos(screen_rhos, lo, hi):
+    """Extension rho points: the screen bracket plus one screen-grid neighbour on each side where it exists, so
+    that a moved crossing can still be located (RV-0031 F10)."""
+    rs = sorted(screen_rhos)
+    i = rs.index(lo)
+    assert rs[i + 1] == hi
+    return rs[max(i - 1, 0) : i + 3]
+
+
+def after_phase1(results, smoke: bool, workers: int, t_start: float):
     B = results["B"]
-    # ---- indicator fit on the calibration cells
+    # ---- gated phase-1 inputs must be finite before anything is fitted (RV-0031 F7)
+    bad = nonfinite_cells(B, GATED_PHASE1)
     cal = b_rows(B, ("fit",))
+    if bad or cal is None or len(cal["y"]) == 0:
+        return check_code_result(results, bad, smoke)
+    # ---- indicator fit on the calibration cells
     model, cv = A.fit_with_cv(cal["X"], cal["y"], cal["seed"])
     base = float(np.mean(cal["y"]))
     m_res, cv_res = A.fit_with_cv(cal["X"][:, :1], cal["y"], cal["seed"])
     m_e4, cv_e4 = A.fit_with_cv(cal["X"][:, 1:2], cal["y"], cal["seed"])
     models = {"indicator": model, "residual": m_res}
     # ---- brackets for the extension (screen fit cells at EXT_D, stationary curves)
-    d_ext = 16 if args.smoke else EXT_D
+    d_ext = 16 if smoke else EXT_D
     fr = curve_fracs(B, ("fit",), d_only=d_ext)
     brackets = {}
     for key, fr_rho in fr.items():
@@ -671,9 +738,9 @@ def main(argv=None):
         if br is not None:
             brackets[key] = br
     jobs2 = []
-    ext_seeds, ext_T = (EXT_SEEDS[:2], 1500) if args.smoke else (EXT_SEEDS, EXT_T)
+    ext_seeds, ext_T = (EXT_SEEDS[:2], 1500) if smoke else (EXT_SEEDS, EXT_T)
     for (d, om, sg, K), (lo, hi) in brackets.items():
-        for rho in (lo, hi):
+        for rho in ext_rhos(fr[(d, om, sg, K)], lo, hi):
             jobs2.append(
                 (
                     "job_b",
@@ -691,31 +758,16 @@ def main(argv=None):
                     ),
                 )
             )
-    al_seeds, al_T = (ALLOC_SEEDS[:2], 900) if args.smoke else (ALLOC_SEEDS, ALLOC_T)
+    al_seeds, al_T = (ALLOC_SEEDS[:2], 900) if smoke else (ALLOC_SEEDS, ALLOC_T)
     for sg in ALLOC_SIGMAS:
         for pol in AL.POLICIES:
             jobs2.append(
                 ("job_alloc", dict(policy=pol, sigma=sg, seeds=al_seeds, T=al_T, models=models))
             )
-    with Pool(args.workers) as pool:
-        for kind, res in pool.imap_unordered(_call, jobs2, chunksize=1):
-            results[kind].append(res)
+    for kind, res in run_jobs(jobs2, workers):
+        results[kind].append(res)
     print(f"[phase2] done, {time.time() - t_start:.0f}s", flush=True)
-    result = analyse(results, model, cv, base, (m_res, cv_res), (m_e4, cv_e4), brackets, args.smoke)
-    result["wall_seconds"] = time.time() - t_start
-    result["cpu_seconds_jobs"] = float(sum(r["seconds"] for k in results for r in results[k]))
-    write_outputs(out_dir, results, result)
-    print(
-        json.dumps(
-            {
-                "verdict": result["verdict"],
-                "G1": result["G1"]["status"],
-                "G2": result["G2"]["status"],
-                "layerA": result["layer_A"],
-            },
-            indent=1,
-        )
-    )
+    return analyse(results, model, cv, base, (m_res, cv_res), (m_e4, cv_e4), brackets, smoke)
 
 
 def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
@@ -797,34 +849,38 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
             "frac_L256": float(np.mean(w256["fail"])),
             "frac_L128_all": float(np.mean(w128["fail"])),
         }
-    g2_curves, consistent, reproduced = {}, [], []
+    g2_curves, statuses, reproduced = {}, [], []
     for key, (lo, hi) in brackets.items():
         e = ext.get(key, {})
         name = f"d{key[0]}_om{key[1]:g}_s{key[2]:g}_K{key[3]}"
         if not e:
-            g2_curves[name] = {"bracket": [lo, hi], "ext": None}
-            consistent.append(False)
+            g2_curves[name] = {"bracket": [lo, hi], "ext": None, "status": "uninformative"}
+            statuses.append("uninformative")
             reproduced.append(False)
             continue
+        rs = sorted(e)
+        b128 = A.top_bracket(rs, [e[r]["frac_L128_common"] for r in rs])
+        b256 = A.top_bracket(rs, [e[r]["frac_L256"] for r in rs])
+        st = g2_curve_status(b128, b256)
         lo_k, hi_k = min(e, key=lambda r: abs(r - lo)), min(e, key=lambda r: abs(r - hi))
-        same = all(
-            (e[k]["frac_L128_common"] >= 0.5) == (e[k]["frac_L256"] >= 0.5) for k in (lo_k, hi_k)
-        )
         rep = bool(e[lo_k]["frac_L128_all"] >= 0.5 and e[hi_k]["frac_L128_all"] < 0.5)
-        consistent.append(same)
+        statuses.append(st)
         reproduced.append(rep)
         g2_curves[name] = {
             "bracket": [lo, hi],
             "ext": e,
-            "window_consistent": same,
+            "bracket_L128_common": b128,
+            "bracket_L256": b256,
+            "status": st,
             "screen_bracket_reproduced_L128": rep,
         }
-    frac = float(np.mean(consistent)) if consistent else float("nan")
-    g2_status = g2_of(consistent)
+    g2_status = g2_of(statuses, 1 if smoke else G2_MIN_CURVES)
     out["G2"] = {
         "status": g2_status,
-        "frac_consistent": frac,
-        "n_curves": len(consistent),
+        "n_curves": len(statuses),
+        "n_consistent": statuses.count("consistent"),
+        "n_inconsistent": statuses.count("inconsistent"),
+        "n_uninformative": statuses.count("uninformative"),
         "reproducibility_screen_to_ext": float(np.mean(reproduced)) if reproduced else None,
         "curves": g2_curves,
     }
@@ -969,13 +1025,28 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
     return out
 
 
-def g2_of(consistent) -> str:
-    """pass if >= 80 % of bracketed curves classify both bracket points the same at windows 128 and 256 on
-    common decision times; fail if < 50 %; unresolved otherwise or with no bracketed curve."""
-    if not consistent:
+def g2_curve_status(b128, b256) -> str:
+    """Per extension curve, from the top brackets of its sampled rho points at windows 128 and 256 (common
+    decision times): consistent if the crossing lies in the same rho interval at both windows; inconsistent if
+    it is located at one window only (it left the sampled range) or in different intervals; uninformative if
+    located at neither (RV-0031 F10)."""
+    if b128 is None and b256 is None:
+        return "uninformative"
+    return "consistent" if b128 == b256 else "inconsistent"
+
+
+def g2_of(statuses, min_curves: int = G2_MIN_CURVES) -> str:
+    """Over all screen-bracketed curves (an uninformative or missing extension counts toward neither side):
+    pass if >= 80 % are consistent; fail if > 50 % are inconsistent; unresolved otherwise or with fewer than
+    min_curves bracketed curves (RV-0031 F10)."""
+    n = len(statuses)
+    if n == 0 or n < min_curves:
         return "unresolved"
-    f = float(np.mean(consistent))
-    return "pass" if f >= G2_PASS else ("fail" if f < G2_FAIL else "unresolved")
+    if statuses.count("consistent") / n >= G2_PASS:
+        return "pass"
+    if statuses.count("inconsistent") / n > 1 - G2_FAIL:
+        return "fail"
+    return "unresolved"
 
 
 def verdict_of(check: bool, g1: str, g2: str) -> str:
@@ -1143,6 +1214,10 @@ def summary_md(r):
         f"verdict: **{r['verdict']}**  (check_code reasons: {r['check_code_reasons']})\n",
     ]
     L.append(f"- U Kalman unit: pass={r['U']['pass']} {r['U']['checks']}")
+    if r.get("short_circuit"):
+        L.append("- stopped before the indicator fit: invalid gated phase-1 input (RV-0031 F7)")
+        L += [f"  - non-finite: {c}" for c in r["nonfinite_cells"]]
+        return "\n".join(L) + "\n"
     cv = r["indicator"]["cv"]
     L.append(
         f"- indicator: lam={cv['lam']}, CV AUC={cv['auc_cv']:.3f}, base rate={r['indicator']['base_rate']:.3f}"
@@ -1155,8 +1230,9 @@ def summary_md(r):
                 f" fail rate={e['fail_rate']:.3f} n={e['n']}"
             )
     L.append(
-        f"- G1: **{r['G1']['status']}**; G2: **{r['G2']['status']}** (window-consistent"
-        f" {r['G2']['frac_consistent']} of {r['G2']['n_curves']} curves; screen bracket reproduced"
+        f"- G1: **{r['G1']['status']}**; G2: **{r['G2']['status']}** (of {r['G2']['n_curves']} bracketed"
+        f" curves: consistent {r['G2']['n_consistent']}, inconsistent {r['G2']['n_inconsistent']},"
+        f" uninformative {r['G2']['n_uninformative']}; screen bracket reproduced"
         f" {r['G2']['reproducibility_screen_to_ext']})"
     )
     L.append(f"- layer A: {r['layer_A']}")

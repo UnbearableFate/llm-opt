@@ -4,8 +4,8 @@ plan: research/work/T-0027/plan.md (branch sr/T-0027); pilots research/work/T-00
 brief: research/work/T-0029/brief.md
 precision: FP64 numpy on CPU (no GPU)
 command: "OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h08.run --out $OUT --workers 12"
-estimate: "~8 cpu-h (B 5.5, A 2.1, extension 0.25, allocation 0.1); 12 workers, ~50 min wall"
-revision_note: "after RV-0031 F1-F9: error-form Kalman; sharp claim needs narrowing and >= 8 clusters; G1 per named holdout; disjoint held-out instances; paired-window G2; full finiteness check; tie-aware AP; target distance"
+estimate: "~8.2 cpu-h (B 5.5, A 2.1, extension 0.5, allocation 0.1); 12 workers, ~50 min wall"
+revision_note: "after RV-0031 F1-F9: error-form Kalman; sharp claim needs narrowing and >= 8 clusters; G1 per named holdout; disjoint held-out instances; paired-window G2; full finiteness check; tie-aware AP; target distance. After the RV-0031 final pass (F7, F10): gated phase-1 finiteness checked before the indicator fit (check_code with the failing cells); extension adds one screen-grid rho neighbour on each side of the bracket; G2 counts only curves whose crossing is located, needs >= 3 bracketed curves"
 output: >-
   a fresh OUT under the NFS runs root (/home/yu/workspace/llm-opt-runs/h08-p0-<commit>-<suffix>), never the
   repository or local /tmp; then copy result.json, summary.md, provenance.json, b_windows.csv.gz (window 128
@@ -79,7 +79,8 @@ arms:
     what: >-
       source § 3 boundary extension: for each stationary B_screen fit curve at d 64 (omega, sigma, K; excluding
       omega 0 with sigma 0, which converges) that has a top bracket (rho_lo fails >= 50 %, rho_hi and all higher
-      rho pass), rerun rho_lo and rho_hi with 20 fresh seeds, T 20000, labels at windows 128 and 256 on
+      rho pass), rerun rho_lo, rho_hi and one screen-grid neighbour on each side where it exists (rho grid
+      1/16, 1/8, 1/4, 1/2, 3/4; RV-0031 F10) with 20 fresh seeds, T 20000, labels at windows 128 and 256 on
       common decision points (t0 + 256 <= T).
     seeds: [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219]
     split: synthetic
@@ -116,12 +117,15 @@ criteria:
     > 0.25; failure rate outside [0.05, 0.95] -> unresolved. G1 = fail if any holdout fails; pass only if all
     four pass; else unresolved. A failed named holdout therefore challenges extrapolation even if others pass.
   G2: >-
-    window effect (source § 3, § 6 "critical point moves with the window"; RV-0031 F5): inside each B_ext run,
-    on the common decision points (t0 + 256 <= T), classify rho_lo and rho_hi as failing (fraction >= 0.5) at
-    window 128 and at window 256; a curve is window-consistent if both points get the same class at both
-    windows. pass >= 80 % of bracketed curves consistent; fail < 50 %; unresolved otherwise or with no
-    bracketed curve. Screen-to-extension reproducibility (bracket kept at window 128, all decision points,
-    20 new seeds, T 20000) is reported, not gated.
+    window effect (source § 3, § 6 "critical point moves with the window"; RV-0031 F5, F10): per B_ext curve,
+    on the common decision points (t0 + 256 <= T), classify each sampled rho as failing (fraction >= 0.5) at
+    window 128 and at window 256 and take the top bracket (as in B_ext) at each window. A curve is consistent
+    if the bracket is the same rho interval at both windows; inconsistent if a bracket exists at one window
+    only (the crossing left the sampled range) or the intervals differ; uninformative if neither window has a
+    bracket (the crossing is not located; a missing extension counts the same). Over all screen-bracketed
+    curves: pass if >= 80 % are consistent; fail if > 50 % are inconsistent; unresolved otherwise or with
+    fewer than 3 bracketed curves (of the 9 stationary d-64 curves). Screen-to-extension reproducibility
+    (bracket kept at window 128, all decision points, 20 new seeds, T 20000) is reported, not gated.
   layer_A: >-
     pre-chosen FSS form logit P = (x_c - x) exp(lw + a ln(T/2500) + b ln(d/128)) + c, i.e. width ~ T^-a d^-b
     (a, b are power exponents), against smooth logistic (c0 + c1 x + c2 log2(T/2500) + c3 log2(d/128)) and a
@@ -145,7 +149,9 @@ criteria:
   check_code: >-
     U_gate fails, or a non-finite value in any recorded trace (loss, dist, cos, relerr, res, rank on all steps;
     hcos, dsk from step 1) of a gated B run (fit, held-out, fine, extension) (RV-0031 F7), or an A reference
-    run (p = 1, r = d) diverges
+    run (p = 1, r = d) diverges. The phase-1 gated runs (fit, held-out, fine) are checked before the indicator
+    fit: if any is non-finite (or no calibration window exists), the runner stops there, skips phase 2 and
+    writes verdict check_code with the failing cells (RV-0031 F7 final pass)
   verdict: >-
     check_code if check_code; challenged if G1 fail or G2 fail; supported if G1 pass and G2 pass (engineering
     layer); else inconclusive. The layer-A outcome (per setting) qualifies the claim: layer A in setting B ->

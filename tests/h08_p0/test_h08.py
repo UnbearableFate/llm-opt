@@ -403,10 +403,40 @@ def test_g1_combine_and_g2_rules():
     )  # a failed named holdout fails G1
     assert R.g1_combine(["pass", "pass", "pass"], 4) == "unresolved"
     assert R.g1_combine(["pass", "unresolved", "pass", "pass"], 4) == "unresolved"
-    assert R.g2_of([True] * 8 + [False] * 2) == "pass"
-    assert R.g2_of([True] * 4 + [False] * 5) == "fail"
-    assert R.g2_of([True] * 6 + [False] * 4) == "unresolved"
+    c, i, u = "consistent", "inconsistent", "uninformative"
+    assert R.g2_of([c] * 8 + [i] * 2) == "pass"
+    assert R.g2_of([c] * 4 + [i] * 5) == "fail"
+    assert R.g2_of([c] * 6 + [i] * 4) == "unresolved"
+    assert (
+        R.g2_of([c] * 7 + [u] * 3) == "unresolved"
+    )  # uninformative curves count toward neither side
+    assert R.g2_of([c] * 2) == "unresolved"  # fewer than G2_MIN_CURVES bracketed curves
     assert R.g2_of([]) == "unresolved"
+
+
+def test_g2_needs_a_located_crossing():
+    # RV-0031 F10: screen bracket (0.25, 0.5), both points fail at both windows -> no crossing located
+    rs = [0.25, 0.5]
+    b128 = A.top_bracket(rs, [0.9, 0.7])
+    b256 = A.top_bracket(rs, [0.95, 0.8])
+    assert R.g2_curve_status(b128, b256) == "uninformative"
+    assert R.g2_of([R.g2_curve_status(b128, b256)] * 9) == "unresolved"
+    rs = [0.125, 0.25, 0.5, 0.75]
+    same = A.top_bracket(rs, [1, 0.8, 0.2, 0]), A.top_bracket(rs, [1, 0.9, 0.1, 0])
+    assert R.g2_curve_status(*same) == "consistent"
+    moved = A.top_bracket(rs, [1, 0.8, 0.2, 0]), A.top_bracket(rs, [1, 0.9, 0.6, 0.1])
+    assert R.g2_curve_status(*moved) == "inconsistent"
+    left = A.top_bracket(rs, [1, 0.8, 0.2, 0]), A.top_bracket(rs, [1, 1, 0.9, 0.7])
+    assert (
+        R.g2_curve_status(*left) == "inconsistent"
+    )  # crossing left the sampled range at window 256
+
+
+def test_ext_rhos_add_one_neighbour_each_side():
+    grid = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4]
+    assert R.ext_rhos(grid, 1 / 4, 1 / 2) == [1 / 8, 1 / 4, 1 / 2, 3 / 4]
+    assert R.ext_rhos(grid, 1 / 16, 1 / 8) == [1 / 16, 1 / 8, 1 / 4]
+    assert R.ext_rhos(grid, 1 / 2, 3 / 4) == [1 / 4, 1 / 2, 3 / 4]
 
 
 def test_verdict_mapping():
@@ -437,3 +467,22 @@ def test_smoke_pipeline(tmp_path):
     for k in ("U", "G1", "G2", "A", "fss_B", "layer_A", "alloc", "indicator"):
         assert k in res
     assert (tmp_path / "b_windows.csv.gz").exists() and (tmp_path / "a_runs.csv.gz").exists()
+
+
+def test_runner_nonfinite_calibration_gives_check_code(tmp_path, monkeypatch):
+    # RV-0031 F7: every setting-B cosine invalid -> no calibration windows; the runner must stop before the
+    # indicator fit and report check_code with the failing cells instead of raising
+    run_b = C.run_b
+
+    def nan_run_b(*a, **k):
+        tr = run_b(*a, **k)
+        tr["cos"][:] = np.nan
+        return tr
+
+    monkeypatch.setattr(C, "run_b", nan_run_b)
+    R.main(["--out", str(tmp_path), "--workers", "1", "--smoke"])
+    res = json.loads((tmp_path / "result.json").read_text())
+    assert res["verdict"] == "check_code" and res["short_circuit"]
+    assert res["check_code_reasons"]["nonfinite_B"]
+    assert any(c.startswith("fit:") for c in res["nonfinite_cells"])
+    assert "non-finite: fit:" in (tmp_path / "summary.md").read_text()
