@@ -1,0 +1,37 @@
+{
+ "status": "complete",
+ "arm": "B_fine",
+ "seed": 100,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {},
+ "split": "synthetic",
+ "metrics": {
+  "sigma0_dev_heldout_fss": 2.000001000058178e-06,
+  "sigma0_dev_heldout_logistic": 7.93292153345925e-05,
+  "sigma0_dev_heldout_spline": 5.784709113445978e-06,
+  "sigma0_sharp": 0,
+  "sigma0_fss_wins": 1,
+  "sigma0.01_dev_heldout_fss": 4.309088621399599,
+  "sigma0.01_dev_heldout_logistic": 1.0299554431036835e-05,
+  "sigma0.01_dev_heldout_spline": 2.000001000058178e-06,
+  "sigma0.01_sharp": 0,
+  "sigma0.01_fss_wins": 0
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}

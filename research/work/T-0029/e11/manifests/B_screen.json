@@ -1,0 +1,73 @@
+{
+ "status": "complete",
+ "arm": "B_screen",
+ "seed": 100,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {
+  "sigma": [
+   0,
+   0.01
+  ],
+  "rho": [
+   0.0625,
+   0.125,
+   0.25,
+   0.5,
+   0.75
+  ],
+  "K": [
+   8,
+   32,
+   128
+  ],
+  "T": 5000,
+  "fit": "d in {64, 128, 256} x omega in {0, 1e-3}, all sigma, rho, K",
+  "heldout_omega": "d in {64, 128} x omega in {1e-4, 3e-3}, all sigma, rho, K (seeds 300-309)",
+  "heldout_d": "d 512 x omega in {0, 1e-3} x K 32 (all sigma, rho), T 2560 (seeds 300-307); d 1024 x omega 1e-3 x K 32 x rho in {1/16, 1/4, 1/2, 3/4}, T 2560 (seeds 300-301)"
+ },
+ "split": "synthetic",
+ "metrics": {
+  "verdict_supported": 1,
+  "indicator_cv_auc": 0.9390281579525305,
+  "indicator_base_rate": 0.677847619047619,
+  "indicator_lam": 0.0001,
+  "G1_pass": 1,
+  "H_omega0.0001_auc": 0.990292797751081,
+  "H_omega0.0001_pr_auc": 0.9953997642960537,
+  "H_omega0.0001_cell_mae": 0.08229185687828956,
+  "H_omega0.0001_fail_rate": 0.7281904761904762,
+  "H_omega0.0001_n": 21000,
+  "H_omega0.003_auc": 0.9529984496108777,
+  "H_omega0.003_pr_auc": 0.9616805356627486,
+  "H_omega0.003_cell_mae": 0.13712737926824628,
+  "H_omega0.003_fail_rate": 0.6397619047619048,
+  "H_omega0.003_n": 21000,
+  "H_d512_auc": 0.9692498647186147,
+  "H_d512_pr_auc": 0.9801744243535522,
+  "H_d512_cell_mae": 0.11926420065368223,
+  "H_d512_fail_rate": 0.65625,
+  "H_d512_n": 2560,
+  "H_d1024_auc": 1.0,
+  "H_d1024_pr_auc": 1.0,
+  "H_d1024_cell_mae": 0.11665480241018983,
+  "H_d1024_fail_rate": 0.625,
+  "H_d1024_n": 256
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}
