@@ -51,8 +51,9 @@ the checkpoint with the buffers and is replicated.
 `J = Σ_mb S_mb / N + Σ_mb (n_mb / N) · aux_mb` — the denominator is `N`, the same global valid-token count as the CE
 (an empty microbatch contributes nothing); the statistics inside each term are microbatch-local, so `J` is
 invariant to the number of ranks `W` but **not** to `microbatch_size`. Implemented by `MoELogitsModule`
-(identity on the logits, gradient `W·n_mb/N` into `aux_mb`); the logged loss is the CE alone. `N` is derived from
-`clock.consumed_tokens` (see limits) and checked against `ctx.n_tokens` every step. Because the objective is
+(identity on the logits, gradient `W·n_mb/N` into `aux_mb`); the logged loss is the CE alone. `N` is the Runner's
+`runner.step_tokens` (valid inside `train_step` only); the module's older derivation from
+`clock.consumed_tokens` stays as a cross-check against `ctx.n_tokens` every step. Because the objective is
 microbatch-local, `aux_microbatch_size` is part of the recipe identity (`runner.recipe_identity`, emitted as a
 `recipe_identity` event); `build_common_runner(..., expect_aux_microbatch_size=...)` refuses a different
 `microbatch_size`, so `learned_top2` arms stay comparable.
@@ -65,9 +66,9 @@ the number of EOS tokens before t, keyed by `spanned(sample_id)[j]` = the int63 
 `SequenceDataset.spanned_groups`, exact whatever the sequence cut; a span / token mismatch raises
 `DocumentKeyError`, there is no fallback), or `sequence_group_key_fn()` only where no sequence can span documents
 (synthetic data). Inside a Runner training microbatch the recorder supplies the keys. **Evaluation**: `Runner.evaluate`
-binds no microbatch, so use `physopt.recipes.common_hypotheses.evaluate(runner, sample_ids)`: the same rank /
-microbatch split and reduction as `Runner.evaluate`, with each microbatch's keys set around its forward (equals a
-W=1 single-batch evaluation and is layout independent, tested; for `learned_top2` it equals `Runner.evaluate`).
+binds `current_microbatch` around each microbatch forward (T-0008), so it works for a hash model directly and gives
+the keys from the same `doc_key_fn` (equals a W=1 single-batch evaluation and is layout independent, tested);
+`physopt.recipes.common_hypotheses.evaluate(runner, sample_ids)` is a thin wrapper kept for existing callers.
 Probes outside the Runner loop: `with routing_keys(keys): ...`.
 
 **Clipping.** *common*: `RunnerConfig(clip_policy="global", clip_norm=1.0)`. *reference*: tfg clips each
@@ -118,17 +119,13 @@ runner, bias_module, clip = build_reference_runner(
 )
 ```
 
-## Limits and what the runtime would have to offer (reported, not worked around silently)
+## Limits (reported, not worked around silently)
 
-1. `Runner` does not hand `N` to the model: the aux-loss scale derives it from `clock.consumed_tokens` (checked each
-   step). `runner.step_tokens` would replace the derivation.
-2. `Runner.evaluate` leaves `current_microbatch` unset, so a **hash**-routed model cannot use it (it raises); the
-   recipe's `evaluate` helper replaces it and mirrors its split with the Runner's private `_local_slots` /
-   `_load_microbatches` / `_raw_fwd` (a runtime that bound the microbatch in `evaluate` would make the helper
-   unnecessary). Probes outside the Runner loop need `routing_keys(...)`.
-3. `RunSpec.model.name` / `driver.run_training` only know Dense models: running a MoE recipe through `run_training`
-   needs a model builder and a recipe hook (module, hooks, clip) in the driver (experiment E-2).
-4. Muon / momentum partitions of the reference recipe need the optimizer layer's optimizer (`optimizer=`); only the
-   `adamw` partition builds with the Runner's AdamW.
-5. Dispatch is a per-expert loop with one host sync per MoE layer (exact, FP64-capable, no packed weights); tfg's
+1. `RunSpec` / `physopt run` drive both recipes since T-0008 (`experiments/assemble.py`): see
+   `research/work/T-0008/interfaces.md` for the RunSpec fields. Hash routing through the driver needs
+   `fixed_tokens` data (document boundaries); `tfg_shards` serves the reference recipe only.
+2. The reference recipe's tfg Muon / momentum optimizers are not registered in the optimizer layer; the registered
+   EO matrix optimizers train the groups a tfg partition gives to `muon` (`reference.partition`), under their own
+   names. A partition with the momentum control is refused.
+3. Dispatch is a per-expert loop with one host sync per MoE layer (exact, FP64-capable, no packed weights); tfg's
    grouped GEMM is not used.

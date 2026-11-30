@@ -117,11 +117,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         except RunSpecError as exc:
             print(exc, file=sys.stderr)
             return 1
-        from physopt.models.dense import build_dense
+        from physopt.experiments.models import parameter_counts
 
-        n = build_dense(spec.model.name).num_parameters()
+        counts = parameter_counts(
+            spec.model.name
+        )  # counted on the meta device: nothing is allocated
+        extra = (
+            f" ({counts['active']:,} active per token)"
+            if counts["active"] != counts["total"]
+            else ""
+        )
         print(
-            f"ok: RunSpec digest {spec.digest()}; model {spec.model.name} has {n:,} unique parameters"
+            f"ok: RunSpec digest {spec.digest()}; model {spec.model.name} has "
+            f"{counts['total']:,} unique parameters{extra}"
         )
         return 0
 

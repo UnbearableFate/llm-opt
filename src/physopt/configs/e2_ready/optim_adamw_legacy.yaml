@@ -1,0 +1,4 @@
+# The Runner's own AdamW (legacy name `adamw`) over the groups of the model's recipe: for the reference recipe,
+# tfg's own groups (decayed matrices, undecayed vectors, router group at the router LR multiplier).
+optimizer:
+  name: adamw

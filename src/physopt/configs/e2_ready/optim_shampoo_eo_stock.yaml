@@ -1,0 +1,13 @@
+# EO stock Shampoo on the hidden matrices, AdamW on the rest.
+# Values: Shampoo's constructor in emerging_optimizers v0.5.0 (momentum 0.9, shampoo_beta 0.95, p_root_inv 4,
+# spectral scale), wd 0.1 as everywhere here, LR as in the T-0005 smoke config. Smoke value, not a tuned recipe.
+optimizer:
+  name: shampoo_eo_stock
+  matrix:
+    lr: 0.01
+    momentum: 0.9
+    shampoo_beta: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.1
+    p_root_inv: 4
+    scale_mode: spectral

@@ -1,0 +1,22 @@
+# EO stock SOAP (legacy_soap.SOAP) on the hidden matrices, AdamW on the rest.
+# Values: SOAP's class defaults in emerging_optimizers v0.5.0 (betas 0.9/0.95, shampoo_beta 0.95, eps 1e-8,
+# wd 0.1, decoupled) with an Adam-scale LR as in the T-0005 smoke config; `fp32_matmul_prec: highest` keeps TF32
+# off for the eigenbasis (docs/plan.md §2.4). Smoke value, not a tuned recipe.
+optimizer:
+  name: soap_eo_stock
+  matrix:
+    lr: 0.003
+    betas: [0.9, 0.95]
+    shampoo_beta: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.1
+    weight_decay_method: decoupled
+    nesterov: false
+    correct_bias: true
+    fp32_matmul_prec: highest
+    use_eigh: false
+    qr_fp32_matmul_prec: high
+    power_iter_steps: 1
+    max_update_rms: 0.0
+    use_kl_shampoo: true
+    correct_shampoo_beta_bias: null

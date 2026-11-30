@@ -1,0 +1,4 @@
+# E-2 ready, CPU test: reference recipe on a tiny tier, tfg shards, AdamW partition (tfg's groups).
+extends: [base_adamw.yaml, data_tfg_shards.yaml, shape_cpu_ref_tiny.yaml, optim_adamw_legacy.yaml]
+experiment:
+  tag: e2-cpu-ref-tiny-adamw

@@ -1,0 +1,27 @@
+# E-2 ready: common optimizer settings. Values from docs/plan.md §2.4 (AdamW start: lr in {1e-4, 3e-4, 1e-3},
+# betas (0.9, 0.95), eps 1e-8, weight decay 0.1, global clip 1.0, 2% token warmup, cosine to 10%). These configs
+# only show that a run works end to end (E-2 "ready"); no value here is a tuned recipe.
+experiment:
+  hypothesis: H-0001
+  stage: E2-ready
+  seed: 0
+  matched_baseline: adamw_torch
+optimizer:
+  lr: 0.001          # AdamW base LR and the Runner's schedule reference (matrix optimizers carry their own, see matrix:)
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.1
+  decay_rule: ndim_lt_2
+  warmup_fraction: 0.02
+  min_lr_ratio: 0.1
+  clip_policy: global
+  clip_norm: 1.0
+runtime:
+  backend: single
+  nonfinite_policy: fail_run
+  accumulation_owner: runner
+  schedule_clock: committed_main_tokens
+  resume_mode: resume
+protocol:
+  final_checkpoint: true
+  log_every: 1

@@ -1,0 +1,5 @@
+# E-2 ready, CPU test: tiny MoE, learned top-2 routing x soap_eo_stock.
+extends: [base_adamw.yaml, data_text.yaml, shape_cpu_moe_tiny32k_top2.yaml, optim_soap_eo_stock.yaml]
+experiment:
+  tag: e2-cpu-moe-tiny32k-top2-soap_eo_stock
+  recipe: common_hypotheses

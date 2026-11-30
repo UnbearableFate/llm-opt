@@ -13,24 +13,17 @@ auxiliary-loss scale to one Runner; use it instead of constructing the pieces by
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Callable, Sequence
 from typing import Any
 
 import torch
 
-from physopt.models.moe import MoEAdapter, routing_keys
-from physopt.models.spec import ModelMode, model_mode
+from physopt.models.moe import MoEAdapter
+from physopt.models.spec import ParamGroupSpec
 from physopt.recipes.routing import RoutingStatsModule, RunnerRecorder
 from physopt.runtime.data import MicroBatch, SequenceSource
 from physopt.runtime.dist import DistEnv
-from physopt.runtime.runner import (
-    EvalResult,
-    Runner,
-    RunnerConfig,
-    masked_sum,
-    token_nll,
-)
+from physopt.runtime.runner import EvalResult, Runner, RunnerConfig
 
 RECIPE_NAME = "common_hypotheses"
 CLIP_RULE = {"policy": "global", "clip_norm": 1.0, "scope": "all unique parameters, one norm"}
@@ -206,8 +199,13 @@ def build_common_runner(
     expect_aux_microbatch_size: int | None = None,
     event_sink: Callable[[str, dict[str, Any]], None] | None = None,
     extra_modules: Sequence[Any] = (),
+    optimizer: torch.optim.Optimizer | None = None,
+    group_specs: list[ParamGroupSpec] | None = None,
 ) -> tuple[Runner, RoutingStatsModule]:
     """Runner + routing module + recorder + aux-loss scale, wired. Returns ``(runner, routing_module)``.
+
+    ``optimizer`` / ``group_specs`` are the optimizer layer's composite optimizer and its groups (default: the
+    Runner's own AdamW, as before).
 
     ``hash`` routing **requires** ``doc_key_fn``: ``make_doc_key_fn(eos_id=..., spanned=dataset_spans(...))`` for
     packed data (exact per-document keys), or ``sequence_group_key_fn()`` only where a sequence cannot span
@@ -244,6 +242,8 @@ def build_common_runner(
         source,
         config,
         env,
+        optimizer=optimizer,
+        group_specs=group_specs,
         modules=[module, *extra_modules],
         event_sink=event_sink,
     )
@@ -254,8 +254,7 @@ def build_common_runner(
     ) -> torch.Tensor:
         if valid is None:
             raise RuntimeError("the auxiliary loss needs a Runner training microbatch")
-        n = module.step_tokens(runner)
-        return valid.sum().to(dtype) * (runner.env.world_size / n)
+        return valid.sum().to(dtype) * (runner.env.world_size / runner.step_tokens)
 
     adapter.logits_module().bind_aux_scale(aux_scale)  # type: ignore[attr-defined]
     runner.recipe_identity = ident  # type: ignore[attr-defined]
@@ -263,41 +262,23 @@ def build_common_runner(
     return runner, module
 
 
-@torch.no_grad()
 def evaluate(runner: Runner, sample_ids: Sequence[int]) -> EvalResult:
-    """``Runner.evaluate`` that also works for a **hash**-routed model.
+    """Evaluation of a common-recipe model: a thin wrapper of :meth:`Runner.evaluate`.
 
-    The Runner does not bind the microbatch during evaluation, so a hash model has no document keys there. This
-    helper uses the very same rank / microbatch split, EVAL mode and reduction as ``Runner.evaluate`` and sets the
-    keys of each microbatch from the recipe's ``doc_key_fn`` around its forward. For ``learned_top2`` it equals
-    ``Runner.evaluate`` (tested); no clock, cursor or optimizer state changes.
+    ``Runner.evaluate`` binds ``current_microbatch`` around every microbatch forward, so hash routing gets its
+    document keys from the recipe's ``doc_key_fn`` exactly as in training; the rank / microbatch split, EVAL mode
+    and reduction are the Runner's own (T-0006 kept a private mirror of them here before the Runner did this).
+    Kept so existing callers keep working; a hash model without the recipe's ``doc_key_fn`` is refused up front.
     """
-    adapter = runner.adapter
-    recorder = adapter.model._recorder
-    key_fn = getattr(recorder, "doc_key_fn", None)
-    needs_keys = adapter.model.config.routing_policy == "hash"
-    if needs_keys and key_fn is None:
+    model = runner.adapter.model
+    if (
+        model.config.routing_policy == "hash"
+        and getattr(getattr(model, "_recorder", None), "doc_key_fn", None) is None
+    ):
         raise ValueError(
             "hash-routed evaluation needs the recipe's doc_key_fn (build_common_runner)"
         )
-    _, slots = runner._local_slots(list(sample_ids))
-    was_training = adapter.model.training
-    adapter.model.eval()
-    s_local, n_local = 0.0, 0
-    try:
-        with model_mode(ModelMode.EVAL):
-            for mb in runner._load_microbatches(slots):
-                if mb.n_tokens == 0:
-                    continue
-                keys = routing_keys(key_fn(mb)) if needs_keys else contextlib.nullcontext()
-                with keys, runner._autocast():
-                    logits = runner._raw_fwd(mb.input_ids)
-                s_local += float(masked_sum(token_nll(logits, mb.targets), mb.loss_mask))
-                n_local += mb.n_tokens
-    finally:
-        adapter.model.train(was_training)
-    s, n = runner.env.sum_floats([s_local, float(n_local)])
-    return EvalResult(s / n if n else float("nan"), int(n), s)
+    return runner.evaluate(sample_ids)
 
 
 __all__ = [

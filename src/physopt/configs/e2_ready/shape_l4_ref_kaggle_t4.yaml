@@ -1,0 +1,35 @@
+# Reference recipe (vendored muon-moe-routing, tfg tier kaggle_t4: d 384, 6 blocks, 16 experts top-4, context 512)
+# on one L4 with the tfg shards: 16 sequences x 512 = 8,192 tokens per update, microbatch 4 x 4. AdamW partition.
+# LR 1e-3 is tfg's ADAMW_LR (vendor tfg/train.py). The Runner's own clipping is off (`clip_norm: null`): tfg clips
+# every optimizer's parameters at its own threshold (reference.adamw_clip), done by the recipe's clip hook.
+experiment:
+  recipe: reference_reproduction
+model:
+  name: kaggle_t4
+  precision: fp32_params_bf16_autocast
+data:
+  sequence_length: 512
+  global_batch_sequences: 16
+optimizer:
+  lr: 0.001
+  clip_policy: global
+  clip_norm: null
+runtime:
+  device: cuda
+  microbatch_size: 4
+  find_unused_parameters: true
+reference:
+  partition: adamw
+  adamw_clip: 1.0
+  router_lr_multiplier: 1.0
+  balanced: true             # loss-free bias (tfg default)
+  balancer_multiplier: 1.0
+protocol:
+  steps: 100
+  target_main_tokens: 819200  # 100 x 8,192
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.5
+  max_gpu_hours: 0.5
+  max_main_tokens: 819200
+  max_trials: 3

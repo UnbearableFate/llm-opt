@@ -1,0 +1,35 @@
+{
+  "commit": "3788ef9e98fe0129ce4b099c557266d31dea1cf1",
+  "dirty": false,
+  "numpy": "2.5.5",
+  "wall_seconds": 61.09580183029175,
+  "cpu_seconds": 480.2381429672241,
+  "workers": 8,
+  "n_jobs": 1860,
+  "n_rows": 216000,
+  "arms": [
+    "main",
+    "literal",
+    "sysrep",
+    "sweep",
+    "procnoise"
+  ],
+  "omp_num_threads": "1",
+  "constants": {
+    "DT": 0.1,
+    "SPREAD": 4.0,
+    "SYSTEM_SEED": 2026,
+    "FIT": [
+      16,
+      40
+    ],
+    "LAMS": [
+      0.0001,
+      0.01,
+      1.0
+    ],
+    "STEPS": 48,
+    "T_KICK": 16,
+    "NU": 0.05
+  }
+}

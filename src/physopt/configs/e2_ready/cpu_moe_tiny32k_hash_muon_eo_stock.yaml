@@ -1,0 +1,5 @@
+# E-2 ready, CPU test: tiny MoE, hash routing x muon_eo_stock (exact document keys from the fixed_tokens data).
+extends: [base_adamw.yaml, data_text.yaml, shape_cpu_moe_tiny32k_hash.yaml, optim_muon_eo_stock.yaml]
+experiment:
+  tag: e2-cpu-moe-tiny32k-hash-muon_eo_stock
+  recipe: common_hypotheses

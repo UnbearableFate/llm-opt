@@ -1,0 +1,5 @@
+# E-2 ready: Dense 110M x adamw_torch on one L4 (100 steps, seq 1024, 16 sequences per update).
+extends: [base_adamw.yaml, data_text.yaml, shape_l4_dense110m.yaml, optim_adamw_torch.yaml]
+experiment:
+  tag: e2-l4-dense110m-adamw_torch
+  recipe: common_hypotheses
