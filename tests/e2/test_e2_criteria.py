@@ -122,7 +122,7 @@ def _sa_case(opt="adamw_torch", dev="cpu"):
     cfg, sets = E._sa_case(dev, opt)
     return {
         "config": cfg,
-        "sets": [*sets, f"protocol.steps={E.SA_STEPS}", "protocol.target_main_tokens=1", "x=1"],
+        "sets": E.steps_sets(cfg, sets, E.SA_STEPS),
         "device": "cpu" if dev == "cpu" else "cuda:0",
         "steps": E.SA_STEPS,
         "optimizer": opt,
@@ -565,6 +565,18 @@ CASES = {
     ),
     "stock run shorter than planned": (
         lambda r: r["stock_adapter_cpu"]["cases"]["kl_soap_v3_eo_stock"].update(steps=3),
+        "C2_stock_equals_adapter",
+    ),
+    "stock run with a later conflicting override": (
+        lambda r: r["stock_adapter_cpu"]["cases"]["muon_eo_stock"]["sets"].append(
+            "optimizer.matrix.lr=0"
+        ),
+        "C2_stock_equals_adapter",
+    ),
+    "stock run with another horizon": (
+        lambda r: r["stock_adapter_l4"]["cases"]["soap_eo_stock"].update(
+            sets=E.steps_sets(*E._sa_case("cuda", "soap_eo_stock"), 3)
+        ),
         "C2_stock_equals_adapter",
     ),
     "stock run with an override dropped": (

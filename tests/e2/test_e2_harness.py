@@ -510,9 +510,11 @@ def test_expert_refresh_arm_end_to_end_on_cpu_and_its_negative_control(tmp_path,
 
     real = E.soap_refresh_counts
 
-    def always(ck):  # a counter that ignores routing: every matrix advanced at every step
+    def always(
+        ck, problems=None
+    ):  # a counter that ignores routing: every matrix advanced at every step
         step = int(Path(ck).name.split("-")[1])
-        return {k: step for k in real(ck)}
+        return {k: step for k in real(ck, problems)}
 
     monkeypatch.setattr(E, "soap_refresh_counts", always)
     bad = E.expert_refresh_steps(

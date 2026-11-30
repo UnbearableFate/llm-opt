@@ -296,7 +296,7 @@ L4_RUNS: dict[str, tuple[str, list[str]]] = {
 CONTRACT_TESTS = ["tests/optim", "tests/moe", "tests/driver", "tests/e2"]
 # C1 (RV-0028 F1): the whole selection must be collected and run. The count is that of the design commit
 # (tests/e2/test_e2_configs.py re-collects it); the two rev-1 regressions must be among the collected tests.
-CONTRACT_TEST_COUNT = 606
+CONTRACT_TEST_COUNT = 608
 REQUIRED_CONTRACT_TESTS = (
     "tests/optim/test_optim_registry.py::test_only_eo_adapter_imports_emerging_optimizers",
     "tests/optim/test_optim_integration.py::test_driver_runs_saves_and_resumes_with_owner_state[ddp-2]",
@@ -2315,13 +2315,13 @@ def _sa_ok(case: dict[str, Any], device: str, key: str | None = None) -> dict[st
     key = case.get("optimizer") if key is None else key
     want = STOCK_PROVENANCE.get(key)
     cfg, sets = _sa_case(device, key) if key in OPTIMIZERS else (None, [])
-    planned_sets = list(sets)
-    got_sets = list(case.get("sets") or [])
+    # the complete override sequence of the planned run (no later override may change it: RV-0028 F2)
+    planned_sets = steps_sets(cfg, sets, SA_STEPS) if cfg is not None else None
     return {
         "case_is_the_planned_one": key in OPTIMIZERS
         and case.get("optimizer") == key
         and case.get("config") == cfg
-        and got_sets[: len(planned_sets)] == planned_sets
+        and list(case.get("sets") or []) == planned_sets
         and str(case.get("device", "")).split(":")[0] == device
         and case.get("steps") == SA_STEPS,
         "stock_class_upstream": case.get("stock_classes") == ([".".join(want)] if want else []),
