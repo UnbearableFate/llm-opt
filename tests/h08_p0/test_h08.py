@@ -432,6 +432,16 @@ def test_g2_needs_a_located_crossing():
     )  # crossing left the sampled range at window 256
 
 
+def test_screen_bracket_reproduced_uses_the_top_bracket():
+    def ext(fracs):
+        return {r: {"frac_L128_all": f} for r, f in zip([0.125, 0.25, 0.5, 0.75], fracs)}
+
+    # RV-0034 F1: the higher neighbour fails, so the extension has no top bracket at (0.25, 0.5)
+    assert not R.screen_bracket_reproduced(ext([1.0, 0.8, 0.2, 0.9]), 0.25, 0.5)
+    assert R.screen_bracket_reproduced(ext([1.0, 0.8, 0.2, 0.1]), 0.25, 0.5)
+    assert not R.screen_bracket_reproduced(ext([1.0, 0.8, 0.7, 0.1]), 0.25, 0.5)
+
+
 def test_ext_rhos_add_one_neighbour_each_side():
     grid = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4]
     assert R.ext_rhos(grid, 1 / 4, 1 / 2) == [1 / 8, 1 / 4, 1 / 2, 3 / 4]

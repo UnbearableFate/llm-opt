@@ -862,8 +862,7 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
         b128 = A.top_bracket(rs, [e[r]["frac_L128_common"] for r in rs])
         b256 = A.top_bracket(rs, [e[r]["frac_L256"] for r in rs])
         st = g2_curve_status(b128, b256)
-        lo_k, hi_k = min(e, key=lambda r: abs(r - lo)), min(e, key=lambda r: abs(r - hi))
-        rep = bool(e[lo_k]["frac_L128_all"] >= 0.5 and e[hi_k]["frac_L128_all"] < 0.5)
+        rep = screen_bracket_reproduced(e, lo, hi)
         statuses.append(st)
         reproduced.append(rep)
         g2_curves[name] = {
@@ -1023,6 +1022,14 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
     }
     out["verdict"] = verdict_of(check, g1_status, g2_status)
     return out
+
+
+def screen_bracket_reproduced(e, lo, hi) -> bool:
+    """Reported: the extension's top bracket over all sampled rho (window 128, all decision points) is the screen
+    interval (lo, hi) (RV-0034 F1)."""
+    rs = sorted(e)
+    lo_k, hi_k = min(rs, key=lambda r: abs(r - lo)), min(rs, key=lambda r: abs(r - hi))
+    return A.top_bracket(rs, [e[r]["frac_L128_all"] for r in rs]) == (lo_k, hi_k)
 
 
 def g2_curve_status(b128, b256) -> str:
