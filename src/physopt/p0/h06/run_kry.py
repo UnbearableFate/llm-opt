@@ -298,9 +298,9 @@ def per_cell_table(ix: dict, set_name: str) -> list[dict]:
     return rows
 
 
-def markdown(dec: dict, sec: dict, pc: list[dict]) -> str:
+def markdown(dec: dict, sec: dict, pc: list[dict], instances=INSTANCES) -> str:
     disp, fmt = R.disp, R.fmt
-    L = ["# H06-P0b (E-0013, H-0035) summary: instances 5-9", "",
+    L = [f"# H06-P0b (E-0013, H-0035) summary: instances {', '.join(str(i) for i in instances)}", "",
          f"**Status (primary kry8): {dec['status']}** — {dec['why']}", ""]
     for g in ("G1", "G2", "G1_exact"):
         d = dec[g]
@@ -310,13 +310,13 @@ def markdown(dec: dict, sec: dict, pc: list[dict]) -> str:
     L.append(f"- challenged (a) = {dec['challenged_a']}, challenged (b) = {dec['challenged_b']}; G1 cells where a "
              f"matched placement is at least as good as kry8: {[disp(k) for k in dec['g1_cells_lost_to_matched']]}")
     L += ["", "## Gate cells (sigma = 0.01, w in {8, 32}): median E ratio [wins of 5]", "",
-          "| cell | kry8/base | kry8/xsync_kry8 | kry8/xramp_kry8 | exact/base | kry4/base | kry1/base | lr8/base | "
-          "kry8/lr8 |", "|---|---|---|---|---|---|---|---|---|"]
+          ("| cell | kry8/base | kry8/xsync_kry8 | kry8/xramp_kry8 | exact/base | kry4/base | kry1/base | lr8/base | "
+           "kry8/lr8 |"), "|---|---|---|---|---|---|---|---|---|"]
     gate = R.gate_cells(_ix_from_pc(pc))
     for c in gate:
         cx = _cellix_pc(pc, c)
 
-        def cb(a):
+        def cb(a, cx=cx):
             r = cx.get(a)
             return f"{r['vs_base_med']:.3f} [{r['vs_base_wins']}]" if r else "-"
         v = dec["G2"]["per"][R.cell_key(c)]["vs"]
@@ -339,9 +339,9 @@ def markdown(dec: dict, sec: dict, pc: list[dict]) -> str:
         s = sec[sk]
         L.append(f"| {sk[6:]} | " + " | ".join(f"{s[a]['n']}/{s[a]['of']} {s[a]['kappas']}" for a in cols) + " |")
     rp = sec["lr8_replication"]
-    L += ["", f"- lr8 (H-0022's primary) on instances 5-9: G1-type {rp['G1']['n']}/12 {rp['G1']['kappas']}, "
-              f"G2-type {rp['G2']['n']}/12 {rp['G2']['kappas']}, G3-type decreasing {rp['G3_decreasing']} of "
-              f"qualifying {rp['G3_qualifying']}", "", "### Absolute benefit A_w by width (sigma = 0.01)", ""]
+    L += ["", (f"- lr8 (H-0022's primary) on these instances: G1-type {rp['G1']['n']}/12 {rp['G1']['kappas']}, "
+               f"G2-type {rp['G2']['n']}/12 {rp['G2']['kappas']}, G3-type decreasing {rp['G3_decreasing']} of "
+               f"qualifying {rp['G3_qualifying']}"), "", "### Absolute benefit A_w by width (sigma = 0.01)", ""]
     for arm in SEC_BASE:
         bw = sec["benefit_by_w"][arm][f"sigma={R.GATE_SIGMA}"]
         L.append(f"- {arm}: " + "; ".join(f"{disp(k)}: " + "/".join(fmt(v['A'].get(w)) for w in (8, 32, 128)) +
@@ -408,7 +408,8 @@ def cmd_summarize(args) -> None:
     summary = {"experiment": "E-0013", "hypothesis": "H-0035", "decision": dec, "secondary": sec,
                "provenance": prov, "summarize_git": R.git_info()}
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
-    (out / "summary.md").write_text(markdown(dec, sec, pc))
+    insts = sorted({r["inst"] for r in main_rows})
+    (out / "summary.md").write_text(markdown(dec, sec, pc, insts))
     s01 = sec[f"sigma={R.GATE_SIGMA}"]
     print(f"STATUS {dec['status']}: {dec['why']}")
     print(f"G1 {dec['G1']['n']}/{dec['G1']['of']} {dec['G1']['kappas']} | G2 {dec['G2']['n']}/{dec['G2']['of']} "
