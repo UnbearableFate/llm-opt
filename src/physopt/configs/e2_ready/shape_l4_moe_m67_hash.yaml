@@ -1,0 +1,24 @@
+# M67 (common MoE, 8 experts top-2) with hash routing on one L4: seq 1024, 16 sequences per update, microbatch 4 x 4.
+# Hash routing keys tokens by their document (exact boundaries of the fixed_tokens data); no auxiliary loss.
+model:
+  name: moe_m67
+  precision: fp32_params_bf16_autocast
+  routing_policy: hash
+  hash_seed: 0
+data:
+  sequence_length: 1024
+  global_batch_sequences: 16  # 16,384 target tokens per update (P1 shape)
+runtime:
+  device: cuda
+  microbatch_size: 4
+  deterministic: false
+  find_unused_parameters: true  # the routing graph is not static
+protocol:
+  steps: 100
+  target_main_tokens: 1638400  # 100 x 16,384: LR horizon of the 100-step run
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.5
+  max_gpu_hours: 0.5
+  max_main_tokens: 1638400
+  max_trials: 3

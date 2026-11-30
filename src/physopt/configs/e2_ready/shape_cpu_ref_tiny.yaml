@@ -1,0 +1,34 @@
+# CPU test shape: reference recipe on a tiny tier (3 blocks, d 64, 8 experts top-2, one shared expert) with the
+# 16,384-token tfg shards (a small slice of them is read: 4 steps x 8 sequences). AdamW partition.
+# `clip_norm: null`: the recipe clips per optimizer (reference.adamw_clip), not the Runner.
+experiment:
+  recipe: reference_reproduction
+optimizer:
+  clip_policy: global
+  clip_norm: null
+reference:
+  partition: adamw
+  adamw_clip: 1.0
+  router_lr_multiplier: 1.0
+  balanced: true             # loss-free bias (tfg default)
+  balancer_multiplier: 1.0
+model:
+  name: ref_tiny16k
+  precision: fp32
+data:
+  sequence_length: 64
+  global_batch_sequences: 8
+runtime:
+  device: cpu
+  microbatch_size: 2
+  autocast: none
+  find_unused_parameters: true
+protocol:
+  steps: 4
+  target_main_tokens: 2048
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.25
+  max_gpu_hours: 0.25
+  max_main_tokens: 2048
+  max_trials: 3

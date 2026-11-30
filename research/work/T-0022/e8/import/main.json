@@ -1,0 +1,91 @@
+{
+ "status": "complete",
+ "arm": "main",
+ "seed": 100,
+ "commit": "619fd761203a9be99241b53bd369709103f04490",
+ "config": {
+  "kappa": [
+   1,
+   10,
+   100
+  ],
+  "g": [
+   0.1,
+   0.5,
+   1
+  ],
+  "sigma": [
+   0,
+   0.01,
+   0.1
+  ],
+  "ny": 32,
+  "system_seed": 2026,
+  "fits": {
+   "U": {
+    "n": 8,
+    "cv": "free5",
+    "models": [
+     "nomem",
+     "rf",
+     "mem1",
+     "mem2",
+     "mem4",
+     "mem8"
+    ]
+   },
+   "Kx": {
+    "n": 8,
+    "cv": "free5",
+    "models": [
+     "nomem",
+     "rf",
+     "mem1",
+     "mem2",
+     "mem4",
+     "mem8"
+    ]
+   }
+  },
+  "extras": [
+   "linext",
+   "mori0",
+   "mori4",
+   "plain4",
+   "plainfull",
+   "Uparent nomem",
+   "Uparent mem4"
+  ]
+ },
+ "split": "synthetic",
+ "metrics": {
+  "n_rows": 99360,
+  "n_seeds": 20,
+  "n_nonfinite_total": 0.0,
+  "n_numerical_failures_overall": 0,
+  "G1": 1,
+  "G2": 1,
+  "G3": 1,
+  "C": 1,
+  "contrast_unresolved": 0,
+  "response_fail": 0,
+  "accuracy_loss": 0,
+  "G3_excluded": 0,
+  "no_contrast": 0,
+  "verdict": "supported"
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0022/e8/runs.csv.gz"
+  },
+  {
+   "path": "research/work/T-0022/e8/result.json"
+  },
+  {
+   "path": "research/work/T-0022/e8/summary.md"
+  },
+  {
+   "path": "research/work/T-0022/e8/provenance.json"
+  }
+ ]
+}

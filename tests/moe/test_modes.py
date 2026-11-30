@@ -41,10 +41,13 @@ def test_common_non_train_forwards_do_not_count(mode, policy):
     after = snapshot(runner, module)
     assert torch.equal(after["exposure"], before["exposure"])
     assert all(torch.equal(after["buffers"][k], before["buffers"][k]) for k in before["buffers"])
-    # and TRAIN does (the Runner adds the step's N to consumed_tokens before any forward; do the same)
+    # and TRAIN does (the Runner adds the step's N to consumed_tokens and sets runner.step_tokens before any
+    # forward; do the same: since T-0008 the learned_top2 aux scale reads runner.step_tokens)
     runner.clock.consumed_tokens += mb.n_tokens
+    runner._step_tokens = mb.n_tokens
     with model_mode("train"), torch.no_grad():
         runner._fwd(mb.input_ids)
+    runner._step_tokens = None
     stats = runner.stats.reduce(runner.env)
     assert set(stats) >= {"moe/L1/n_e", "moe/L3/n_e"}
     assert float(stats["moe/L1/n_e"].sum()) == 2 * mb.n_tokens

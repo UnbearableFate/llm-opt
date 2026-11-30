@@ -90,7 +90,8 @@ def write_summary(run: RunDir, manifest: dict[str, Any], cost: dict[str, Any]) -
         return
     metrics = read_jsonl(run.path / "metrics.jsonl")
     events = read_jsonl(run.path / "events.jsonl")
-    accepted = [m for m in metrics if m.get("accepted")]
+    # full rows only: MoE runs also write compact routing-only rows (``sampled: false``) between samples
+    accepted = [m for m in metrics if m.get("accepted") and "loss" in m]
     clipped = sum(1 for m in accepted if m.get("clipped"))
     rejects = [e for e in events if e["event"] == "step_rejected"]
     ckpts = [e for e in events if e["event"] == "checkpoint_save"]

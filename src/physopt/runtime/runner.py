@@ -292,6 +292,7 @@ class Runner:
         self._in_shadow = False
         self._shadow_steps_run = 0
         self.current_microbatch: MicroBatch | None = None  # set during a formal forward
+        self._step_tokens: int | None = None  # global N, set inside train_step only
 
         # ---- optimizer (AdamW; decay / no-decay groups come from the configuration) ----------
         if optimizer is None:
@@ -372,6 +373,18 @@ class Runner:
         """The LR the *next* real step will use."""
         return self.schedule.lr(self.clock.committed_main_tokens)
 
+    @property
+    def step_tokens(self) -> int:
+        """The global valid-token count ``N`` of the step in flight (all microbatches, all ranks).
+
+        Valid only inside :meth:`train_step`, from the moment ``N`` is known (before the first
+        microbatch) until the step returns or raises; model / module code that scales a term by
+        ``1 / N`` (the ``learned_top2`` auxiliary loss) reads it here instead of deriving it.
+        """
+        if self._step_tokens is None:
+            raise RuntimeError("Runner.step_tokens is only defined inside train_step")
+        return self._step_tokens
+
     # ---- helpers --------------------------------------------------------------------------
     def _autocast(self):
         if self._autocast_dtype is None:
@@ -417,6 +430,12 @@ class Runner:
 
     # ---- one real step --------------------------------------------------------------------
     def train_step(self) -> StepResult:
+        try:
+            return self._train_step()
+        finally:
+            self._step_tokens = None
+
+    def _train_step(self) -> StepResult:
         cfg, env = self.config, self.env
         times: dict[str, float] = {}
         timer = self._timer
@@ -430,6 +449,7 @@ class Runner:
         local_n = sum(mb.n_tokens for mb in microbatches)
         # (2) global valid-token count, before any backward
         N = env.sum_int(local_n)
+        self._step_tokens = N
         self.clock.consumed_tokens += N
         times["data"] = timer.lap()
         ctx = StepContext(list(ids), N, lr, microbatches, shadow=self._in_shadow)
@@ -710,7 +730,11 @@ class Runner:
     @torch.no_grad()
     def evaluate(self, sample_ids: Sequence[int]) -> EvalResult:
         """Mean token NLL over ``sample_ids`` (split over ranks, summed). Not a training step: no
-        clock, cursor or optimizer state changes."""
+        clock, cursor or optimizer state changes.
+
+        ``current_microbatch`` is bound around each microbatch forward (as in training: mask,
+        ``is_dummy``, sample ids), so a model that reads it (hash routing's document keys) works
+        here; in EVAL mode nothing is counted or recorded."""
         ids = list(sample_ids)
         _, slots = self._local_slots(ids)
         was_training = self.adapter.model.training
@@ -721,8 +745,12 @@ class Runner:
                 for mb in self._load_microbatches(slots):
                     if mb.n_tokens == 0:
                         continue
-                    with self._autocast():
-                        logits = self._raw_fwd(mb.input_ids)
+                    self.current_microbatch = mb
+                    try:
+                        with self._autocast():
+                            logits = self._raw_fwd(mb.input_ids)
+                    finally:
+                        self.current_microbatch = None
                     s_local += float(masked_sum(token_nll(logits, mb.targets), mb.loss_mask))
                     n_local += mb.n_tokens
         finally:

@@ -1,0 +1,77 @@
+{
+  "commit": "619fd761203a9be99241b53bd369709103f04490",
+  "dirty": false,
+  "numpy": "2.5.5",
+  "wall_seconds": 45.404937982559204,
+  "cpu_seconds": 361.3393466472626,
+  "workers": 8,
+  "n_jobs": 1780,
+  "n_rows": 199680,
+  "arms": [
+    "main",
+    "sysrep",
+    "data",
+    "crit",
+    "hidden",
+    "procnoise",
+    "ema",
+    "sweep"
+  ],
+  "seeds": [
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    114,
+    115,
+    116,
+    117,
+    118,
+    119
+  ],
+  "omp_num_threads": "1",
+  "constants": {
+    "DT": 0.1,
+    "SPREAD": 4.0,
+    "SYSTEM_SEED": 2026,
+    "FIT": [
+      16,
+      40
+    ],
+    "LAMS": [
+      1e-06,
+      0.0001,
+      0.01,
+      1.0
+    ],
+    "KICK_TIMES": [
+      20,
+      30
+    ],
+    "EPS_TRAIN": 1.0,
+    "CV_LAUNCHES": [
+      20,
+      24,
+      30,
+      34
+    ],
+    "CV_GROUPS": 8,
+    "NU": 0.05,
+    "EMA_RHOS": [
+      0.36787944117144233,
+      0.049787068367863944
+    ],
+    "EMA_LAGS": 8,
+    "T_KICK_TEST": 16
+  }
+}

@@ -1,0 +1,3 @@
+# torch.optim.AdamW through the optimizer layer (the formal baseline; not the Runner's legacy `adamw`).
+optimizer:
+  name: adamw_torch

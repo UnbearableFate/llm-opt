@@ -1,0 +1,50 @@
+{
+ "status": "complete",
+ "arm": "crit",
+ "seed": 100,
+ "commit": "619fd761203a9be99241b53bd369709103f04490",
+ "config": {
+  "cells": "SEP",
+  "fits": {
+   "U": {
+    "n": 8,
+    "cv": "one",
+    "models": [
+     "nomem",
+     "rf",
+     "mem4"
+    ]
+   },
+   "Kx": {
+    "n": 8,
+    "cv": "one",
+    "models": [
+     "nomem",
+     "rf",
+     "mem4"
+    ]
+   }
+  }
+ },
+ "split": "synthetic",
+ "metrics": {
+  "n_rows": 9120,
+  "n_seeds": 20,
+  "n_nonfinite_total": 0.0,
+  "n_numerical_failures_overall": 0
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0022/e8/runs.csv.gz"
+  },
+  {
+   "path": "research/work/T-0022/e8/result.json"
+  },
+  {
+   "path": "research/work/T-0022/e8/summary.md"
+  },
+  {
+   "path": "research/work/T-0022/e8/provenance.json"
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+# EO stock Muon on the hidden matrices (attention, MLP, experts), AdamW on embeddings / norms / routers.
+# Values: the class defaults of emerging_optimizers v0.5.0 `Muon` (recipe of arXiv:2607.20548 as cited in its
+# docstring: spectral scale with extra_scale_factor 0.2, which matches the update RMS of AdamW, so the LR is on
+# AdamW's scale), momentum 0.95 / Nesterov / 5 Newton-Schulz steps / wd 0.1 as in bb-muon's tfg Muon, and the same
+# smoke config of T-0005. Smoke value, not a tuned recipe.
+optimizer:
+  name: muon_eo_stock
+  matrix:
+    lr: 0.002
+    momentum: 0.95
+    weight_decay: 0.1
+    nesterov: true
+    weight_decay_method: decoupled
+    fp32_matmul_prec: medium
+    coefficient_type: polar_express
+    num_ns_steps: 5
+    scale_mode: spectral
+    extra_scale_factor: 0.2
+    use_syrk: false

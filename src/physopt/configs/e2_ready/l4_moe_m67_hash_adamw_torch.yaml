@@ -1,0 +1,5 @@
+# E-2 ready: M67 (hash routing) x adamw_torch on one L4.
+extends: [base_adamw.yaml, data_text.yaml, shape_l4_moe_m67_hash.yaml, optim_adamw_torch.yaml]
+experiment:
+  tag: e2-l4-moe-m67-hash-adamw_torch
+  recipe: common_hypotheses
