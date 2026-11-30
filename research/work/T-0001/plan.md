@@ -114,3 +114,4 @@ T-A 环境与包骨架 (prep)
   - 插件问题：研究员记录 012（串行臂的排队 attempt 被判 overdue）。
   - T-0024 已验收并合并（2d98c99，accept 合并测试通过）。worktree 含子模块，`git worktree remove` 拒绝，已按 bug-report 009 的绕过办法清理：确认干净后 `rm -rf` + `git worktree prune`，分支 sr/T-0024 保留。
   - M0/M1/M2 本地段全部完成。下一步：向用户提出 Miyabi 迁移请求（H-0001 的“支持”需要 Miyabi 段）。
+- 2026-11-30 已提出 RQ-0002（经协调者转用户）：是否现在迁移 Miyabi 做 M0/M2 的 Miyabi 段（≤10 GPU·h），以及接入信息。选项：A 现在迁移（推荐）；B 暂缓，H-0001 先给“证据不足”，Miyabi 检查改为 P2 的前置关卡；C 暂停 T-0001。等待用户决定。
