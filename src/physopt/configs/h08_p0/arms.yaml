@@ -56,11 +56,13 @@ arms:
       fit: "d in {64, 128, 256} x omega in {0, 1e-3}, all sigma, rho, K"
       heldout_omega: "d in {64, 128} x omega in {1e-4, 3e-3}, all sigma, rho, K"
       heldout_d: "d 512 x omega in {0, 1e-3} x K 32 (all sigma, rho); d 1024 x omega 1e-3 x K 32 x rho in {1/16, 1/4, 1/2, 3/4}, T 2560"
-    seeds: "d 64/128: 100-109; d 256: 100-104; d 512: 100-102; d 1024: 100-101"
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
+    seeds_by_d: {64: "100-109", 128: "100-109", 256: "100-104", 512: "100-102", 1024: "100-101"}
     split: synthetic
   - name: B_anchors
     what: "full momentum (r = d) and no history (r = 0: V = (1 - beta) G) at every (d, omega, sigma) of B_screen; loss over the last 1000 steps"
-    seeds: as B_screen
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
+    seeds_by_d: as B_screen
     split: synthetic
   - name: B_eta
     what: "d 64, omega in {0, 1e-3}, sigma, rho, K as B_screen and both anchors, eta in {0.05, 0.5} (source § 3: check that conclusions do not rest on one step size)"
@@ -68,7 +70,8 @@ arms:
     split: synthetic
   - name: B_fine
     what: "omega 1e-3, K 32, sigma in {0, 0.01}, rho = 0.25 * 2^(k/4), k in {1, 2, 3, 5, 6}, d in {64, 128, 256, 512}: transition resolution for the layer-A test in setting B"
-    seeds: as B_screen
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
+    seeds_by_d: as B_screen
     split: synthetic
   - name: B_ext
     what: >-
