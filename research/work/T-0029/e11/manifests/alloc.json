@@ -1,0 +1,63 @@
+{
+ "status": "complete",
+ "arm": "alloc",
+ "seed": 100,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {
+  "sigma": [
+   0,
+   0.01
+  ],
+  "T": 5000
+ },
+ "split": "synthetic",
+ "metrics": {
+  "s0_uniform_fail": 0.7642857142857142,
+  "s0_uniform_loss_ratio": 49.09991381488864,
+  "s0_uniform_n_rejected": 0.0,
+  "s0_random_fail": 0.6071428571428571,
+  "s0_random_loss_ratio": 50.63053145881925,
+  "s0_random_n_rejected": 0.0,
+  "s0_residual_fail": 0.7642857142857142,
+  "s0_residual_loss_ratio": 49.09991381488864,
+  "s0_residual_n_rejected": 140.0,
+  "s0_indicator_fail": 0.7642857142857142,
+  "s0_indicator_loss_ratio": 49.09991381488864,
+  "s0_indicator_n_rejected": 140.0,
+  "s0_indicator_minus_uniform_fail_mean": 0.0,
+  "s0_indicator_minus_random_fail_mean": 0.15714285714285708,
+  "s0_indicator_minus_residual_fail_mean": 0.0,
+  "s0.01_uniform_fail": 1.0,
+  "s0.01_uniform_loss_ratio": 4.125863409268012,
+  "s0.01_uniform_n_rejected": 0.0,
+  "s0.01_random_fail": 0.9014285714285716,
+  "s0.01_random_loss_ratio": 4.194768890658706,
+  "s0.01_random_n_rejected": 0.0,
+  "s0.01_residual_fail": 1.0,
+  "s0.01_residual_loss_ratio": 4.125863409268012,
+  "s0.01_residual_n_rejected": 140.0,
+  "s0.01_indicator_fail": 1.0,
+  "s0.01_indicator_loss_ratio": 4.125863409268012,
+  "s0.01_indicator_n_rejected": 140.0,
+  "s0.01_indicator_minus_uniform_fail_mean": 0.0,
+  "s0.01_indicator_minus_random_fail_mean": 0.09857142857142855,
+  "s0.01_indicator_minus_residual_fail_mean": 0.0
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}
