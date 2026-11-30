@@ -63,6 +63,6 @@ setting. U is a code-correctness gate.
 ## 5. Outcome (E-0011 / T-0029, accepted 2026-11-30; draft verdict in verdict.md)
 
 One run at d429087 (EV-0012): U pass; G1 pass on all four named holdouts; G2 pass (8/8); layer A not met in
-either setting (B: step narrower than the fine rho grid at every d, width law unidentifiable; A: boundary
-d-independent, sharpens with T not d). Verdict drafted as supported, engineering layer only; the H08
+either setting (B: steep, poorly resolved crossing, no width scaling shown; A: no FSS win, no size
+narrowing detected, boundary moves and sharpens with T; RV-0037). Verdict drafted as supported, engineering layer only; the H08
 phase-transition claim stops at P0.
