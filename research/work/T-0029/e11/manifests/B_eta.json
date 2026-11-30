@@ -1,0 +1,35 @@
+{
+ "status": "complete",
+ "arm": "B_eta",
+ "seed": 100,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {},
+ "split": "synthetic",
+ "metrics": {
+  "eta0.05_auc": 0.9945426546494017,
+  "eta0.05_cell_mae": 0.13003075442571865,
+  "eta0.05_fail_rate": 0.6301904761904762,
+  "eta0.05_n": 10500,
+  "eta0.5_auc": 0.8810077601362556,
+  "eta0.5_cell_mae": 0.16532180254105217,
+  "eta0.5_fail_rate": 0.6744761904761905,
+  "eta0.5_n": 10500
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}
