@@ -14,10 +14,15 @@ gradient with history-only compression; *layer A* = sharp FSS-supported transiti
 predictable boundary.
 
 - G1 (extrapolation): a 5-feature ridge logistic (source § 2.2 features) fitted on setting-B windows at
-  d ≤ 256 and omega ∈ {0, 1e-3}, frozen, predicts window failures at omega ∈ {1e-4, 3e-3} and at d ∈ {512, 1024}.
-- G2 (window): the screen's rho bracket of the boundary is kept when runs are 4x longer, seeds 2x and the label
-  window doubled (source § 3 "边界附近扩为 20 条、20,000 步，并加长一倍观察窗口").
-- Layer A: FSS vs smooth models on held-out d (and the time window T in setting A), per setting.
+  d ≤ 256 and omega ∈ {0, 1e-3}, frozen, predicts window failures on four named holdouts (omega 1e-4, omega
+  3e-3, d 512, d 1024), each on instances disjoint from calibration; every holdout must pass, and a failed one
+  challenges extrapolation (RV-0031 F3, F4).
+- G2 (window): inside the boundary extension (source § 3: 20 seeds, 20,000 steps, doubled window), the two
+  bracket points keep their class when the label window doubles from 128 to 256 on common decision times
+  (RV-0031 F5); whether the screen bracket reproduces on new seeds and longer runs is reported separately.
+- Layer A: FSS vs smooth models on held-out d (and the time window T in setting A), per setting. A sharp claim
+  also needs a narrowing transition (width exponent ≥ 0.1 in d and an observed per-d width drop) and ≥ 8
+  independent held-out clusters (RV-0031 F2, F6); a held-out win on a widening boundary does not count.
 - U: the scalar Kalman unit (source § 3 step 1) is a code-correctness gate, not a finding.
 
 ## Design choices and why
@@ -40,10 +45,13 @@ predictable boundary.
    it makes the boundary a mean-square instability of the momentum loop under multiplicative sketch noise.
    p = 0 is a negative control (no learning, no divergence).
 5. Cost-driven reductions at large d (per seed-step 7–16 ms at d 512, 35–104 ms at d 1024 in setting B): d 512
-   held-out at K 32 only, 3 seeds; d 1024 at omega 1e-3, K 32, four rho, 2 seeds, T 2560; setting-A d 1024 at
-   r/d = 1 only. Pilots show setting-B results at d 64 and 128 agree to ~0.01 at equal rho, so few seeds suffice
-   at large d.
-6. Thresholds: G1 AUC ≥ 0.80, drop ≤ 0.05 vs in-sample CV, cell MAE ≤ 0.15 (fail: AUC < 0.70 or MAE > 0.25);
+   held-out at K 32 only, 8 seeds, T 2560 (8 seeds for the layer-A bootstrap; the setting-B layer-A rows use
+   decision points up to step 2560 at every d so d is not confounded with time); d 1024 at omega 1e-3, K 32,
+   four rho, 2 seeds, T 2560; setting-A d 1024 at r/d = 1 only.
+6. Source § 3 asks for normalised tracking error: the target distance ||W - W*_t||_F / ||W*_t||_F is recorded
+   and reported next to the loss (RV-0031 F9). The Kalman unit propagates the estimation error directly, since
+   x and xhat both grow like 1.02^t and their FP64 difference loses the O(1) error (RV-0031 F1).
+7. Thresholds: G1 AUC ≥ 0.80, drop ≤ 0.05 vs in-sample CV, cell MAE ≤ 0.15 (fail: AUC < 0.70 or MAE > 0.25);
    G2 ≥ 80 % brackets kept (fail < 50 %); FSS must cut held-out deviance by ≥ 10 % with a bootstrap CI below 0.
    These are conventional discrimination / calibration bars chosen before any evidence run; the band between
    pass and fail is inconclusive rather than forced.

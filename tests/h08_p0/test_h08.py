@@ -43,6 +43,17 @@ def test_gradient_matches_explicit_hessian():
     assert np.isclose(loss[0], 0.5 * np.trace((W[0] - Ws).T @ H @ (W[0] - Ws)) / d)
 
 
+def test_target_distance_is_normalised():
+    d, om, t = 8, 0.05, 3
+    prob = C.make_problem(d, (2,), om, 0.0)
+    W = np.random.default_rng(1).standard_normal((1, d, d))
+    _, _, dist = C.gradient_dist(prob, W, t, [])
+    Ws = _rot_matrix(d, om * t) @ prob.ws0[0]
+    assert np.isclose(dist[0], np.linalg.norm(W[0] - Ws) / np.linalg.norm(Ws))
+    _, _, d0 = C.gradient_dist(prob, np.zeros((1, d, d)), 0, [])
+    assert np.isclose(d0[0], 1.0)
+
+
 def test_noise_column_norm_does_not_grow_with_d():
     for d in (64, 256):
         prob = C.make_problem(d, (0,), 0.0, 0.01)
@@ -222,6 +233,15 @@ def test_kalman_estimator_consistent():
     assert 0.9 < np.mean(out["err2"][:, 500:]) / np.mean(out["P"][:, 500:]) < 1.1
 
 
+def test_kalman_unstable_long_horizon_keeps_precision():
+    """RV-0031 F1: at a = 1.02, T = 5000, p = 1 the error must not collapse to 0 (x and xhat grow like a^t)."""
+    out = C.run_kalman(1.02, 1.0, 5000, tuple(range(20, 30)))
+    assert np.all(out["err2"][:, -1000:].mean(1) > 0)
+    assert (
+        R.U_CONS[0] <= np.mean(out["err2"][:, 1000:]) / np.mean(out["P"][:, 1000:]) <= R.U_CONS[1]
+    )
+
+
 # ----------------------------------------------------------------------------- windows and labels
 def test_window_features_use_past_and_labels_use_future():
     T = 1000
@@ -288,10 +308,35 @@ def _synthetic_rows(width_fn, seed):
 def test_fss_test_detects_scaling_and_rejects_constant_width():
     rows = _synthetic_rows(lambda d: 0.4 * (d / 64) ** -0.5, 0)
     res = A.fss_test(rows, rows["d"] < 512, use_T=False)
-    assert res["fss_wins"] and res["resolved"]
+    assert res["fss_wins"] and res["resolved"] and res["sharp"]
+    assert (
+        abs(res["beta_d"] - 0.5) < 0.15
+    )  # power exponent of the width (natural-log parameterisation)
     rows = _synthetic_rows(lambda d: 0.3, 1)
     res = A.fss_test(rows, rows["d"] < 512, use_T=False)
-    assert not res["fss_wins"]
+    assert not res["fss_wins"] and not res["sharp"]
+
+
+def test_fss_widening_boundary_is_not_sharp():
+    """RV-0031 F2: a held-out win on a boundary that widens with d must not count as a sharp transition."""
+    rows = _synthetic_rows(lambda d: 0.10 * (d / 64) ** 1.4, 2)
+    res = A.fss_test(rows, rows["d"] < 512, use_T=False)
+    assert res["beta_d"] < 0 and not res["narrowing"] and not res["sharp"]
+
+
+def test_fss_needs_enough_heldout_clusters():
+    """RV-0031 F6: fewer than 8 independent held-out clusters cannot support the sharp claim."""
+    rows = _synthetic_rows(lambda d: 0.4 * (d / 64) ** -0.5, 3)
+    keep = (rows["d"] < 512) | (rows["cluster"] < 3)
+    rows = {k: v[keep] for k, v in rows.items()}
+    res = A.fss_test(rows, rows["d"] < 512, use_T=False)
+    assert res["n_heldout_clusters"] == 3 and not res["replicated"] and not res["sharp"]
+
+
+def test_pr_auc_ties_are_one_threshold():
+    assert np.isclose(A.pr_auc(np.array([1, 1, 0, 0]), np.ones(4)), 0.5)
+    assert np.isclose(A.pr_auc(np.array([0, 0, 1, 1]), np.ones(4)), 0.5)
+    assert np.isclose(A.pr_auc(np.array([0, 1, 1, 0]), np.array([0.1, 0.9, 0.8, 0.2])), 1.0)
 
 
 # ----------------------------------------------------------------------------- allocation controller
@@ -323,6 +368,47 @@ def test_feasible_random_allocations_respect_budget():
 
 
 # ----------------------------------------------------------------------------- verdict and pipeline
+def test_heldout_seeds_disjoint_from_calibration():
+    """RV-0031 F4: no held-out cell reuses a calibration instance (seed at the same d)."""
+    fit, ho = {}, {}
+    for f, kw, _ in R.grid(False):
+        if f not in ("job_a", "job_b") or kw.get("tag") in (None, "eta", "eta_anchor"):
+            continue
+        tag = kw["tag"]
+        key = (f, kw["d"])
+        if tag == "fit" or (tag == "fine" and kw["d"] != R.FINE_HO_D):
+            fit.setdefault(key, set()).update(kw["seeds"])
+        elif tag in ("ho_omega", "ho_d") or (tag == "fine" and kw["d"] == R.FINE_HO_D):
+            ho.setdefault(key, set()).update(kw["seeds"])
+    assert ho
+    for key, seeds in ho.items():
+        assert not seeds & fit.get(key, set()), key
+    assert len(R.B_HO_SEEDS[R.FINE_HO_D]) >= A.MIN_CLUSTERS
+
+
+def test_traces_finite_covers_every_gated_trace():
+    prob = C.make_problem(8, (1,), 0.0, 0.01)
+    tr = C.run_b(prob, 3, 4, 0.2, 0.9, 20)
+    assert R.traces_finite(tr)
+    for k in ("loss", "relerr", "dist"):
+        bad = {kk: v.copy() for kk, v in tr.items()}
+        bad[k][0, 5] = np.nan
+        assert not R.traces_finite(bad)
+
+
+def test_g1_combine_and_g2_rules():
+    assert R.g1_combine(["pass", "pass", "pass", "pass"], 4) == "pass"
+    assert (
+        R.g1_combine(["pass", "pass", "pass", "fail"], 4) == "fail"
+    )  # a failed named holdout fails G1
+    assert R.g1_combine(["pass", "pass", "pass"], 4) == "unresolved"
+    assert R.g1_combine(["pass", "unresolved", "pass", "pass"], 4) == "unresolved"
+    assert R.g2_of([True] * 8 + [False] * 2) == "pass"
+    assert R.g2_of([True] * 4 + [False] * 5) == "fail"
+    assert R.g2_of([True] * 6 + [False] * 4) == "unresolved"
+    assert R.g2_of([]) == "unresolved"
+
+
 def test_verdict_mapping():
     assert R.verdict_of(True, "pass", "pass") == "check_code"
     assert R.verdict_of(False, "fail", "pass") == "challenged"

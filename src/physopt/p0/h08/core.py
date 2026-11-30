@@ -75,12 +75,13 @@ def rotate(x: np.ndarray, c: float, s: float) -> np.ndarray:
     return y
 
 
-def gradient(
+def gradient_dist(
     prob: Problem, w: np.ndarray, t: int, noise_rngs, lam=None, ws0=None, need_grad: bool = True
 ):
-    """Return (G_t, L_t) for the seeds in w (S', d, d): G = H_t (W - W*_t) + N_t, L = 0.5 tr(E^T H E) / d
-    (noise-free loss). lam / ws0 default to all seeds of prob; noise_rngs are the matching per-seed streams.
-    need_grad=False returns (None, L_t) and draws no noise."""
+    """Return (G_t, L_t, D_t) for the seeds in w (S', d, d): G = H_t (W - W*_t) + N_t, L = 0.5 tr(E^T H E) / d
+    (noise-free loss), D = ||W - W*_t||_F / ||W*_t||_F (target-normalised tracking distance; ||W*_t||_F^2 = d).
+    lam / ws0 default to all seeds of prob; noise_rngs are the matching per-seed streams.
+    need_grad=False returns G = None and draws no noise."""
     lam = prob.lam if lam is None else lam
     ws0 = prob.ws0 if ws0 is None else ws0
     th = prob.omega * t
@@ -89,8 +90,9 @@ def gradient(
     er -= ws0  # R_t^T (W - W*_t)
     her = lam[:, :, None] * er
     loss = 0.5 * np.einsum("sij,sij->s", er, her) / prob.d
+    dist = np.sqrt(np.einsum("sij,sij->s", er, er) / prob.d)
     if not need_grad:
-        return None, loss
+        return None, loss, dist
     g = rotate(her, c, s)
     if prob.sigma > 0:
         scale = prob.sigma / np.sqrt(prob.d)
@@ -99,6 +101,14 @@ def gradient(
             q.standard_normal(out=buf[i])
         buf *= scale
         g += buf
+    return g, loss, dist
+
+
+def gradient(
+    prob: Problem, w: np.ndarray, t: int, noise_rngs, lam=None, ws0=None, need_grad: bool = True
+):
+    """(G_t, L_t) of gradient_dist."""
+    g, loss, _ = gradient_dist(prob, w, t, noise_rngs, lam, ws0, need_grad)
     return g, loss
 
 
@@ -147,7 +157,7 @@ def _norm(a: np.ndarray) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------------------------- setting B
-TRACE_KEYS = ("loss", "cos", "relerr", "res", "dsk", "hcos")
+TRACE_KEYS = ("loss", "dist", "cos", "relerr", "res", "dsk", "hcos")
 
 
 class BRun:
@@ -157,7 +167,7 @@ class BRun:
     only at refresh steps (t % K == 0); a refresh rebuilds U from the current G with the rank in force and
     transports M <- U_new^T U_old M (new directions start with zero history). Every run carries a shadow
     full-momentum reference fed the same gradient stream (labels only; it never acts on W).
-    Traces (S, T): loss; cos (update V vs reference Vref); relerr (||V - Vref|| / ||Vref||); res (projection
+    Traces (S, T): loss; dist (||W - W*_t||_F / ||W*_t||_F); cos (update V vs reference Vref); relerr (||V - Vref|| / ||Vref||); res (projection
     residual of G on the basis in use at step t, after any refresh); dsk (1 - cos of consecutive 16-dim
     CountSketches of G; NaN at t = 0); hcos (stored history U M_{t-1} vs reference history Vref_{t-1}); rank.
     """
@@ -188,9 +198,10 @@ class BRun:
 
     def step(self, t: int):
         prob, beta, d, n = self.prob, self.beta, self.prob.d, self.prob.n
-        g, loss = gradient(prob, self.w, t, self.noise)
+        g, loss, dist = gradient_dist(prob, self.w, t, self.noise)
         tr = self.tr
         tr["loss"][:, t] = loss
+        tr["dist"][:, t] = dist
         c_now = self.sk(g)
         if self.c_prev is not None:
             tr["dsk"][:, t] = 1.0 - _cos(c_now, self.c_prev)
@@ -260,12 +271,14 @@ def run_a(
     (r x d, Haar orthonormal rows, sketch stream) and Gtilde = d S_t^T Y / (p r) (r = d: S_t = I, Gtilde = G/p).
     The loss is checked at every arrival, every 16 steps and at T - 1. Divergence: the first checked step whose
     loss is non-finite or exceeds div_factor * L_0; the seed stops there (tau = that step; -1 if it survives T).
-    Returns tau (S,), n_obs (S,), loss_last (mean checked loss over the last 1000 steps; NaN if diverged), l0.
+    Returns tau (S,), n_obs (S,), loss_last and dist_last (means of the checked loss and target-normalised
+    distance over the last 1000 steps; NaN if diverged), l0.
     """
     d, n = prob.d, prob.n
     taus = np.full(n, -1, dtype=int)
     n_obs = np.zeros(n, dtype=int)
     loss_last = np.full(n, np.nan)
+    dist_last = np.full(n, np.nan)
     l0s = np.empty(n)
     geo = np.cumsum(beta ** np.arange(1, T + 2))  # geo[k-1] = sum_{j=1..k} beta^j
     for i, seed in enumerate(prob.seeds):
@@ -280,7 +293,7 @@ def run_a(
         v = np.zeros((1, d, d))  # V_{t_cur - 1}
         t_cur = 0
         l0 = None
-        tail = []
+        tail, tail_d = [], []
         for t in events:
             k = int(t - t_cur)
             if k > 0:  # steps t_cur .. t-1 without arrivals
@@ -288,7 +301,7 @@ def run_a(
                 v *= beta**k
             t_cur = int(t)
             hit = t in hitset
-            g, loss = gradient(prob, w, int(t), noi, lam, ws0, need_grad=hit)
+            g, loss, dist = gradient_dist(prob, w, int(t), noi, lam, ws0, need_grad=hit)
             lv = float(loss[0])
             if l0 is None:
                 l0 = lv
@@ -297,6 +310,7 @@ def run_a(
                 break
             if t >= T - 1000:
                 tail.append(lv)
+                tail_d.append(float(dist[0]))
             if hit:
                 n_obs[i] += 1
                 if r >= d:
@@ -310,7 +324,8 @@ def run_a(
         l0s[i] = l0
         if taus[i] < 0 and tail:
             loss_last[i] = float(np.mean(tail))
-    return {"tau": taus, "n_obs": n_obs, "loss_last": loss_last, "l0": l0s}
+            dist_last[i] = float(np.mean(tail_d))
+    return {"tau": taus, "n_obs": n_obs, "loss_last": loss_last, "dist_last": dist_last, "l0": l0s}
 
 
 # --------------------------------------------------------------------------------------------- Kalman unit
@@ -325,11 +340,13 @@ def riccati_fixed_point(a: float, q: float, rv: float) -> float:
 def run_kalman(a: float, p: float, T: int, seeds, q: float = 1.0, rv: float = 1.0) -> dict:
     """Scalar hidden state x_{t+1} = a x_t + w_t (w ~ N(0, q)), observed y_t = x_t + v_t (v ~ N(0, rv)) with
     probability p; optimal (Kalman) estimator with known arrivals. x_0 ~ N(0, 1), xhat_0 = 0, P_0 = 1.
-    Returns err2 = (x_t - xhat_t)^2 and P_t (posterior variance) after the step-t update, shape (S, T)."""
+    The estimation error e = x - xhat is propagated directly (RV-0031 F1: x and xhat both grow like a^t at
+    a > 1, so their FP64 difference loses the O(1) error): predict e <- a e + w, P <- a^2 P + q; at an arrival
+    with gain k = P / (P + rv): e <- (1 - k) e - k v, P <- (1 - k) P. This is algebraically the filter on x.
+    Returns err2 = e_t^2 and P_t (posterior variance) after the step-t update, shape (S, T)."""
     n = len(seeds)
     gs = rngs(seeds, ST_KALMAN, 1)
-    x = np.array([g.standard_normal() for g in gs])
-    xh = np.zeros(n)
+    e = np.array([g.standard_normal() for g in gs])  # x_0 - xhat_0 with xhat_0 = 0
     pv = np.ones(n)
     err2 = np.empty((n, T))
     ptr = np.empty((n, T))
@@ -337,12 +354,11 @@ def run_kalman(a: float, p: float, T: int, seeds, q: float = 1.0, rv: float = 1.
         wv = np.array([g.standard_normal() for g in gs]) * np.sqrt(q)
         hit = np.array([g.random() < p for g in gs])
         vv = np.array([g.standard_normal() for g in gs]) * np.sqrt(rv)
-        x = a * x + wv
-        xh = a * xh
+        e = a * e + wv
         pv = a * a * pv + q
         gain = np.where(hit, pv / (pv + rv), 0.0)
-        xh = xh + gain * (x + vv - xh)
+        e = (1 - gain) * e - gain * vv
         pv = (1 - gain) * pv
-        err2[:, t] = (x - xh) ** 2
+        err2[:, t] = e**2
         ptr[:, t] = pv
     return {"err2": err2, "P": ptr}

@@ -109,15 +109,19 @@ def auc(y: np.ndarray, s: np.ndarray) -> float:
 
 
 def pr_auc(y: np.ndarray, s: np.ndarray) -> float:
-    """Average precision (failure = positive)."""
+    """Average precision (failure = positive), threshold-based: tied scores form one threshold (RV-0031 F8),
+    AP = sum_k (R_k - R_{k-1}) P_k over the distinct score thresholds in decreasing order."""
     y = np.asarray(y).astype(bool)
+    s = np.asarray(s, float)
     if y.sum() == 0:
         return float("nan")
     o = np.argsort(-s, kind="mergesort")
-    yy = y[o]
-    tp = np.cumsum(yy)
-    prec = tp / np.arange(1, len(yy) + 1)
-    return float(np.sum(prec[yy]) / yy.sum())
+    ss, yy = s[o], y[o]
+    last = np.r_[np.flatnonzero(np.diff(ss) != 0), len(ss) - 1]  # last index of each tied block
+    tp = np.cumsum(yy)[last].astype(float)
+    prec = tp / (last + 1.0)
+    rec = tp / tp[-1]
+    return float(np.sum(np.diff(np.r_[0.0, rec]) * prec))
 
 
 def fit_with_cv(X, y, groups) -> tuple[dict, dict]:
@@ -199,6 +203,17 @@ P_CLIP = 1e-6
 T0, D0 = 2500.0, 128.0
 FSS_MARGIN = 0.9  # FSS wins: held-out deviance <= 0.9 x best smooth AND bootstrap 95 % CI of the difference < 0
 N_BOOT = 1000
+RESOLVED_DEV = (
+    0.05  # best smooth held-out deviance below this: every model near-perfect, no visible width
+)
+MIN_CLUSTERS = (
+    8  # distinct independent held-out clusters (d, seed) the bootstrap needs (RV-0031 F6)
+)
+BETA_MIN = 0.1  # sharp claim: FSS width ~ d^-beta_d with beta_d >= 0.1 (RV-0031 F2)
+NARROW_RATIO = (
+    0.8  # and the per-d logistic width at the largest held-out d < 0.8 x that at the smallest fit d
+)
+WIDTH_RIDGE = 1e-3  # weak L2 on the per-d slope so separable data give a finite (small) width
 
 
 def _dev(k, n, p):
@@ -236,9 +251,12 @@ class Models:
     def z(self, name, th, x, T, d):
         lt = np.log2(T / T0) if self.use_T else 0.0
         ld = np.log2(d / D0)
-        if name == "fss":  # (x_c - x) * exp(lw) * (T/T0)^a * (d/d0)^b + c
+        if (
+            name == "fss"
+        ):  # (x_c - x) * exp(lw) * (T/T0)^a * (d/d0)^b + c; width ~ T^-a d^-b (powers)
             xc, lw, a, b, c = th if self.use_T else (th[0], th[1], 0.0, th[2], th[3])
-            return (xc - x) * np.exp(np.clip(lw + a * lt + b * ld, -30, 30)) + c
+            lnT = np.log(T / T0) if self.use_T else 0.0
+            return (xc - x) * np.exp(np.clip(lw + a * lnT + b * np.log(d / D0), -30, 30)) + c
         if name == "logistic":  # c0 + c1 x + c2 log2(T/T0) + c3 log2(d/d0)
             c0, c1, c2, c3 = th if self.use_T else (th[0], th[1], 0.0, th[2])
             return c0 + c1 * x + c2 * lt + c3 * ld
@@ -292,11 +310,35 @@ def fit_family(rows: dict, fit_mask, use_T: bool, seed: int = 0) -> dict:
     return out
 
 
+def per_d_width(rows: dict, T_sel=None) -> dict:
+    """Descriptive width per d: logistic logit P = c + s x fitted per d on all rows (fit and held out; one T
+    when T_sel is given), weak L2 WIDTH_RIDGE on s; width = 1 / |s| (in units of x = log2 control)."""
+    x, T, d, k, n = (np.asarray(rows[c], float) for c in ("x", "T", "d", "k", "n"))
+    out = {}
+    for dv in np.unique(d):
+        m = (d == dv) if T_sel is None else (d == dv) & (T == T_sel)
+        if not m.any():
+            continue
+        xm, km, nm = x[m], k[m], n[m]
+
+        def f(th, xm=xm, km=km, nm=nm):
+            z = np.clip(th[0] + th[1] * xm, -50, 50)
+            return float(np.sum(_dev(km, nm, _sigmoid(z))) / nm.sum() + WIDTH_RIDGE * th[1] ** 2)
+
+        r = minimize(f, np.array([0.0, -1.0]), method="Nelder-Mead", options={"maxiter": 5000})
+        out[int(dv)] = float(1.0 / max(abs(r.x[1]), 1e-12))
+    return out
+
+
 def fss_test(rows: dict, fit_mask, use_T: bool) -> dict:
-    """Pre-registered layer-A test: held-out deviance per trial; FSS wins iff dev_fss <= 0.9 x min(smooth) and
-    the cluster (seed) bootstrap 95 % CI of dev_fss - dev_best_smooth lies below 0."""
+    """Pre-registered layer-A test. FSS wins iff held-out deviance per trial dev_fss <= 0.9 x min(smooth) and the
+    cluster bootstrap 95 % CI of dev_fss - dev_best_smooth lies below 0. The sharp claim additionally needs
+    (RV-0031 F2, F6): resolved (best smooth deviance >= 0.05), >= 8 distinct held-out clusters, a fitted
+    narrowing beta_d >= 0.1 (width ~ d^-beta_d; with T also beta_T >= 0) and an observed narrowing (per-d
+    logistic width at the largest held-out d < 0.8 x the width at the smallest fit d)."""
     fits = fit_family(rows, fit_mask, use_T)
     k, n = np.asarray(rows["k"], float), np.asarray(rows["n"], float)
+    d = np.asarray(rows["d"], float)
     ho = ~np.asarray(fit_mask)
     cl = np.asarray(rows["cluster"])
     devs = {m: float(_dev(k[ho], n[ho], fits[m]["p"][ho]).sum() / n[ho].sum()) for m in fits}
@@ -319,6 +361,15 @@ def fss_test(rows: dict, fit_mask, use_T: bool) -> dict:
         diffs.append((per["fss"][idx].sum() - per[smooth][idx].sum()) / ncl[idx].sum())
     lo, hi = np.quantile(diffs, [0.025, 0.975])
     win = bool(devs["fss"] <= FSS_MARGIN * devs[smooth] and hi < 0)
+    th = fits["fss"]["theta"]
+    beta_T = float(th[2]) if use_T else None
+    beta_d = float(th[3] if use_T else th[2])
+    widths = per_d_width(rows, T_sel=float(np.max(np.asarray(rows["T"], float))) if use_T else None)
+    d_fit_min, d_ho_max = int(np.min(d[~ho])), int(np.max(d[ho]))
+    narrow_obs = bool(widths[d_ho_max] < NARROW_RATIO * widths[d_fit_min])
+    resolved = bool(devs[smooth] >= RESOLVED_DEV)
+    replicated = bool(len(ucl) >= MIN_CLUSTERS)
+    narrowing = bool(beta_d >= BETA_MIN and (beta_T is None or beta_T >= 0) and narrow_obs)
     return {
         "dev_heldout": devs,
         "dev_fit": {m: fits[m]["dev_fit"] for m in fits},
@@ -326,9 +377,15 @@ def fss_test(rows: dict, fit_mask, use_T: bool) -> dict:
         "best_smooth": smooth,
         "diff_ci": [float(lo), float(hi)],
         "fss_wins": win,
-        "resolved": bool(
-            devs[smooth] >= 0.05
-        ),  # below this every model is near-perfect: no visible width
+        "resolved": resolved,
+        "n_heldout_clusters": int(len(ucl)),
+        "replicated": replicated,
+        "beta_d": beta_d,
+        "beta_T": beta_T,
+        "width_per_d": widths,
+        "narrowing_observed": narrow_obs,
+        "narrowing": narrowing,
+        "sharp": bool(win and resolved and replicated and narrowing),
         "n_fit_trials": float(n[np.asarray(fit_mask)].sum()),
         "n_heldout_trials": float(n[ho].sum()),
     }

@@ -48,22 +48,26 @@ A_P = {rr: tuple(float(pc * 2 ** (k / 8)) for k in range(-4, 5)) for rr, pc in A
 A_FIT = [(d, om) for d in (64, 128, 256) for om in (0.0, 1e-3)]
 A_HO_OMEGA = [(64, 3e-3)]
 A_HO_D = [(512, 0.0)]
-A_HO_D_FULLONLY = [(1024, 0.0)]  # r/d = 1 only, A_SEEDS_1024
-A_SEEDS_1024 = tuple(range(100, 110))
-A_REF_SEEDS = tuple(range(100, 105))  # reference (p = 1, r = d) and negative control (p = 0)
+A_HO_D_FULLONLY = [(1024, 0.0)]  # r/d = 1 only
+A_HO_SEEDS = tuple(
+    range(300, 320)
+)  # held-out cells use instances disjoint from calibration (RV-0031 F4)
+A_HO_SEEDS_1024 = tuple(range(300, 310))
+A_N_REF = 5  # reference (p = 1, r = d) and negative control (p = 0): the first 5 seeds of the cell's seeds
 # ---------------------------------------------------------------- B
 B_SIGMAS = (0.0, 0.01)
 B_RHOS = (1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4)
 B_KS = (8, 32, 128)
 B_T = 5000
-B_SEEDS = {
-    64: tuple(range(100, 110)),
-    128: tuple(range(100, 110)),
-    256: tuple(range(100, 105)),
-    512: tuple(range(100, 103)),
-    1024: tuple(range(100, 102)),
+B_SEEDS = {64: tuple(range(100, 110)), 128: tuple(range(100, 110)), 256: tuple(range(100, 105))}
+B_HO_SEEDS = {  # held-out instances disjoint from calibration (RV-0031 F4); 8 at d 512 for the bootstrap (F6)
+    64: tuple(range(300, 310)),
+    128: tuple(range(300, 310)),
+    512: tuple(range(300, 308)),
+    1024: tuple(range(300, 302)),
 }
-B_T_D = {1024: 2560}
+B_T_D = {512: 2560, 1024: 2560}
+B_T_COMMON = 2560  # layer-A rows in setting B use decision points t0 + 128 <= 2560 at every d
 B_FIT_D, B_FIT_OMEGA = (64, 128, 256), (0.0, 1e-3)
 B_HO_OMEGA_D, B_HO_OMEGA = (64, 128), (1e-4, 3e-3)
 B_HO_D512 = dict(omega=(0.0, 1e-3), K=(32,), rhos=B_RHOS)
@@ -73,6 +77,7 @@ ETA_D, ETA_SEEDS = 64, tuple(range(100, 105))
 FINE_RHOS = tuple(0.25 * 2 ** (k / 4) for k in (1, 2, 3, 5, 6))
 FINE_D, FINE_OMEGA, FINE_K = (64, 128, 256, 512), 1e-3, 32
 FINE_HO_D = 512
+MIN_HO_CLUSTERS = A.MIN_CLUSTERS
 EXT_D, EXT_SEEDS, EXT_T, EXT_L = 64, tuple(range(200, 220)), 20000, 256
 ALLOC_SIGMAS, ALLOC_SEEDS, ALLOC_T = (0.0, 0.01), tuple(range(100, 110)), 5000
 # ---------------------------------------------------------------- gates (pre-registered)
@@ -119,6 +124,7 @@ def job_a(d, rr, om, p, seeds, T, tag):
     r = rank_of(rr, d)
     out = C.run_a(prob, r, p, ETA, BETA, T)
     last = [None if not np.isfinite(v) else float(v) for v in out["loss_last"]]
+    dlast = [None if not np.isfinite(v) else float(v) for v in out["dist_last"]]
     return (
         "A",
         {
@@ -132,8 +138,16 @@ def job_a(d, rr, om, p, seeds, T, tag):
             "tau": out["tau"].tolist(),
             "n_obs": out["n_obs"].tolist(),
             "loss_last": last,
+            "dist_last": dlast,
         },
     )
+
+
+def traces_finite(tr) -> bool:
+    """Every recorded trace finite on its defined range (hcos and dsk start at step 1) (RV-0031 F7)."""
+    full = ("loss", "dist", "cos", "relerr", "res", "rank")
+    ok = all(np.all(np.isfinite(tr[k])) for k in full)
+    return bool(ok and all(np.all(np.isfinite(tr[k][:, 1:])) for k in ("hcos", "dsk")))
 
 
 def job_b(d, om, sigma, rho, K, eta, seeds, T, tag, Ls=(A.WINDOW, 256)):
@@ -153,14 +167,11 @@ def job_b(d, om, sigma, rho, K, eta, seeds, T, tag, Ls=(A.WINDOW, 256)):
         "T": T,
         "seeds": list(seeds),
         "loss_last": tr["loss"][:, -1000:].mean(1).tolist(),
+        "dist_last": tr["dist"][:, -1000:].mean(1).tolist(),
         "mean_cos": np.nanmean(tr["cos"][:, A.BURN :], 1).tolist(),
         "mean_hcos": np.nanmean(tr["hcos"][:, A.BURN :], 1).tolist(),
         "mean_res": np.nanmean(tr["res"][:, A.BURN :], 1).tolist(),
-        "finite": bool(
-            np.all(np.isfinite(tr["cos"]))
-            and np.all(np.isfinite(tr["res"]))
-            and np.all(np.isfinite(tr["dsk"][:, 1:]))
-        ),
+        "finite": traces_finite(tr),
     }
     if 0 < r < d:
         res["windows"] = {
@@ -264,7 +275,8 @@ def grid(smoke: bool):
         + [(d, om, "ho_d", (1.0,)) for d, om in A_HO_D_FULLONLY]
     )
     for d, om, tag, ratios in a_cells:
-        seeds = A_SEEDS_1024 if d == 1024 else A_SEEDS
+        seeds = A_SEEDS if tag == "fit" else (A_HO_SEEDS_1024 if d == 1024 else A_HO_SEEDS)
+        ref_seeds = seeds[:A_N_REF]
         for rr in ratios:
             for p in A_P[rr]:
                 jobs.append(
@@ -277,12 +289,12 @@ def grid(smoke: bool):
         jobs.append(
             (
                 "job_a",
-                dict(d=d, rr=1.0, om=om, p=1.0, seeds=A_REF_SEEDS, T=A_T, tag="ref"),
-                len(A_REF_SEEDS) * A_T * d * d * 2e-8,
+                dict(d=d, rr=1.0, om=om, p=1.0, seeds=ref_seeds, T=A_T, tag="ref"),
+                len(ref_seeds) * A_T * d * d * 2e-8,
             )
         )
         jobs.append(
-            ("job_a", dict(d=d, rr=1.0, om=om, p=0.0, seeds=A_REF_SEEDS, T=A_T, tag="neg"), 0.1)
+            ("job_a", dict(d=d, rr=1.0, om=om, p=0.0, seeds=ref_seeds, T=A_T, tag="neg"), 0.1)
         )
     b_cells = []
     for d in B_FIT_D:
@@ -292,7 +304,8 @@ def grid(smoke: bool):
     b_cells += [(512, om, "ho_d", B_HO_D512["K"]) for om in B_HO_D512["omega"]]
     b_cells += [(1024, om, "ho_d", B_HO_D1024["K"]) for om in B_HO_D1024["omega"]]
     for d, om, tag, ks in b_cells:
-        seeds, T = B_SEEDS[d], B_T_D.get(d, B_T)
+        seeds = B_SEEDS[d] if tag == "fit" else B_HO_SEEDS[d]
+        T = B_T_D.get(d, B_T)
         rhos = B_HO_D1024["rhos"] if d == 1024 else B_RHOS
         for sg in B_SIGMAS:
             for rho in rhos:
@@ -385,11 +398,11 @@ def grid(smoke: bool):
                             rho=rho,
                             K=FINE_K,
                             eta=ETA,
-                            seeds=B_SEEDS[d],
-                            T=B_T,
+                            seeds=B_HO_SEEDS[d] if d == FINE_HO_D else B_SEEDS[d],
+                            T=B_T_D.get(d, B_T),
                             tag="fine",
                         ),
-                        len(B_SEEDS[d]) * B_T * d * d * (rho * d + 8) * 1e-9,
+                        8 * B_T * d * d * (rho * d + 8) * 1e-9,
                     )
                 )
     return jobs
@@ -418,7 +431,11 @@ def b_rows(results, tags, L=A.WINDOW, label="fail"):
         cols["cos_w"].append(np.asarray(w["cos_w"], float))
     if not cols["X"]:
         return None
-    return {k: np.concatenate(v) for k, v in cols.items()}
+    out = {k: np.concatenate(v) for k, v in cols.items()}
+    ok = np.all(np.isfinite(out["X"]), axis=1) & np.isfinite(out["cos_w"])
+    if not ok.all():  # only possible when a trace was non-finite (verdict check_code, RV-0031 F7)
+        out = {k: v[ok] for k, v in out.items()}
+    return out
 
 
 def curve_fracs(results, tags, L=A.WINDOW, d_only=None):
@@ -477,7 +494,7 @@ def a_rows(a_results, tags, rr):
                 rows["d"].append(res["d"])
                 rows["k"].append(1.0 if 0 <= tau < T else 0.0)
                 rows["n"].append(1.0)
-                rows["cluster"].append(s)
+                rows["cluster"].append(res["d"] * 10000 + s)  # instances are keyed by (seed, d)
                 rows["omega"].append(res["omega"])
                 rows["fit"].append(1.0 if res["tag"] == "fit" else 0.0)
     return {k: np.asarray(v, float) for k, v in rows.items()}
@@ -533,6 +550,14 @@ def a_analysis(a_results):
             out["boundaries"][key][f"{r['p']:.5f}"]["loss_ratio_survivors"] = (
                 float(np.exp(np.mean(lr))) if lr else None
             )
+            dr = [
+                np.log(a / b)
+                for a, b in zip(r["dist_last"], ref["dist_last"])
+                if a is not None and b is not None
+            ]
+            out["boundaries"][key][f"{r['p']:.5f}"]["dist_ratio_survivors"] = (
+                float(np.exp(np.mean(dr))) if dr else None
+            )
     p50 = {}
     for key, cells in out["boundaries"].items():
         ps = sorted(cells, key=float)
@@ -578,6 +603,15 @@ def a_analysis(a_results):
                     m, X[sel], y[sel], cell[sel], float(np.mean(y[tag == "fit"]))
                 )
     return out
+
+
+def g1_combine(statuses, n_expected: int) -> str:
+    """fail if any named holdout fails; pass only if all expected holdouts pass; else unresolved."""
+    if "fail" in statuses:
+        return "fail"
+    if len(statuses) == n_expected and all(s == "pass" for s in statuses):
+        return "pass"
+    return "unresolved"
 
 
 def g1_group(model, rows, sel, auc_cv, base):
@@ -696,47 +730,37 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
         "cv": cv,
         "base_rate": base,
     }
-    # ---- G1 held-out prediction
+    # ---- G1 held-out prediction, per named holdout (RV-0031 F3): every holdout must pass
     ho = b_rows(B, ("ho_omega", "ho_d"))
     g1 = {}
+    groups = {}
     if ho is not None:
-        is_d = ho["d"] >= (32 if smoke else 512)
-        groups = {"H_omega": ~is_d, "H_d": is_d}
+        d_ho = 32 if smoke else 512
+        for om in sorted(set(ho["omega"][ho["d"] < d_ho].tolist())):
+            groups[f"H_omega{om:g}"] = (ho["d"] < d_ho) & (ho["omega"] == om)
+        for dv in sorted(set(ho["d"][ho["d"] >= d_ho].tolist())):
+            groups[f"H_d{int(dv)}"] = ho["d"] == dv
         for g, sel in groups.items():
-            if sel.any():
-                g1[g] = g1_group(model, ho, sel, cv["auc_cv"], base)
-        # subgroups (reported)
+            g1[g] = g1_group(model, ho, sel, cv["auc_cv"], base)
         sub = {}
-        for om in np.unique(ho["omega"][~is_d]):
-            s = (~is_d) & (ho["omega"] == om)
-            sub[f"omega{om:g}"] = A.evaluate(model, ho["X"][s], ho["y"][s], ho["cell"][s], base)
-        for d in np.unique(ho["d"][is_d]):
-            s = is_d & (ho["d"] == d)
-            sub[f"d{int(d)}"] = A.evaluate(model, ho["X"][s], ho["y"][s], ho["cell"][s], base)
         for sg in B_SIGMAS:
-            s = ho["sigma"] == sg
-            sub[f"sigma{sg:g}"] = A.evaluate(model, ho["X"][s], ho["y"][s], ho["cell"][s], base)
+            s_ = ho["sigma"] == sg
+            sub[f"sigma{sg:g}"] = A.evaluate(model, ho["X"][s_], ho["y"][s_], ho["cell"][s_], base)
         g1["subgroups"] = sub
         g1["baselines"] = {
             "residual_only": {
                 g: A.evaluate(res_fit[0], ho["X"][sel][:, :1], ho["y"][sel], ho["cell"][sel], base)
                 for g, sel in groups.items()
-                if sel.any()
             },
             "e4_only": {
                 g: A.evaluate(e4_fit[0], ho["X"][sel][:, 1:2], ho["y"][sel], ho["cell"][sel], base)
                 for g, sel in groups.items()
-                if sel.any()
             },
             "cv": {"residual_only": res_fit[1], "e4_only": e4_fit[1]},
         }
-    st = [g1[g]["status"] for g in ("H_omega", "H_d") if g in g1]
-    g1_status = (
-        "fail"
-        if "fail" in st
-        else ("pass" if st and all(s == "pass" for s in st) and len(st) == 2 else "unresolved")
-    )
-    out["G1"] = {"status": g1_status, **g1}
+    n_expected = 2 if smoke else 4  # H_omega1e-4, H_omega3e-3, H_d512, H_d1024 (smoke: 2)
+    g1_status = g1_combine([g1[g]["status"] for g in groups], n_expected)
+    out["G1"] = {"status": g1_status, "groups": list(groups), **g1}
     # relative-error label variant (reported)
     cal_rel = b_rows(B, ("fit",), label="fail_rel")
     ho_rel = b_rows(B, ("ho_omega", "ho_d"), label="fail_rel")
@@ -759,39 +783,49 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
                 out["eta_check"][f"eta{e:g}"] = A.evaluate(
                     model, eta_rows["X"][s], eta_rows["y"][s], eta_rows["cell"][s], base
                 )
-    # ---- G2 extension
+    # ---- G2: window doubling on common decision times inside the extension runs (RV-0031 F5)
     ext = {}
-    kept = []
     for res in B:
         if res["tag"] != "ext":
             continue
         key = (res["d"], res["omega"], res["sigma"], res["K"])
+        w128, w256 = res["windows"][A.WINDOW], res["windows"][EXT_L]
+        t_common = set(np.asarray(w256["t0"]).tolist())
+        m128 = np.array([t in t_common for t in w128["t0"]])
         ext.setdefault(key, {})[res["rho"]] = {
-            "frac_L256": float(np.mean(res["windows"][EXT_L]["fail"])),
-            "frac_L128": float(np.mean(res["windows"][A.WINDOW]["fail"])),
+            "frac_L128_common": float(np.mean(np.asarray(w128["fail"])[m128])),
+            "frac_L256": float(np.mean(w256["fail"])),
+            "frac_L128_all": float(np.mean(w128["fail"])),
         }
-    g2_curves = {}
+    g2_curves, consistent, reproduced = {}, [], []
     for key, (lo, hi) in brackets.items():
         e = ext.get(key, {})
-        lo_k = min(e, key=lambda r: abs(r - lo)) if e else None
-        hi_k = min(e, key=lambda r: abs(r - hi)) if e else None
-        ok = bool(e and e[lo_k]["frac_L256"] >= 0.5 and e[hi_k]["frac_L256"] < 0.5)
-        kept.append(ok)
-        g2_curves[f"d{key[0]}_om{key[1]:g}_s{key[2]:g}_K{key[3]}"] = {
+        name = f"d{key[0]}_om{key[1]:g}_s{key[2]:g}_K{key[3]}"
+        if not e:
+            g2_curves[name] = {"bracket": [lo, hi], "ext": None}
+            consistent.append(False)
+            reproduced.append(False)
+            continue
+        lo_k, hi_k = min(e, key=lambda r: abs(r - lo)), min(e, key=lambda r: abs(r - hi))
+        same = all(
+            (e[k]["frac_L128_common"] >= 0.5) == (e[k]["frac_L256"] >= 0.5) for k in (lo_k, hi_k)
+        )
+        rep = bool(e[lo_k]["frac_L128_all"] >= 0.5 and e[hi_k]["frac_L128_all"] < 0.5)
+        consistent.append(same)
+        reproduced.append(rep)
+        g2_curves[name] = {
             "bracket": [lo, hi],
             "ext": e,
-            "kept": ok,
+            "window_consistent": same,
+            "screen_bracket_reproduced_L128": rep,
         }
-    frac_kept = float(np.mean(kept)) if kept else float("nan")
-    g2_status = (
-        "unresolved"
-        if not kept
-        else ("pass" if frac_kept >= G2_PASS else ("fail" if frac_kept < G2_FAIL else "unresolved"))
-    )
+    frac = float(np.mean(consistent)) if consistent else float("nan")
+    g2_status = g2_of(consistent)
     out["G2"] = {
         "status": g2_status,
-        "frac_kept": frac_kept,
-        "n_curves": len(kept),
+        "frac_consistent": frac,
+        "n_curves": len(consistent),
+        "reproducibility_screen_to_ext": float(np.mean(reproduced)) if reproduced else None,
         "curves": g2_curves,
     }
     # window doubling inside the screen (reported): crossing at L 128 vs 256
@@ -819,9 +853,33 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
         if r["tag"] in ("ext",):
             continue
         f = full.get((r["d"], r["omega"], r["sigma"], r["eta"]))
+        paired = f and f["seeds"][: len(r["seeds"])] == r["seeds"]
         lr = (
-            float(np.exp(np.mean(np.log(np.asarray(r["loss_last"]) / np.asarray(f["loss_last"])))))
-            if f and len(f["loss_last"]) == len(r["loss_last"])
+            float(
+                np.exp(
+                    np.mean(
+                        np.log(
+                            np.asarray(r["loss_last"])
+                            / np.asarray(f["loss_last"][: len(r["seeds"])])
+                        )
+                    )
+                )
+            )
+            if paired
+            else None
+        )
+        dr = (
+            float(
+                np.exp(
+                    np.mean(
+                        np.log(
+                            np.asarray(r["dist_last"])
+                            / np.asarray(f["dist_last"][: len(r["seeds"])])
+                        )
+                    )
+                )
+            )
+            if paired
             else None
         )
         cells.append(
@@ -835,6 +893,8 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
                 "K": r["K"],
                 "eta": r["eta"],
                 "loss_ratio_vs_full": lr,
+                "dist_ratio_vs_full": dr,
+                "dist_last": float(np.mean(r["dist_last"])),
                 "fail_frac": float(np.mean(r["windows"][A.WINDOW]["fail"]))
                 if "windows" in r
                 else None,
@@ -850,6 +910,7 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
     out["A"] = a_analysis(Aa)
     fb = {}
     fine_d_ho = 32 if smoke else FINE_HO_D
+    t_common_max = 1200 if smoke else B_T_COMMON  # same decision times at every d
     for sg in B_SIGMAS:
         rows = {k: [] for k in ("x", "T", "d", "k", "n", "cluster")}
         for r in B:
@@ -867,14 +928,15 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
                 continue
             w = r["windows"][A.WINDOW]
             sidx = np.asarray(w["seed_idx"], int)
+            tmask = np.asarray(w["t0"]) + A.WINDOW <= t_common_max
             for i, s in enumerate(r["seeds"]):
-                m = sidx == i
+                m = (sidx == i) & tmask
                 rows["x"].append(np.log2(r["rho"]))
                 rows["T"].append(A.T0)
                 rows["d"].append(r["d"])
                 rows["k"].append(float(np.sum(np.asarray(w["fail"])[m])))
                 rows["n"].append(float(np.sum(m)))
-                rows["cluster"].append(s)
+                rows["cluster"].append(r["d"] * 10000 + s)
         rows = {k: np.asarray(v, float) for k, v in rows.items()}
         if len(rows["x"]):
             fit = rows["d"] < fine_d_ho
@@ -882,20 +944,21 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
                 fb[f"sigma{sg:g}"] = A.fss_test(rows, fit, use_T=False)
     out["fss_B"] = fb
     fa = out["A"]["fss"]
-    nA = sum(1 for v in fa.values() if v["fss_wins"] and v["resolved"])
-    layer_a = {
+    nA = sum(1 for v in fa.values() if v["sharp"])
+    layer_a = {  # sharp = FSS wins, resolved, >= 8 held-out clusters, narrowing (RV-0031 F2, F6)
         "setting_A": bool(len(fa) == 3 and nA >= 2),
-        "setting_A_wins": nA,
+        "setting_A_sharp_families": nA,
         "setting_A_families": len(fa),
-        "setting_B": bool(
-            len(fb) == 2 and all(v["fss_wins"] and v["resolved"] for v in fb.values())
-        ),
+        "setting_B": bool(len(fb) == 2 and all(v["sharp"] for v in fb.values())),
+        "setting_B_sharp_families": sum(1 for v in fb.values() if v["sharp"]),
     }
     out["layer_A"] = layer_a
     # ---- allocation (reported)
     out["alloc"] = alloc_summary(results["ALLOC"])
     # ---- verdict
-    finite_ok = all(r["finite"] for r in B if r["tag"] in ("fit", "ho_omega", "ho_d", "ext"))
+    finite_ok = all(
+        r["finite"] for r in B if r["tag"] in ("fit", "ho_omega", "ho_d", "ext", "fine")
+    )
     check = (not out["U"]["pass"]) or (not finite_ok) or out["A"]["reference_diverged"]
     out["check_code_reasons"] = {
         "U_fail": not out["U"]["pass"],
@@ -904,6 +967,15 @@ def analyse(results, model, cv, base, res_fit, e4_fit, brackets, smoke):
     }
     out["verdict"] = verdict_of(check, g1_status, g2_status)
     return out
+
+
+def g2_of(consistent) -> str:
+    """pass if >= 80 % of bracketed curves classify both bracket points the same at windows 128 and 256 on
+    common decision times; fail if < 50 %; unresolved otherwise or with no bracketed curve."""
+    if not consistent:
+        return "unresolved"
+    f = float(np.mean(consistent))
+    return "pass" if f >= G2_PASS else ("fail" if f < G2_FAIL else "unresolved")
 
 
 def verdict_of(check: bool, g1: str, g2: str) -> str:
@@ -1075,7 +1147,7 @@ def summary_md(r):
     L.append(
         f"- indicator: lam={cv['lam']}, CV AUC={cv['auc_cv']:.3f}, base rate={r['indicator']['base_rate']:.3f}"
     )
-    for g in ("H_omega", "H_d"):
+    for g in r["G1"].get("groups", []):
         if g in r["G1"]:
             e = r["G1"][g]
             L.append(
@@ -1083,17 +1155,22 @@ def summary_md(r):
                 f" fail rate={e['fail_rate']:.3f} n={e['n']}"
             )
     L.append(
-        f"- G1: **{r['G1']['status']}**; G2: **{r['G2']['status']}** (kept {r['G2']['frac_kept']}"
-        f" of {r['G2']['n_curves']} curves)"
+        f"- G1: **{r['G1']['status']}**; G2: **{r['G2']['status']}** (window-consistent"
+        f" {r['G2']['frac_consistent']} of {r['G2']['n_curves']} curves; screen bracket reproduced"
+        f" {r['G2']['reproducibility_screen_to_ext']})"
     )
     L.append(f"- layer A: {r['layer_A']}")
     for k, v in r["A"]["fss"].items():
         L.append(
-            f"  - A {k}: dev {v['dev_heldout']} best smooth {v['best_smooth']} CI {v['diff_ci']} wins={v['fss_wins']}"
+            f"  - A {k}: dev {v['dev_heldout']} best smooth {v['best_smooth']} CI {v['diff_ci']}"
+            f" wins={v['fss_wins']} beta_d={v['beta_d']:.3f} beta_T={v['beta_T']} widths={v['width_per_d']}"
+            f" clusters={v['n_heldout_clusters']} sharp={v['sharp']}"
         )
     for k, v in r["fss_B"].items():
         L.append(
-            f"  - B {k}: dev {v['dev_heldout']} best smooth {v['best_smooth']} CI {v['diff_ci']} wins={v['fss_wins']}"
+            f"  - B {k}: dev {v['dev_heldout']} best smooth {v['best_smooth']} CI {v['diff_ci']}"
+            f" wins={v['fss_wins']} beta_d={v['beta_d']:.3f} beta_T={v['beta_T']} widths={v['width_per_d']}"
+            f" clusters={v['n_heldout_clusters']} sharp={v['sharp']}"
         )
     L.append("\n## allocation (reported)\n")
     for k, v in r["alloc"].items():

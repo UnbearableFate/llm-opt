@@ -4,7 +4,8 @@ plan: research/work/T-0027/plan.md (branch sr/T-0027); pilots research/work/T-00
 brief: research/work/T-0029/brief.md
 precision: FP64 numpy on CPU (no GPU)
 command: "OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h08.run --out $OUT --workers 12"
-estimate: "~7.5 cpu-h (B 4.9, A 2.1, extension 0.25, allocation 0.1); 12 workers, ~45 min wall"
+estimate: "~8 cpu-h (B 5.5, A 2.1, extension 0.25, allocation 0.1); 12 workers, ~50 min wall"
+revision_note: "after RV-0031 F1-F9: error-form Kalman; sharp claim needs narrowing and >= 8 clusters; G1 per named holdout; disjoint held-out instances; paired-window G2; full finiteness check; tie-aware AP; target distance"
 output: >-
   a fresh OUT under the NFS runs root (/home/yu/workspace/llm-opt-runs/h08-p0-<commit>-<suffix>), never the
   repository or local /tmp; then copy result.json, summary.md, provenance.json, b_windows.csv.gz (window 128
@@ -37,10 +38,11 @@ arms:
       r_over_d: [0.0625, 0.25, 1.0]
       p: "p_c(r/d) * 2^(k/8), k = -4..4, p_c = {1/16: 0.38, 1/4: 0.113, 1: 0.067} (pilot_A2 centres)"
       fit: "d in {64, 128, 256} x omega in {0, 1e-3}"
-      heldout_omega: "d 64, omega 3e-3"
-      heldout_d: "d 512, omega 0 (all r/d); d 1024, omega 0, r/d = 1 only (seeds 100-109)"
-      reference: "p = 1, r = d at every (d, omega) (seeds 100-104)"
-      negative: "p = 0, r = d at every (d, omega) (seeds 100-104): no learning, must not diverge"
+      heldout_omega: "d 64, omega 3e-3 (seeds 300-319)"
+      heldout_d: "d 512, omega 0 (all r/d; seeds 300-319); d 1024, omega 0, r/d = 1 only (seeds 300-309)"
+      reference: "p = 1, r = d at every (d, omega) (the first 5 seeds of the cell's seeds)"
+      negative: "p = 0, r = d at every (d, omega) (first 5 seeds): no learning, must not diverge"
+      held_out_instances: "held-out seeds 300+ never coincide with calibration seeds 100-119 (RV-0031 F4)"
     seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
     split: synthetic
   - name: B_screen
@@ -54,10 +56,10 @@ arms:
       K: [8, 32, 128]
       T: 5000
       fit: "d in {64, 128, 256} x omega in {0, 1e-3}, all sigma, rho, K"
-      heldout_omega: "d in {64, 128} x omega in {1e-4, 3e-3}, all sigma, rho, K"
-      heldout_d: "d 512 x omega in {0, 1e-3} x K 32 (all sigma, rho); d 1024 x omega 1e-3 x K 32 x rho in {1/16, 1/4, 1/2, 3/4}, T 2560"
+      heldout_omega: "d in {64, 128} x omega in {1e-4, 3e-3}, all sigma, rho, K (seeds 300-309)"
+      heldout_d: "d 512 x omega in {0, 1e-3} x K 32 (all sigma, rho), T 2560 (seeds 300-307); d 1024 x omega 1e-3 x K 32 x rho in {1/16, 1/4, 1/2, 3/4}, T 2560 (seeds 300-301)"
     seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
-    seeds_by_d: {64: "100-109", 128: "100-109", 256: "100-104", 512: "100-102", 1024: "100-101"}
+    seeds_by_d: {64: "100-109 (held out 300-309)", 128: "100-109 (held out 300-309)", 256: "100-104", 512: "held out 300-307", 1024: "held out 300-301"}
     split: synthetic
   - name: B_anchors
     what: "full momentum (r = d) and no history (r = 0: V = (1 - beta) G) at every (d, omega, sigma) of B_screen; loss over the last 1000 steps"
@@ -69,7 +71,7 @@ arms:
     seeds: [100, 101, 102, 103, 104]
     split: synthetic
   - name: B_fine
-    what: "omega 1e-3, K 32, sigma in {0, 0.01}, rho = 0.25 * 2^(k/4), k in {1, 2, 3, 5, 6}, d in {64, 128, 256, 512}: transition resolution for the layer-A test in setting B"
+    what: "omega 1e-3, K 32, sigma in {0, 0.01}, rho = 0.25 * 2^(k/4), k in {1, 2, 3, 5, 6}, d in {64, 128, 256, 512} (d 512: seeds 300-307, T 2560): transition resolution for the layer-A test in setting B"
     seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
     seeds_by_d: as B_screen
     split: synthetic
@@ -77,7 +79,8 @@ arms:
     what: >-
       source § 3 boundary extension: for each stationary B_screen fit curve at d 64 (omega, sigma, K; excluding
       omega 0 with sigma 0, which converges) that has a top bracket (rho_lo fails >= 50 %, rho_hi and all higher
-      rho pass), rerun rho_lo and rho_hi with 20 fresh seeds, T 20000, label window 256 (doubled).
+      rho pass), rerun rho_lo and rho_hi with 20 fresh seeds, T 20000, labels at windows 128 and 256 on
+      common decision points (t0 + 256 <= T).
     seeds: [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219]
     split: synthetic
   - name: alloc
@@ -106,46 +109,58 @@ indicator:
 
 criteria:
   G1: >-
-    held-out prediction by the frozen indicator, per group H_omega (B_screen heldout_omega) and H_d (heldout_d,
-    d 512 and 1024 pooled). pass: ROC-AUC >= 0.80 and ROC-AUC >= CV AUC - 0.05 and cell-level MAE <= 0.15
-    (cell = d, omega, sigma, r, K; MAE = mean over cells of |mean predicted risk - observed failure fraction|).
-    fail: ROC-AUC < 0.70 or cell MAE > 0.25. A group with failure rate outside [0.05, 0.95] is unresolved.
-    G1 = fail if any group fails; pass if both pass; else unresolved.
+    held-out prediction by the frozen indicator, per named holdout (RV-0031 F3): H_omega1e-4, H_omega3e-3
+    (d 64 and 128, B_screen heldout_omega) and H_d512, H_d1024 (B_screen heldout_d). Per holdout, pass:
+    ROC-AUC >= 0.80 and ROC-AUC >= CV AUC - 0.05 and cell-level MAE <= 0.15 (cell = d, omega, sigma, r, K; MAE
+    = mean over cells of |mean predicted risk - observed failure fraction|); fail: ROC-AUC < 0.70 or cell MAE
+    > 0.25; failure rate outside [0.05, 0.95] -> unresolved. G1 = fail if any holdout fails; pass only if all
+    four pass; else unresolved. A failed named holdout therefore challenges extrapolation even if others pass.
   G2: >-
-    boundary stability (source § 3, § 6 "critical point moves with the window"): fraction of B_ext curves whose
-    bracket is kept (rho_lo failure fraction >= 0.5 and rho_hi < 0.5 at window 256, 20 seeds, T 20000).
-    pass >= 0.80; fail < 0.50; unresolved otherwise or with no bracketed curve.
+    window effect (source § 3, § 6 "critical point moves with the window"; RV-0031 F5): inside each B_ext run,
+    on the common decision points (t0 + 256 <= T), classify rho_lo and rho_hi as failing (fraction >= 0.5) at
+    window 128 and at window 256; a curve is window-consistent if both points get the same class at both
+    windows. pass >= 80 % of bracketed curves consistent; fail < 50 %; unresolved otherwise or with no
+    bracketed curve. Screen-to-extension reproducibility (bracket kept at window 128, all decision points,
+    20 new seeds, T 20000) is reported, not gated.
   layer_A: >-
-    pre-chosen FSS form logit P = (x_c - x) exp(lw) (T/2500)^a (d/128)^b + c against smooth logistic
-    (c0 + c1 x + c2 log2(T/2500) + c3 log2(d/128)) and natural cubic spline in x (4 knots on the fit range) +
-    log2 T + log2 d; maximum likelihood (binomial deviance, P clipped to [1e-6, 1 - 1e-6]); held-out deviance per
-    trial. FSS wins iff dev_FSS <= 0.9 x best smooth AND the seed-cluster bootstrap (1000) 95 % CI of the
-    difference is < 0; a family whose best smooth deviance is < 0.05 is unresolved (no visible width).
-    Setting A: x = log2 p, families r/d in {1/16, 1/4, 1}; rows = (seed, T) survival; fit = tag fit (d <= 256,
-    omega 0 and 1e-3), held out = d 512 and 1024 (omega 0). Layer A holds in setting A iff FSS wins (resolved) in
-    >= 2 of 3 families. Setting B: x = log2 rho, families sigma in {0, 0.01} at omega 1e-3, K 32 (B_fine +
-    B_screen); rows = (cell, seed) window counts at L 128; no T term; fit d <= 256, held out d 512 (B_fine +
-    B_screen) and d 1024 (B_screen). Layer A holds
-    in setting B iff FSS wins (resolved) in both families.
+    pre-chosen FSS form logit P = (x_c - x) exp(lw + a ln(T/2500) + b ln(d/128)) + c, i.e. width ~ T^-a d^-b
+    (a, b are power exponents), against smooth logistic (c0 + c1 x + c2 log2(T/2500) + c3 log2(d/128)) and a
+    natural cubic spline in x (4 knots on the fit range) + log2 T + log2 d; maximum likelihood (binomial
+    deviance, P clipped to [1e-6, 1 - 1e-6]); held-out deviance per trial. FSS wins iff dev_FSS <= 0.9 x best
+    smooth AND the cluster bootstrap (1000; cluster = (d, seed)) 95 % CI of the difference is < 0. A family is
+    sharp iff FSS wins AND resolved (best smooth deviance >= 0.05) AND >= 8 distinct held-out clusters (RV-0031
+    F6) AND narrowing (RV-0031 F2): b >= 0.1, with T also a >= 0, and the per-d logistic width (per-d fit
+    c + s x on all rows, at the largest T in setting A, weak L2 1e-3 on s; width 1/|s|) at the largest held-out
+    d < 0.8 x the width at the smallest fit d. Setting A: x = log2 p, families r/d in {1/16, 1/4, 1}; rows =
+    (seed, T) survival; fit = tag fit (d <= 256, omega 0 and 1e-3), held out = d 512 and 1024 (omega 0). Layer A
+    holds in setting A iff >= 2 of 3 families are sharp. Setting B: x = log2 rho, families sigma in {0, 0.01}
+    at omega 1e-3, K 32 (B_fine + B_screen); rows = (cell, seed) failure counts at window 128 over the common
+    decision points t0 + 128 <= 2560 at every d; no T term; fit d <= 256, held out d 512 (8 seeds) and 1024.
+    Layer A holds in setting B iff both families are sharp.
   U_gate: >-
     code check: U1 mean err^2 / mean P in [0.8, 1.25] over t >= 1000 where E[P^2] is finite (a 0.98 with p > 0;
-    a 1.02 with p >= 0.16); U2 p = 1: mean P over [T/2, T) equals the Riccati fixed point (rel. err < 1e-6);
-    U3 p = 0: P_T equals the closed form a^{2T}(P_0 + c) - c, c = q/(a^2 - 1) (rel. err < 1e-8).
-  check_code: U_gate fails, or a non-finite value in the gated B traces (fit, held-out, extension cells), or an
-    A reference run (p = 1, r = d) diverges
+    a 1.02 with p >= 0.16); the filter propagates the estimation error e = x - xhat directly (RV-0031 F1); U2
+    p = 1: mean P over [T/2, T) equals the Riccati fixed point (rel. err < 1e-6); U3 p = 0: P_T equals the
+    closed form a^{2T}(P_0 + c) - c, c = q/(a^2 - 1) (rel. err < 1e-8).
+  check_code: >-
+    U_gate fails, or a non-finite value in any recorded trace (loss, dist, cos, relerr, res, rank on all steps;
+    hcos, dsk from step 1) of a gated B run (fit, held-out, fine, extension) (RV-0031 F7), or an A reference
+    run (p = 1, r = d) diverges
   verdict: >-
     check_code if check_code; challenged if G1 fail or G2 fail; supported if G1 pass and G2 pass (engineering
     layer); else inconclusive. The layer-A outcome (per setting) qualifies the claim: layer A in setting B ->
     a sharp, finite-size-supported history-budget transition; only in setting A -> a sharp threshold exists for
     intermittent observation but not for history compression; neither -> engineering layer only.
   reported_not_gated: >-
-    per-subgroup held-out metrics (omega 1e-4 / 3e-3, d 512 / 1024, sigma); residual-only and e_4-only models
-    (P1's comparator) on the same held-out groups; relative-update-error label (> 0.632) variant; indicator on
-    eta 0.05 / 0.5 windows; window doubling inside the screen (rho_50 at L 128 vs 256); loss ratios vs full
-    momentum at eta 0.2 and best of eta {0.05, 0.2, 0.5} at d 64; setting-A p_50 per (d, r/d, omega, T), the
-    setting-A boundary logistic (log2 p, log2 r/d) on held-out cells, negative-control loss ratio; U Hill tail
-    index vs alpha = ln(1/(1-p)) / (2 ln a) and fraction of P > 100; allocation arm.
+    per-sigma held-out metrics; residual-only and e_4-only models (P1's comparator) per named holdout;
+    relative-update-error label (> 0.632) variant; indicator on eta 0.05 / 0.5 windows (calibration instances);
+    window doubling inside the screen (rho_50 at L 128 vs 256); screen-to-extension reproducibility; loss and
+    target-normalised distance ||W - W*_t||_F / ||W*_t||_F (RV-0031 F9) ratios vs full momentum at eta 0.2 and
+    best-of-eta loss at d 64; setting-A p_50 per (d, r/d, omega, T), survivor loss and distance ratios vs the
+    reference, the setting-A boundary logistic (log2 p, log2 r/d) on held-out cells, negative-control loss
+    ratio; U Hill tail index vs alpha = ln(1/(1-p)) / (2 ln a) and fraction of P > 100; allocation arm. Average
+    precision is threshold-based with tied scores as one threshold (RV-0031 F8).
 
 metrics:
-  B: "per window: features at t0, fail (cos < 0.8), fail_rel (relerr > 0.632), cos_w, rel_w; per run: loss over the last 1000 steps, mean cos/hcos/res after step 512"
-  A: "per seed: tau, arrivals, mean checked loss over the last 1000 steps (survivors)"
+  B: "per window: features at t0, fail (cos < 0.8), fail_rel (relerr > 0.632), cos_w, rel_w; per run: loss and target-normalised distance over the last 1000 steps, mean cos/hcos/res after step 512"
+  A: "per seed: tau, arrivals, mean checked loss and target-normalised distance over the last 1000 steps (survivors)"
