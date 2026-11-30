@@ -47,7 +47,9 @@ Secondary arms (reported, never set the status). Each answers part of the purpos
 `E_slow = Σ_{t=449}^{1024} ‖V(λ_t)ᵀ(θ_t − θ*(λ_t))‖²`, where V(λ) holds the d/4 eigenvectors of H_λ with the smallest
 eigenvalues. It uses the same window and iterates as E, and recording the trajectory does not change the run.
 Per gate cell the summary gives the medians over instances of E_slow/E, of E_slow relative to base, and of
-E − E_slow relative to base. This tests the mechanism the parent verdict proposed: the history basis fills with
+E − E_slow relative to base. The medians use all five pairs. If an arm or base run of the cell diverged, the
+split is reported as unavailable with its count of finite pairs, not as a median over the survivors (RV-0035#F1).
+This tests the mechanism the parent verdict proposed: the history basis fills with
 noise directions and leaves the slow modes lagging, while a Krylov basis built from h reaches them.
 
 ## 3. Recorded per instance × arm

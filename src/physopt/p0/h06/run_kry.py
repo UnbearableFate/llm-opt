@@ -215,7 +215,9 @@ def pair_name(x: str, tag: str) -> str:
 
 def slow_split(ix: dict, sigma: float) -> dict:
     """Per gate cell at sigma: median over instances of E_slow/E (the share of the error in the d/4 slowest modes) and
-    of E_slow,arm/E_slow,base and E_fast,arm/E_fast,base (E_fast = E - E_slow)."""
+    of E_slow,arm/E_slow,base and E_fast,arm/E_fast,base (E_fast = E - E_slow). The medians are taken over all
+    paired instances only: if any arm or base run of the cell diverged (E not finite), the split is unavailable
+    (NaN) and n_finite says how many of the n pairs were finite (RV-0035#F1)."""
     out = {}
     for c in R.gate_cells(ix, sigma):
         cx = ix[c]
@@ -231,9 +233,11 @@ def slow_split(ix: dict, sigma: float) -> dict:
                 share.append(es / e if e > 0 else math.nan)
                 rs.append(es / bs if bs > 0 else math.nan)
                 rf.append((e - es) / (b - bs) if b - bs > 0 else math.nan)
-            row[a] = {"slow_share": float(np.median(share)) if share else math.nan,
-                      "slow_vs_base": float(np.median(rs)) if rs else math.nan,
-                      "fast_vs_base": float(np.median(rf)) if rf else math.nan}
+            full = bool(insts) and len(share) == len(insts)
+            row[a] = {"slow_share": float(np.median(share)) if full else math.nan,
+                      "slow_vs_base": float(np.median(rs)) if full else math.nan,
+                      "fast_vs_base": float(np.median(rf)) if full else math.nan,
+                      "n_finite": len(share), "n": len(insts)}
         out[R.cell_key(c)] = row
     return out
 
@@ -347,13 +351,12 @@ def markdown(dec: dict, sec: dict, pc: list[dict], instances=INSTANCES) -> str:
         L.append(f"- {arm}: " + "; ".join(f"{disp(k)}: " + "/".join(fmt(v['A'].get(w)) for w in (8, 32, 128)) +
                                           (" dec" if v["decreasing"] else "") for k, v in bw.items()))
     L += ["", "### Slow-mode split (sigma = 0.01; d/4 slowest eigenvectors of H_lambda_t; medians over instances)", "",
-          "share = E_slow/E of the arm; slow, fast = E_slow and E - E_slow relative to base", "",
+          ("share = E_slow/E of the arm; slow, fast = E_slow and E - E_slow relative to base; 'unavailable (k/n "
+           "finite)' when an arm or base run of the cell diverged"), "",
           "| cell | " + " | ".join(f"{a} share / slow / fast" for a in SLOW_ARMS) + " |",
           "|---|" + "---|" * len(SLOW_ARMS)]
     for ck, row in sec["slow_split"][f"sigma={R.GATE_SIGMA}"].items():
-        L.append(f"| {disp(ck)} | " + " | ".join(
-            f"{fmt(row[a]['slow_share'])} / {fmt(row[a]['slow_vs_base'])} / {fmt(row[a]['fast_vs_base'])}"
-            for a in SLOW_ARMS) + " |")
+        L.append(f"| {disp(ck)} | " + " | ".join(_slow_cell(row[a]) for a in SLOW_ARMS) + " |")
     L += ["", "### Fast switch + control vs the 4x slower base switch (median E ratio, sigma = 0.01)", "",
           "| cell | base | exact | kry8 | kry4 | lr8 |", "|---|---|---|---|---|---|"]
     for ck, v in sec["fast_vs_slower_base"].items():
@@ -377,6 +380,12 @@ def markdown(dec: dict, sec: dict, pc: list[dict], instances=INSTANCES) -> str:
                      f"{fmt(r['resid'])} | {fmt(r['max_ratio'])} | {r['disabled_reasons']} |")
     L.append("")
     return "\n".join(L)
+
+
+def _slow_cell(v: dict) -> str:
+    if v["n_finite"] < v["n"]:
+        return f"unavailable ({v['n_finite']}/{v['n']} finite)"
+    return f"{R.fmt(v['slow_share'])} / {R.fmt(v['slow_vs_base'])} / {R.fmt(v['fast_vs_base'])}"
 
 
 def _ix_from_pc(pc: list[dict]) -> dict:

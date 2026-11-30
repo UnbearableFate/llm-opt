@@ -217,3 +217,19 @@ def test_markdown_renders_without_bars_in_cell_labels():
     # slow split of the fake data: share 0.5 for every arm
     row = sec["slow_split"]["sigma=0.01"]["k10|0|w8|s0.01"]
     assert row["kry8"]["slow_share"] == pytest.approx(0.5) and row["kry8"]["slow_vs_base"] == pytest.approx(0.5)
+
+
+def test_slow_split_unavailable_with_divergence():
+    """RV-0035#F1: a divergent arm or base run makes the cell's split unavailable instead of a median over the
+    survivors."""
+    ix = fake_index({"kry8": by_w(0.1, 0.1, 0.1)})
+    c = (10, "0", 8, 0.01)
+    for i in (0, 1, 2):
+        ix[c]["kry8"][i] = {"E": math.inf, "E_slow": math.inf}
+    row = K.slow_split(ix, 0.01)["k10|0|w8|s0.01"]
+    assert row["kry8"]["n_finite"] == 2 and row["kry8"]["n"] == 5
+    assert all(math.isnan(row["kry8"][k]) for k in ("slow_share", "slow_vs_base", "fast_vs_base"))
+    assert K._slow_cell(row["kry8"]) == "unavailable (2/5 finite)"
+    assert row["base"]["n_finite"] == 5 and row["base"]["slow_vs_base"] == pytest.approx(1.0)
+    other = K.slow_split(ix, 0.01)["k10|0|w32|s0.01"]["kry8"]
+    assert other["n_finite"] == 5 and other["slow_vs_base"] == pytest.approx(0.1)
