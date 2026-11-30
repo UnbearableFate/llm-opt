@@ -244,7 +244,7 @@ def test_g3_uses_absolute_benefit():
 def test_decide_challenged_only_exact():
     ix = fake_index({"lr8": by_w(0.95, 0.97, 1.0), "lr4": by_w(0.98, 1.0, 1.0), "exact": by_w(0.1, 0.2, 0.3)})
     d = R.decide(ix)
-    assert d["status"] == "challenged" and d["why"].startswith("(a)")
+    assert d["status"] == "challenged" and d["why"].startswith("(a) only exact meets G1 among exact, diag, lr4 and lr8")
 
 
 def test_decide_challenged_matched_calls():

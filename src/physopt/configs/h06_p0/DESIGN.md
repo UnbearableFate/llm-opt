@@ -94,8 +94,9 @@ the exact arm's notional d products per control step.
 - **supported** ⇔ G1 ∧ G2 ∧ G3.
 - Y **at least as good as** X in a cell (affirmative paired evidence that no advantage of X over Y remains): the
   median over the 5 instances of E_Y/E_X is ≤ 1, and E_Y < E_X in ≥ 3 of 5 instances.
-- **challenged (a)**, of the tested controls only the exact full inverse works: exact meets the G1 count (≥ 8 of
-  12, ≥ 2 κ), and none of lr8, lr4 or diag meets it (RV-0030#F3).
+- **challenged (a)**, only exact meets G1 among exact, diag, lr4 and lr8: exact meets the G1 count (≥ 8 of 12,
+  ≥ 2 κ), and none of lr8, lr4 or diag meets it (RV-0030#F3). The claim is limited to these four arms. kry8 and the
+  other secondary arms are not part of it.
 - **challenged (b)**, the advantage disappears after matching calls: G1 holds, and in more than half of the gate
   cells where lr8 is better than base, xsync8 or xramp8 is at least as good as lr8 (RV-0030#F1). If lr8 keeps a
   paired advantage that is smaller than the 10 % margin, G2 fails but this does not apply, and the result is

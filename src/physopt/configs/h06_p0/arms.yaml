@@ -54,8 +54,8 @@ criteria:
     A_w = median_i (E_base,i(w) - E_lr8,i(w)) / E_base,i(8) per (kappa, phi) at sigma = 0.01; qualifying pairs = lr8 better
     than base at w = 8; >= 2 qualify and in >= ceil(2/3) of them A_8 > A_32 > A_128 and A_8 - A_128 >= 0.1 A_8
   status: >-
-    G1 and G2 and G3 -> supported; else exact meets the G1 count and none of lr8, lr4, diag meets it -> challenged (a, of the
-    tested controls only the exact inverse works); else G1 and, in more than half of the gate cells where lr8 beats base,
+    G1 and G2 and G3 -> supported; else exact meets the G1 count and none of lr8, lr4, diag meets it -> challenged (a, only exact
+    meets G1 among exact, diag, lr4 and lr8); else G1 and, in more than half of the gate cells where lr8 beats base,
     xsync8 or xramp8 is at least as good as lr8 -> challenged (b, matched calls remove the advantage); otherwise
     inconclusive with the failed conditions named
 stop_when: "all three sets ran once (one retry for an infrastructure failure, all three again in a new OUT); then summarize"

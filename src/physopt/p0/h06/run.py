@@ -289,8 +289,8 @@ def decide(ix: dict) -> dict:
     if g1["meets"] and g2["meets"] and g3["meets"]:
         status, why = "supported", "G1, G2 and G3 hold"
     elif chal_a:
-        status, why = "challenged", ("(a) of the tested controls only the exact full inverse reduces the error: "
-                                     "lr8, lr4 and diag fail G1, exact meets it")
+        status, why = "challenged", ("(a) only exact meets G1 among exact, diag, lr4 and lr8 (lr8, lr4 and diag "
+                                     "fail G1; kry8 and the other secondary arms are not part of this test)")
     elif chal_b:
         status, why = "challenged", (f"(b) the advantage disappears after matching calls: in {len(lost)} of the "
                                      f"{len(g1c)} gate cells where lr8 beats base, a call-matched extra-update "
