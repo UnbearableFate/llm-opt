@@ -59,3 +59,10 @@ Gates (B): G1 held-out prediction per group (AUC, drop vs in-sample CV AUC, cell
 G2 boundary stability under 4x longer runs, 2x seeds and a doubled label window. Layer A: FSS vs smooth logistic
 and spline, held-out deviance, in setting A (divergence by T) and setting B (window failure), reported per
 setting. U is a code-correctness gate.
+
+## 5. Outcome (E-0011 / T-0029, accepted 2026-11-30; draft verdict in verdict.md)
+
+One run at d429087 (EV-0012): U pass; G1 pass on all four named holdouts; G2 pass (8/8); layer A not met in
+either setting (B: step narrower than the fine rho grid at every d, width law unidentifiable; A: boundary
+d-independent, sharpens with T not d). Verdict drafted as supported, engineering layer only; the H08
+phase-transition claim stops at P0.
