@@ -11,6 +11,7 @@ from physopt.p0.h06 import core as C
 from physopt.p0.h06 import run as R
 
 T = C.T_DEFAULT
+DEV = 900  # simulations in these tests use dev instance IDs only; the evidence instances are 0-4
 
 
 # ---------------------------------------------------------------- system and path
@@ -32,24 +33,24 @@ def test_path_symmetry_and_ramp():
 
 @pytest.mark.parametrize("d", [2, 32, 128])
 def test_system_spectrum_rotation(d):
-    S = C.make_system(d, 100, math.pi / 4, 3)
+    S = C.make_system(d, 100, math.pi / 4, DEV + 3)
     ea = np.linalg.eigvalsh(S["HA"])
     eb = np.linalg.eigvalsh(S["HB"])
     np.testing.assert_allclose(ea, np.geomspace(1, 100, d), rtol=1e-9)
     np.testing.assert_allclose(eb, ea, rtol=1e-9)
     assert np.linalg.norm(S["cA"]) == pytest.approx(1) and np.linalg.norm(S["cB"]) == pytest.approx(1)
     assert np.linalg.norm(S["HA"] - S["HB"]) > 1.0  # the rotation changes H
-    S0 = C.make_system(d, 100, 0.0, 3)
+    S0 = C.make_system(d, 100, 0.0, DEV + 3)
     np.testing.assert_allclose(S0["HA"], S0["HB"], atol=1e-12)
     # same instance -> same Q and centres for every kappa and phi
-    S1 = C.make_system(d, 10, 0.0, 3)
+    S1 = C.make_system(d, 10, 0.0, DEV + 3)
     np.testing.assert_allclose(S1["cA"], S["cA"])
     np.testing.assert_allclose(np.linalg.eigh(S1["HA"])[1][:, 0] ** 2, np.linalg.eigh(S0["HA"])[1][:, 0] ** 2,
                                atol=1e-9)
 
 
 def test_theta_star_and_counterdiabatic_identity():
-    S = C.make_system(32, 1000, math.pi / 4, 1)
+    S = C.make_system(32, 1000, math.pi / 4, DEV + 1)
     for lam in (0.2, 0.5, 0.8):
         th = C.theta_star(S, lam)
         gA = S["HA"] @ (th - S["cA"])
@@ -64,7 +65,7 @@ def test_theta_star_and_counterdiabatic_identity():
 # ---------------------------------------------------------------- control semantics
 def test_control_zero_when_lambda_constant():
     """Before the ramp every control arm follows base exactly (delta = 0 when dlambda = 0)."""
-    S = C.make_system(32, 100, math.pi / 4, 0)
+    S = C.make_system(32, 100, math.pi / 4, DEV)
     w = 32
     t_r0 = int(C.ramp_steps(C.path(T, w))[0])
     b = C.simulate(S, w, 0.01, {"kind": "base"}, traj=True)
@@ -77,7 +78,7 @@ def test_control_zero_when_lambda_constant():
 def test_exact_control_is_a_parameter_displacement_not_lr_scaled():
     """From theta*(lambda_t) without noise, one exact-controlled step lands on theta*(lambda_{t+1}) to O(dlambda^2),
     whatever eta is (the control is not multiplied by the learning rate)."""
-    S = C.make_system(32, 100, math.pi / 4, 2)
+    S = C.make_system(32, 100, math.pi / 4, DEV + 2)
     lam = 0.4
     th = C.theta_star(S, lam)
     h = S["HB"] @ (th - S["cB"]) - S["HA"] @ (th - S["cA"])
@@ -97,7 +98,7 @@ def test_exact_control_is_a_parameter_displacement_not_lr_scaled():
 
 def test_full_rank_krylov_without_damping_equals_exact():
     """r = d, c_mu = 0, K = 1: the low-rank solve reduces to H^{-1} h at every step."""
-    S = C.make_system(8, 10, math.pi / 4, 0)
+    S = C.make_system(8, 10, math.pi / 4, DEV)
     arm = {"kind": "lowrank", "r": 8, "K": 1, "cmu": 0.0, "alpha": 1.0, "cap": None, "basis": "krylov"}
     lr = C.simulate(S, 32, 0.0, arm, traj=True)
     ex = C.simulate(S, 32, 0.0, {"kind": "exact"}, traj=True)
@@ -106,7 +107,7 @@ def test_full_rank_krylov_without_damping_equals_exact():
 
 def test_history_basis_rank_one_without_noise():
     """sigma = 0, phi = 0: h is constant, so the doc's history basis has one direction (r_eff = 1)."""
-    S = C.make_system(32, 100, 0.0, 0)
+    S = C.make_system(32, 100, 0.0, DEV)
     o = C.simulate(S, 32, 0.0, R.CONTROL_ARMS["lr8"])
     assert o["r_eff_used_max"] == 1 and o["calls_used"] == o["n_refresh_used"]
     o = C.simulate(S, 32, 0.01, R.CONTROL_ARMS["lr8"])
@@ -114,14 +115,14 @@ def test_history_basis_rank_one_without_noise():
 
 
 def test_damping_shrinks_control():
-    S = C.make_system(32, 100, 0.0, 0)
+    S = C.make_system(32, 100, 0.0, DEV)
     a = C.simulate(S, 8, 0.01, R.CONTROL_ARMS["lr8"])
     b = C.simulate(S, 8, 0.01, R.CONTROL_ARMS["lr8_cmu1"])
     assert abs(b["align"]) < abs(a["align"])
 
 
 def test_cap_binds():
-    S = C.make_system(32, 100, math.pi / 4, 0)
+    S = C.make_system(32, 100, math.pi / 4, DEV)
     o = C.simulate(S, 8, 0.01, R.CONTROL_ARMS["exact_cap"])
     assert o["cap_frac"] > 0.5
     assert o["max_ratio"] < 0.3 / (1 - C.EMA_COEF) + 1e-9  # cap x EMA <= cap x max base / (1 - 0.9)
@@ -132,7 +133,7 @@ def test_cap_binds():
 # ---------------------------------------------------------------- matched baselines and pairing
 def test_extra_plans_match_calls():
     cell = {"set": "t", "d": 32, "kappa": 100, "phi": "pi/4", "w": 32, "sigma": 0.01}
-    rows, _ = R.run_instance({"cell": cell, "inst": 0, "traj": False})
+    rows, _ = R.run_instance({"cell": cell, "inst": DEV, "traj": False})
     by = {r["arm"]: r for r in rows}
     assert set(by) == set(R.ARMS)
     for name, (ctrl, placement, count, _tag) in R.EXTRA_ARMS.items():
@@ -157,12 +158,12 @@ def test_spread_and_sync_plans():
 
 
 def test_common_random_numbers():
-    S = C.make_system(32, 100, math.pi / 4, 4)
+    S = C.make_system(32, 100, math.pi / 4, DEV + 4)
     a = C.simulate(S, 32, 0.01, {"kind": "base"})
     b = C.simulate(S, 32, 0.01, {"kind": "base"})
     assert a["E"] == b["E"]
-    XA1, _ = C.noise(32, 4, T)
-    XA2, _ = C.noise(32, 4, T)
+    XA1, _ = C.noise(32, DEV + 4, T)
+    XA2, _ = C.noise(32, DEV + 4, T)
     np.testing.assert_array_equal(XA1, XA2)
     # extra updates use their own stream: an empty plan reproduces base exactly
     c = C.simulate(S, 32, 0.01, {"kind": "base"}, extra_plan=np.zeros(T, int), extra_tag=3)
@@ -250,7 +251,61 @@ def test_decide_challenged_matched_calls():
     ix = fake_index({"lr8": by_w(0.5, 0.6, 0.8), "xsync8": by_w(0.9, 1.0, 1.0), "xramp8": by_w(0.48, 0.59, 0.8)})
     d = R.decide(ix)
     assert d["status"] == "challenged" and d["why"].startswith("(b)")
-    assert all(v["vs"] == "xramp8" for v in d["G2"]["per"].values())  # the stronger placement is used
+    for v in d["G2"]["per"].values():  # both placements are compared and reported
+        assert set(v["vs"]) == {"xsync8", "xramp8"} and v["vs"]["xsync8"]["better"] and not v["vs"]["xramp8"]["better"]
+    assert len(d["g1_cells_lost_to_matched"]) == 12
+
+
+def test_review_f1_small_paired_advantage_is_not_a_challenge():
+    """RV-0030#F1: lr8 wins every paired comparison against both placements but by < 10 %: G2 fails, yet no
+    placement is at least as good, so the status is inconclusive, not challenged (b)."""
+    ix = fake_index({"lr8": by_w(0.80, 0.80, 0.80), "xsync8": by_w(0.85, 0.85, 0.85),
+                     "xramp8": by_w(0.86, 0.86, 0.86)}, base_E=100.0)
+    d = R.decide(ix)
+    assert d["G1"]["meets"] and not d["G2"]["meets"]
+    assert d["g1_cells_lost_to_matched"] == [] and not d["challenged_b"]
+    assert d["status"] == "inconclusive"
+
+
+def test_review_f2_g2_needs_each_placement():
+    """RV-0030#F2: lr8 beats xsync8 on every pair but loses to xramp8 on 4 of 5: the cell does not count for G2
+    (a lower marginal median no longer selects one placement)."""
+    lr8 = [1, 2, 3, 100, 200]
+    xs = [2, 3, 4, 150, 250]
+    xr = [0.8, 1.5, 5, 90, 180]
+    cellix = {"lr8": {i: {"E": v} for i, v in enumerate(lr8)}, "xsync8": {i: {"E": v} for i, v in enumerate(xs)},
+              "xramp8": {i: {"E": v} for i, v in enumerate(xr)}}
+    c = (10, "0", 8, 0.01)
+    res = R.count_better({c: cellix}, [c], "lr8", ("xsync8", "xramp8"))
+    v = res["per"][R.cell_key(c)]
+    assert v["vs"]["xsync8"]["better"] and not v["vs"]["xramp8"]["better"] and res["n"] == 0
+    assert R.as_good(cellix, "xramp8", "lr8")["as_good"]
+
+
+def test_review_f3_exclusivity_includes_diag():
+    """RV-0030#F3: lr8 and lr4 fail, exact and diag both clear G1: not 'only the exact inverse works'."""
+    ix = fake_index({"lr8": by_w(0.99, 0.99, 0.99), "lr4": by_w(0.99, 0.99, 0.99), "exact": by_w(0.1, 0.1, 0.1),
+                     "diag": by_w(0.4, 0.4, 0.4)}, base_E=100.0)
+    d = R.decide(ix)
+    assert d["G1_diag"]["meets"] and not d["challenged_a"] and d["status"] == "inconclusive"
+
+
+def test_markdown_cell_labels_have_no_bars():
+    """RV-0030#F5: table rows must not split a cell key into several columns."""
+    ix = fake_index({"lr8": by_w(0.5, 0.6, 0.8)})
+    filler = {"diverged": False, "disabled_reasons": "", **{k: 0.0 for k in (
+        "E_ramp", "E_post", "e_end", "align", "resid", "cap_frac", "max_ratio", "calls_used", "calls_all",
+        "r_eff_used_min", "r_eff_used_max", "n_disabled", "n_extra")}}
+    for c in ix:
+        for arm in ix[c]:
+            for i in ix[c][arm]:
+                ix[c][arm][i] = {**filler, **ix[c][arm][i]}
+    d = R.decide(ix)
+    sec = R.secondary(ix, {})
+    md = R.markdown(d, sec, R.per_cell_table(ix, "main"))
+    for line in md.splitlines():
+        if line.startswith("| k"):
+            assert "|" not in line.split(" | ")[0][2:], line
 
 
 def test_decide_partial_matched_is_inconclusive():

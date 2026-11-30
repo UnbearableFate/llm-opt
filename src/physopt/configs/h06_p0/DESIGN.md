@@ -61,8 +61,8 @@ least one step with Δλ ≠ 0. Refreshes outside the switch do nothing and a kn
   update, as many extra GD steps at λ_t as that refresh's products.
 - **xramp** (the best-placed version): the same total, spread evenly over the ramp steps (Δλ ≠ 0), at the current
   λ_t. The path does not advance.
-- **xbest8** is, per cell, whichever of xsync8 and xramp8 has the lower median E, chosen on the evidence instances.
-  This favours the baseline. The same applies to lr4 and to kry8.
+- Both placements are compared separately and both are reported. No per-cell selection is made (RV-0030#F2). The
+  same applies to lr4 (xsync4, xramp4) and kry8 (xsync_kry8, xramp_kry8).
 
 Secondary arms (reported, never set the status): lr8_cmu1 (c_μ = 1); lr8_cap and exact_cap (doc § 2 step 4 cap:
 `‖δ‖ ≤ 0.3 × EMA_0.9(‖base step‖)`, EMA updated with the current base step first); kry8 (Arnoldi basis of
@@ -85,23 +85,29 @@ the exact arm's notional d products per control step.
 - **Gate cells**: σ = 0.01 ("medium noise" = the middle level of {0, 0.01, 0.1}) and w ∈ {8, 32} (the fast and
   middle switches), over κ × φ: 12 cells.
 - **G1**: lr8 is better than base in ≥ 8 of the 12 gate cells, covering ≥ 2 κ values.
-- **G2**: lr8 is better than xbest8 in ≥ 8 of the 12 gate cells, covering ≥ 2 κ values.
+- **G2**: lr8 is better than xsync8 **and** better than xramp8 (each paired criterion separately) in ≥ 8 of the
+  12 gate cells, covering ≥ 2 κ values.
 - **G3** (switching speed changes the benefit systematically): define the absolute benefit
   `A_w = median_i (E_base,i(w) − E_lr8,i(w)) / E_base,i(w = 8)` per (κ, φ) at σ = 0.01. The qualifying pairs are
   those where lr8 is better than base at w = 8. G3 holds if ≥ 2 pairs qualify and, in ≥ ⌈2/3⌉ of them,
   `A_8 > A_32 > A_128` with `A_8 − A_128 ≥ 0.1·A_8`.
 - **supported** ⇔ G1 ∧ G2 ∧ G3.
-- **challenged (a)**, only the exact full inverse works: exact meets the G1 count (≥ 8 of 12, ≥ 2 κ), and neither
-  lr8 nor lr4 meets G1.
-- **challenged (b)**, the advantage disappears after matching calls: G1 holds, and lr8 is not better than xbest8
-  in more than half of the gate cells where lr8 is better than base.
+- Y **at least as good as** X in a cell (affirmative paired evidence that no advantage of X over Y remains): the
+  median over the 5 instances of E_Y/E_X is ≤ 1, and E_Y < E_X in ≥ 3 of 5 instances.
+- **challenged (a)**, of the tested controls only the exact full inverse works: exact meets the G1 count (≥ 8 of
+  12, ≥ 2 κ), and none of lr8, lr4 or diag meets it (RV-0030#F3).
+- **challenged (b)**, the advantage disappears after matching calls: G1 holds, and in more than half of the gate
+  cells where lr8 is better than base, xsync8 or xramp8 is at least as good as lr8 (RV-0030#F1). If lr8 keeps a
+  paired advantage that is smaller than the 10 % margin, G2 fails but this does not apply, and the result is
+  inconclusive.
 - Otherwise **inconclusive**, with the failed conditions named. This covers, for example, G1 and G2 holding
-  without G3, the matched advantage holding at one κ only, or neither lr8 nor exact meeting G1.
+  without G3, the matched advantage holding at one κ only, an advantage over the matched arms below the margin,
+  or neither lr8 nor exact meeting G1.
 - The order is supported → (a) → (b) → inconclusive.
 
-Secondary analyses (never set the status): G1/G2-type counts for every arm at σ = 0 and σ = 0.1; lr4 against base
-and xbest4; exact and diag; the caps; c_μ = 1; kry8 against base and against its matched xbest; rnd8; lr8
-against xall8; A_w and the relative benefit `B_w = 1 − median E_x/E_base` for exact, lr4, lr8 and kry8; fast
+Secondary analyses (never set the status): G1/G2-type counts for every arm at σ = 0 and σ = 0.1; lr8 against
+each placement separately; lr4 against base and both of its placements; exact and diag; the caps; c_μ = 1; kry8
+against base and both of its placements; rnd8; lr8 against xall8; A_w and the relative benefit `B_w = 1 − median E_x/E_base` for exact, lr4, lr8 and kry8; fast
 switch plus control against the 4× slower base switch on the same window; d = 128 counts and A_w; the
 low-rank diagnostics; d = 2 trajectories (npz).
 
@@ -125,12 +131,28 @@ low-rank diagnostics; d = 2 trajectories (npz).
 - **G3 measure.** In the dev dry run G3 used the relative benefit B_w. A perfect controller removes about 100 %
   of the lag at every width, so it would fail that test (exact, σ = 0: B ≈ 1 at all w). G3 now uses the absolute
   benefit A_w with a 10 % minimum fall, so that a strictly decreasing but flat profile (e.g. 0.101/0.094/0.091)
-  does not count. This was decided before any evidence instance was run.
+  does not count. The reason is that perfect-controller argument, not the evidence instances listed below.
 - **Seeds.** The evidence instances are 0–4 (doc: 5 seeds). The trials used dev instances: 900–902 in a scratch
-  prototype (RUN-0114) and 900–904 with this code before the G3 change (RUN-0117).
-- **Disclosure.** The dev dry run (RUN-0117) came out challenged (b): lr8 G1 9/12, G2 2/12, exact 12/12. The
-  thresholds (0.9, 4/5, 8/12, 2 κ) were the ones written before that run. Only the G3 measure changed, and G3
-  does not decide that outcome.
+  prototype (RUN-0114) and 900–904 with this code (RUN-0117). Since revision 2 of the design (after RV-0030#F4),
+  the semantic tests simulate only dev instances (900+).
+- **Dev outcome.** The dev dry run (RUN-0117) came out challenged (b): lr8 G1 9/12, G2 2/12, exact 12/12. The
+  thresholds (0.9, 4/5, 8/12, 2 κ) were the ones written before that run. Under the revised rule (the G3 measure
+  and RV-0030#F1–F3), the same dev data still give challenged (b), with a placement at least as good as lr8 in 6
+  of the 9 G1 cells.
+- **Evidence-instance exposure before sealing (disclosed for RV-0030#F4).**
+  (1) A smoke check, run after run.py and its rule were first written, simulated all arms on evidence instance 0 in
+  the gate cell κ = 1000, φ = π/4, w = 8, σ = 0.01 at d = 32 and at d = 128, and in the d = 2 cell κ = 100,
+  φ = π/4, w = 8, σ = 0.01. Its E values were printed. At d = 32: lr8/base 0.84, lr8/xramp8 0.97, lr8/xsync8 0.93,
+  exact/base 0.53.
+  (2) To confirm that the large exact error there came from noise amplification and not a bug, base and exact
+  were run on instances 0–4 of that d = 32 cell, and the E values were printed (exact/base 0.02–0.53).
+  (3) The semantic tests at 70f573f simulated evidence instances in these cells: instance 0 in κ100/π/4/w32/σ0.01
+  (all arms; structural assertions), κ100/0/w32/σ0 and σ0.01 (lr8 effective rank), κ100/0/w8/σ0.01 (lr8 vs
+  lr8_cmu1 |align|) and κ100/π/4/w8/σ0.01 (exact_cap cap fraction); instance 2 in κ100/π/4/w8/σ0 (exact vs base,
+  E_exact < 0.01 E_base); instance 4 in κ100/π/4/w32/σ0.01 (base reproducibility). They print nothing, and no
+  test compares lr8 with base or a matched arm.
+  None of the later rule changes moved a criterion toward these numbers. The G3 measure changed for the reason
+  above, and RV-0030#F1–F3 make challenged (b), challenged (a) and G2 harder to reach.
 
 ## 6. Interpretation limits
 

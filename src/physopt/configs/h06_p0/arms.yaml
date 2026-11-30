@@ -48,14 +48,16 @@ criteria:
   better: "median over 5 instances of E_X/E_Y <= 0.9 and E_X < E_Y in >= 4 of 5"
   gate_cells: "sigma = 0.01 and w in {8, 32}: 12 cells (kappa x phi x w)"
   G1: "lr8 better than base in >= 8 of 12 gate cells covering >= 2 kappa values"
-  G2: "lr8 better than xbest8 (per cell the lower-median-E of xsync8, xramp8) in >= 8 of 12 gate cells covering >= 2 kappa"
+  G2: "lr8 better than xsync8 and better than xramp8 (each paired criterion) in >= 8 of 12 gate cells covering >= 2 kappa"
+  as_good: "Y at least as good as X: median over 5 instances of E_Y/E_X <= 1 and E_Y < E_X in >= 3 of 5"
   G3: >-
     A_w = median_i (E_base,i(w) - E_lr8,i(w)) / E_base,i(8) per (kappa, phi) at sigma = 0.01; qualifying pairs = lr8 better
     than base at w = 8; >= 2 qualify and in >= ceil(2/3) of them A_8 > A_32 > A_128 and A_8 - A_128 >= 0.1 A_8
   status: >-
-    G1 and G2 and G3 -> supported; else exact meets the G1 count and neither lr8 nor lr4 meets G1 -> challenged (a, only the
-    exact inverse works); else G1 and lr8 not better than xbest8 in more than half of the gate cells where lr8 beats base ->
-    challenged (b, matched calls remove the advantage); otherwise inconclusive with the failed conditions named
+    G1 and G2 and G3 -> supported; else exact meets the G1 count and none of lr8, lr4, diag meets it -> challenged (a, of the
+    tested controls only the exact inverse works); else G1 and, in more than half of the gate cells where lr8 beats base,
+    xsync8 or xramp8 is at least as good as lr8 -> challenged (b, matched calls remove the advantage); otherwise
+    inconclusive with the failed conditions named
 stop_when: "all three sets ran once (one retry for an infrastructure failure, all three again in a new OUT); then summarize"
 output: >-
   a fresh OUT outside the repository per attempt (BRIEF.md); copy summary.json, summary.md, per_cell.csv.gz and each set's

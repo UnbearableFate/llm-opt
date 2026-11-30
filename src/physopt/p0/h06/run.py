@@ -83,6 +83,9 @@ GATE_SIGMA = 0.01  # "medium noise" = the middle level of {0, 0.01, 0.1}
 GATE_W = (8, 32)
 GATE_MIN_CELLS = 8  # of 12
 GATE_MIN_KAPPAS = 2
+AS_GOOD_RATIO = 1.0  # challenged (b): a matched arm's paired median E_x / E_lr8 <= 1 ...
+AS_GOOD_WINS = 3  # ... and E_x < E_lr8 in >= 3 of 5 (affirmative paired evidence that no advantage remains)
+MATCHED = {"lr8": ("xsync8", "xramp8"), "lr4": ("xsync4", "xramp4"), "kry8": ("xsync_kry8", "xramp_kry8")}
 G3_MIN_DROP = 0.1  # A_8 - A_128 >= 0.1 A_8 (absolute benefit falls by >= 10 % from the fastest to the slowest switch)
 
 
@@ -207,25 +210,30 @@ def compare(cellix: dict, x: str, y: str, key: str = "E") -> dict:
     return {"med": med, "wins": wins, "n": len(rho), "better": bool(rho) and med <= BETTER_RATIO and wins >= BETTER_WINS}
 
 
-def xbest(cellix: dict, a: str, b: str) -> str:
-    """The stronger of two extra-update placements in this cell (lower median E; tie -> b)."""
-    ma = float(np.median([r["E"] for r in cellix[a].values()]))
-    mb = float(np.median([r["E"] for r in cellix[b].values()]))
-    return a if ma < mb else b
+def as_good(cellix: dict, y: str, x: str) -> dict:
+    """Affirmative paired evidence that y is at least as good as x: median E_y/E_x <= 1 and E_y < E_x in >= 3 of 5."""
+    insts = sorted(set(cellix[x]) & set(cellix[y]))
+    rho = [ratio(cellix[y][i]["E"], cellix[x][i]["E"]) for i in insts]
+    med = float(np.median(rho)) if rho else math.nan
+    wins = int(sum(1 for v in rho if v < 1.0))
+    return {"med": med, "wins": wins, "n": len(rho),
+            "as_good": bool(rho) and med <= AS_GOOD_RATIO and wins >= AS_GOOD_WINS}
 
 
 def gate_cells(ix: dict, sigma: float = GATE_SIGMA) -> list[tuple]:
     return sorted(c for c in ix if c[3] == sigma and c[2] in GATE_W)
 
 
-def count_better(ix: dict, cl: list[tuple], x: str, y: str | None = None, pair: tuple | None = None) -> dict:
+def count_better(ix: dict, cl: list[tuple], x: str, ys: str | tuple) -> dict:
+    """Cells where x is better than every arm in ys (each paired comparison must pass)."""
+    ys = (ys,) if isinstance(ys, str) else tuple(ys)
     hits = []
     per = {}
     for c in cl:
-        yy = y if pair is None else xbest(ix[c], *pair)
-        cm = compare(ix[c], x, yy)
-        per[cell_key(c)] = {**cm, "vs": yy}
-        if cm["better"]:
+        cms = {y: compare(ix[c], x, y) for y in ys}
+        ok = all(cm["better"] for cm in cms.values())
+        per[cell_key(c)] = {"better": ok, "vs": cms}
+        if ok:
             hits.append(c)
     kap = sorted({c[0] for c in hits})
     return {"n": len(hits), "of": len(cl), "kappas": kap, "cells": [cell_key(c) for c in hits], "per": per,
@@ -265,30 +273,35 @@ def decide(ix: dict) -> dict:
     g1 = count_better(ix, gc, "lr8", "base")
     g1_lr4 = count_better(ix, gc, "lr4", "base")
     g1_exact = count_better(ix, gc, "exact", "base")
-    g2 = count_better(ix, gc, "lr8", pair=("xsync8", "xramp8"))
+    g1_diag = count_better(ix, gc, "diag", "base")
+    g2 = count_better(ix, gc, "lr8", MATCHED["lr8"])
     bw = benefit_by_w(ix, "lr8", GATE_SIGMA)
     qual = [k for k, v in bw.items() if v["qualifies"]]
     dec = [k for k in qual if bw[k]["decreasing"]]
     g3 = {"qualifying_pairs": qual, "decreasing": dec,
           "meets": len(qual) >= 2 and len(dec) >= math.ceil(2 * len(qual) / 3), "B": bw}
-    # challenged (b): among gate cells where lr8 beats base, lr8 is not better than the matched baseline in > half
+    # challenged (b): among gate cells where lr8 beats base, a matched placement is at least as good as lr8 in > half
     g1c = [c for c in gc if cell_key(c) in g1["cells"]]
-    lost = [cell_key(c) for c in g1c if not g2["per"][cell_key(c)]["better"]]
-    chal_a = g1_exact["meets"] and not g1["meets"] and not g1_lr4["meets"]
+    as_good_per = {cell_key(c): {y: as_good(ix[c], y, "lr8") for y in MATCHED["lr8"]} for c in g1c}
+    lost = [k for k, v in as_good_per.items() if any(m["as_good"] for m in v.values())]
+    chal_a = g1_exact["meets"] and not (g1["meets"] or g1_lr4["meets"] or g1_diag["meets"])
     chal_b = g1["meets"] and len(lost) > len(g1c) / 2
     if g1["meets"] and g2["meets"] and g3["meets"]:
         status, why = "supported", "G1, G2 and G3 hold"
     elif chal_a:
-        status, why = "challenged", "(a) only the exact full inverse reduces the error: lr8 and lr4 fail G1, exact meets it"
+        status, why = "challenged", ("(a) of the tested controls only the exact full inverse reduces the error: "
+                                     "lr8, lr4 and diag fail G1, exact meets it")
     elif chal_b:
-        status, why = "challenged", (f"(b) the advantage disappears after matching calls: lr8 is not better than "
-                                     f"the stronger call-matched extra-update arm in {len(lost)} of the "
-                                     f"{len(g1c)} gate cells where it beats base")
+        status, why = "challenged", (f"(b) the advantage disappears after matching calls: in {len(lost)} of the "
+                                     f"{len(g1c)} gate cells where lr8 beats base, a call-matched extra-update "
+                                     f"placement is at least as good as lr8 (paired median E_x/E_lr8 <= 1, "
+                                     f"E_x < E_lr8 in >= 3 of 5)")
     else:
         failed = [n for n, g in (("G1", g1), ("G2", g2), ("G3", g3)) if not g["meets"]]
         status, why = "inconclusive", "failed: " + ", ".join(failed)
     return {"status": status, "why": why, "G1": g1, "G2": g2, "G3": g3, "G1_lr4": g1_lr4, "G1_exact": g1_exact,
-            "challenged_a": chal_a, "challenged_b": chal_b, "g1_cells_lost_to_matched": lost}
+            "G1_diag": g1_diag, "challenged_a": chal_a, "challenged_b": chal_b, "matched_as_good": as_good_per,
+            "g1_cells_lost_to_matched": lost}
 
 
 def secondary(ix: dict, ix128: dict) -> dict:
@@ -298,9 +311,10 @@ def secondary(ix: dict, ix128: dict) -> dict:
         sec[f"sigma={sig}"] = {
             a: count_better(ix, cl, a, "base") for a in
             ("exact", "diag", "lr4", "lr8", "lr8_cmu1", "lr8_cap", "exact_cap", "kry8", "rnd8")}
-        sec[f"sigma={sig}"]["lr8_vs_matched"] = count_better(ix, cl, "lr8", pair=("xsync8", "xramp8"))
-        sec[f"sigma={sig}"]["lr4_vs_matched"] = count_better(ix, cl, "lr4", pair=("xsync4", "xramp4"))
-        sec[f"sigma={sig}"]["kry8_vs_matched"] = count_better(ix, cl, "kry8", pair=("xsync_kry8", "xramp_kry8"))
+        for a in ("lr8", "lr4", "kry8"):
+            sec[f"sigma={sig}"][f"{a}_vs_matched"] = count_better(ix, cl, a, MATCHED[a])
+            for y in MATCHED[a]:
+                sec[f"sigma={sig}"][f"{a}_vs_{y}"] = count_better(ix, cl, a, y)
         sec[f"sigma={sig}"]["lr8_vs_xall8"] = count_better(ix, cl, "lr8", "xall8")
     sec["benefit_by_w"] = {a: {f"sigma={s}": benefit_by_w(ix, a, s) for s in sorted({c[3] for c in ix})}
                            for a in ("exact", "lr8", "lr4", "kry8")}
@@ -321,7 +335,7 @@ def secondary(ix: dict, ix128: dict) -> dict:
         sec["d128"] = {
             "lr8": count_better(ix128, cl, "lr8", "base"), "lr4": count_better(ix128, cl, "lr4", "base"),
             "exact": count_better(ix128, cl, "exact", "base"), "kry8": count_better(ix128, cl, "kry8", "base"),
-            "lr8_vs_matched": count_better(ix128, cl, "lr8", pair=("xsync8", "xramp8")),
+            "lr8_vs_matched": count_better(ix128, cl, "lr8", MATCHED["lr8"]),
             "benefit_by_w_lr8": benefit_by_w(ix128, "lr8", GATE_SIGMA)}
     return sec
 
@@ -348,7 +362,12 @@ def per_cell_table(ix: dict, set_name: str) -> list[dict]:
 
 
 SEC_COLS = ("exact", "diag", "lr4", "lr8", "lr8_cmu1", "lr8_cap", "exact_cap", "kry8", "rnd8", "lr8_vs_matched",
-            "lr4_vs_matched", "kry8_vs_matched", "lr8_vs_xall8")
+            "lr8_vs_xsync8", "lr8_vs_xramp8", "lr4_vs_matched", "kry8_vs_matched", "lr8_vs_xall8")
+
+
+def disp(key: str) -> str:
+    """Cell key for display in Markdown tables (no literal vertical bars)."""
+    return key.replace("|", ", ")
 
 
 def fmt(v) -> str:
@@ -359,16 +378,16 @@ def fmt(v) -> str:
 
 def markdown(dec: dict, sec: dict, pc: list[dict]) -> str:
     L = ["# H06-P0 (E-0010) summary", "", f"**Status (primary lr8): {dec['status']}** — {dec['why']}", ""]
-    for g in ("G1", "G2", "G1_lr4", "G1_exact"):
+    for g in ("G1", "G2", "G1_lr4", "G1_exact", "G1_diag"):
         d = dec[g]
         L.append(f"- {g}: {d['n']}/{d['of']} gate cells, kappas {d['kappas']}, meets={d['meets']}")
     L.append(f"- G3: qualifying pairs {dec['G3']['qualifying_pairs']}, decreasing {dec['G3']['decreasing']}, "
              f"meets={dec['G3']['meets']}")
-    L.append(f"- challenged (a) = {dec['challenged_a']}, challenged (b) = {dec['challenged_b']}; G1 cells lost to "
-             f"the matched baseline: {dec['g1_cells_lost_to_matched']}")
+    L.append(f"- challenged (a) = {dec['challenged_a']}, challenged (b) = {dec['challenged_b']}; G1 cells where a "
+             f"matched placement is at least as good as lr8: {[disp(k) for k in dec['g1_cells_lost_to_matched']]}")
     L += ["", "## Gate cells (sigma = 0.01, w in {8, 32}): median E ratio [wins of 5]", "",
-          "| cell | lr8/base | lr4/base | exact/base | diag/base | lr8/xbest8 (which) | kry8/base | rnd8/base |",
-          "|---|---|---|---|---|---|---|---|"]
+          "| cell | lr8/base | lr4/base | exact/base | diag/base | lr8/xsync8 | lr8/xramp8 | kry8/base | rnd8/base |",
+          "|---|---|---|---|---|---|---|---|---|"]
     ix = {(r["kappa"], r["phi"], r["w"], r["sigma"], r["arm"]): r for r in pc if r["set"] == "main"}
     for ck, v in dec["G2"]["per"].items():
         k, phi, w, s = ck.split("|")
@@ -377,19 +396,20 @@ def markdown(dec: dict, sec: dict, pc: list[dict]) -> str:
         def cb(a, key=key):
             r = ix.get((*key, a))
             return f"{r['vs_base_med']:.3f} [{r['vs_base_wins']}]" if r else "-"
-        L.append(f"| {ck} | {cb('lr8')} | {cb('lr4')} | {cb('exact')} | {cb('diag')} | {v['med']:.3f} [{v['wins']}] "
-                 f"({v['vs']}) | {cb('kry8')} | {cb('rnd8')} |")
+        mx = " | ".join(f"{v['vs'][y]['med']:.3f} [{v['vs'][y]['wins']}]" for y in MATCHED["lr8"])
+        L.append(f"| {disp(ck)} | {cb('lr8')} | {cb('lr4')} | {cb('exact')} | {cb('diag')} | {mx} | {cb('kry8')} | "
+                 f"{cb('rnd8')} |")
     L += ["", "## G3: lr8 benefit by width (sigma = 0.01); A = absolute (decides), B = relative (reported)", "",
           "| (kappa, phi) | A w=8 | A w=32 | A w=128 | B w=8 | B w=32 | B w=128 | qualifies | decreasing |",
           "|---|---|---|---|---|---|---|---|---|"]
     for k, v in dec["G3"]["B"].items():
         a, b = v["A"], v["B"]
-        L.append(f"| {k} | {fmt(a.get(8))} | {fmt(a.get(32))} | {fmt(a.get(128))} | {fmt(b.get(8))} | "
+        L.append(f"| {disp(k)} | {fmt(a.get(8))} | {fmt(a.get(32))} | {fmt(a.get(128))} | {fmt(b.get(8))} | "
                  f"{fmt(b.get(32))} | {fmt(b.get(128))} | {v['qualifies']} | {v['decreasing']} |")
     L += ["", "## Absolute benefit A_w by width, other arms (sigma = 0.01)", ""]
     for arm in ("exact", "lr4", "kry8"):
         bw = sec["benefit_by_w"][arm][f"sigma={GATE_SIGMA}"]
-        L.append(f"- {arm}: " + "; ".join(f"{k}: " + "/".join(fmt(v['A'].get(w)) for w in (8, 32, 128)) +
+        L.append(f"- {arm}: " + "; ".join(f"{disp(k)}: " + "/".join(fmt(v['A'].get(w)) for w in (8, 32, 128)) +
                                           (" dec" if v["decreasing"] else "") for k, v in bw.items()))
     L += ["", "## Secondary (never set the status): better-than counts in the {8, 32}-width cells per sigma", "",
           "| sigma | " + " | ".join(SEC_COLS) + " |", "|---|" + "---|" * len(SEC_COLS)]
@@ -399,21 +419,22 @@ def markdown(dec: dict, sec: dict, pc: list[dict]) -> str:
     L += ["", "## Fast switch + control vs the 4x slower base switch (median E ratio, sigma = 0.01)", "",
           "| cell | base | exact | lr8 | kry8 |", "|---|---|---|---|---|"]
     for ck, v in sec["fast_vs_slower_base"].items():
-        L.append(f"| {ck} | {fmt(v['base'])} | {fmt(v['exact'])} | {fmt(v['lr8'])} | {fmt(v['kry8'])} |")
+        L.append(f"| {disp(ck)} | {fmt(v['base'])} | {fmt(v['exact'])} | {fmt(v['lr8'])} | {fmt(v['kry8'])} |")
     if "d128" in sec:
         d = sec["d128"]
         L += ["", "## d = 128 (sigma = 0.01; reported only)", ""]
         for a in ("lr8", "lr4", "exact", "kry8", "lr8_vs_matched"):
             L.append(f"- {a}: {d[a]['n']}/{d[a]['of']} gate cells, kappas {d[a]['kappas']}")
         L.append("- lr8 absolute benefit A by width: " + "; ".join(
-            f"{k}: " + "/".join(fmt(v['A'].get(w)) for w in (8, 32, 128)) for k, v in d["benefit_by_w_lr8"].items()))
+            f"{disp(k)}: " + "/".join(fmt(v['A'].get(w)) for w in (8, 32, 128))
+            for k, v in d["benefit_by_w_lr8"].items()))
     L += ["", "## Low-rank diagnostics (main, median over instances): effective rank and calls of used refreshes", "",
           "| cell | arm | r_eff min-max | calls_used | calls_all | align | resid | max_ratio | cap_frac | disabled |",
           "|---|---|---|---|---|---|---|---|---|---|"]
     for r in pc:
         if r["set"] == "main" and r["arm"] in ("lr4", "lr8", "kry8", "lr8_cap", "exact", "exact_cap") and \
                 r["sigma"] == GATE_SIGMA and r["w"] in GATE_W:
-            L.append(f"| k{r['kappa']}|{r['phi']}|w{r['w']} | {r['arm']} | {fmt(r['r_eff_used_min'])}-"
+            L.append(f"| k{r['kappa']}, {r['phi']}, w{r['w']} | {r['arm']} | {fmt(r['r_eff_used_min'])}-"
                      f"{fmt(r['r_eff_used_max'])} | {fmt(r['calls_used'])} | {fmt(r['calls_all'])} | {fmt(r['align'])} | "
                      f"{fmt(r['resid'])} | {fmt(r['max_ratio'])} | {fmt(r['cap_frac'])} | {r['disabled_reasons']} |")
     L.append("")
@@ -446,7 +467,8 @@ def cmd_summarize(args) -> None:
     print(f"STATUS {dec['status']}: {dec['why']}")
     print(f"G1 {dec['G1']['n']}/{dec['G1']['of']} {dec['G1']['kappas']} | G2 {dec['G2']['n']}/{dec['G2']['of']} "
           f"{dec['G2']['kappas']} | G3 {dec['G3']['decreasing']} of {dec['G3']['qualifying_pairs']} | exact "
-          f"{dec['G1_exact']['n']}/{dec['G1_exact']['of']} | lr4 {dec['G1_lr4']['n']}/{dec['G1_lr4']['of']}")
+          f"{dec['G1_exact']['n']}/{dec['G1_exact']['of']} | lr4 {dec['G1_lr4']['n']}/{dec['G1_lr4']['of']} | diag "
+          f"{dec['G1_diag']['n']}/{dec['G1_diag']['of']}")
 
 
 def main() -> None:
