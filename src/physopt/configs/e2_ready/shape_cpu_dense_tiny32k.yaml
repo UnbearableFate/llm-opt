@@ -1,0 +1,20 @@
+# CPU test shape: Dense tiny body with the full 32k vocabulary on the real text data, FP32, microbatch 2 x 4.
+model:
+  name: tiny32k
+  precision: fp32
+data:
+  sequence_length: 128
+  global_batch_sequences: 8  # 1,024 target tokens per update
+runtime:
+  device: cpu
+  microbatch_size: 2
+  autocast: none
+protocol:
+  steps: 4
+  target_main_tokens: 4096
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.25
+  max_gpu_hours: 0.25
+  max_main_tokens: 4096
+  max_trials: 3

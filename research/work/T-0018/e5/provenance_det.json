@@ -1,0 +1,111 @@
+{
+ "part": "det",
+ "n_cells": 192,
+ "started": "2026-11-29T17:20:46Z",
+ "git": {
+  "commit": "f9471ddf51f9385c13cb4636aece9a1ef898f7be",
+  "dirty": false
+ },
+ "python": "3.13.14",
+ "numpy": "2.5.5",
+ "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+ "workers": 4,
+ "constants": {
+  "DIMS": [
+   2,
+   16,
+   64,
+   128
+  ],
+  "KAPPAS": [
+   10.0,
+   100.0,
+   1000.0,
+   10000.0
+  ],
+  "PHIS": [
+   0.0,
+   0.39269908169872414,
+   0.7853981633974483
+  ],
+  "ETAS": [
+   0.05,
+   0.2,
+   0.5,
+   1.0
+  ],
+  "SIGMAS": [
+   0.0,
+   0.001,
+   0.01
+  ],
+  "NOISE_DIMS": [
+   16,
+   64
+  ],
+  "NOISE_PHIS": [
+   0,
+   2
+  ],
+  "NOISE_ETAS": [
+   1,
+   3
+  ],
+  "N_INST": 20,
+  "T_MAX": 5000,
+  "TARGET": 0.001,
+  "FREEZE": 1e-30,
+  "DIVERGE": 1e+30,
+  "BETAS": [
+   0.0,
+   0.5,
+   0.8,
+   0.9,
+   0.95,
+   0.98,
+   0.99
+  ],
+  "BETA_BASE": 0.9,
+  "INIT": "equal",
+  "RANK": 2,
+  "WARMUP": 256,
+  "DISP_WINDOW": 128,
+  "PROBE_EVERY": 32,
+  "W_PER_RANK": 256,
+  "STATE_EVERY": 8,
+  "STATE_VAL_FRAC": 0.25,
+  "PERT_FRAC": 0.1,
+  "LIN_SCALES": [
+   0.5,
+   2.0
+  ],
+  "LIN_TOL": 0.25,
+  "VAL_ERR_MAX": 0.25,
+  "COND_MAX": 10000.0,
+  "NEG_FRAC_MAX": 0.1,
+  "LAMBDA_R_FRAC": 0.001,
+  "MU_FRAC": 0.001,
+  "GAMMA_FRAC": 0.01,
+  "HORIZON": null,
+  "PGD_ITERS": 20,
+  "N_RESTARTS": 4,
+  "IMPROVE_MIN": 0.05,
+  "AMP_MAX": 1.2,
+  "C_MAX": 5.0,
+  "ROT_CAP": 1000000000.0,
+  "DOC_CONSTANTS": {
+   "horizon": 8,
+   "cmax": 0.2,
+   "rot_cap": 0.25
+  },
+  "BETTER_S": 1.1,
+  "BETTER_WINS": 15,
+  "CLOSE_S": 0.9090909090909091,
+  "GATE_MIN_ETA": 0.2,
+  "GATE_MIN_KAPPAS": 2,
+  "GATE_MIN_DIMS": 2,
+  "NORM_GAIN_MIN": 1.1
+ },
+ "finished": "2026-11-29T17:36:37Z",
+ "wall_seconds": 950.7
+}

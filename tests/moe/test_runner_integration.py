@@ -181,7 +181,8 @@ def test_rejected_steps_do_not_commit_counts():
 
 
 def test_derived_step_tokens_are_checked_against_the_runner_every_step():
-    """The aux scale uses N derived from the clock; a module state out of step with the clock is caught."""
+    """The module's derivation of N from the clock (the cross-check of ``runner.step_tokens``, which the aux scale
+    uses since T-0008) still fires when the module state is out of step with the clock."""
     runner, module = h.make_common_runner(DistEnv(), policy="learned_top2", mb=2)
     assert runner.modules[0] is module
     runner.train_step()
@@ -337,13 +338,15 @@ def single_batch_eval(policy):
     return total / float(mask.sum()), int(mask.sum())
 
 
-def test_runner_evaluate_cannot_run_hash_but_the_helper_can():
+def test_runner_evaluate_runs_hash_and_the_helper_is_a_thin_wrapper():
+    """T-0008: ``Runner.evaluate`` binds the microbatch, so it no longer raises for a hash model (it did in
+    T-0006: "document keys"); the recipe helper delegates to it and gives the same numbers."""
     runner, _ = h.make_common_runner(DistEnv(), policy="hash", mb=2)
-    with pytest.raises(ValueError, match="document keys"):
-        runner.evaluate(EVAL_IDS)
     mean, n = single_batch_eval("hash")
+    direct = runner.evaluate(EVAL_IDS)
     got = evaluate(runner, EVAL_IDS)
-    assert got.n_tokens == n and got.mean_nll == pytest.approx(mean, abs=1e-12)
+    assert got.n_tokens == direct.n_tokens == n and got.mean_nll == pytest.approx(mean, abs=1e-12)
+    assert (got.mean_nll, got.loss_sum) == (direct.mean_nll, direct.loss_sum)
 
 
 @pytest.mark.parametrize("policy", ["hash", "learned_top2"])

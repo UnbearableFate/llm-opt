@@ -1,8 +1,9 @@
 """Run a :class:`RunSpec` to its end point and leave the evidence pack behind.
 
 ``run_training`` is the one training loop the CLI (``physopt run`` / ``smoke``) and the experiments
-use; it contains no optimisation logic: it builds the model, source and :class:`Runner`, steps
-the Runner, enforces the resource limits, checkpoints, and records metrics / events / cost.
+use; it contains no optimisation logic: it builds the model, source and :class:`Runner` (Dense, the
+common MoE or the reference recipe: ``physopt.experiments.assemble``), steps the Runner, enforces
+the resource limits, checkpoints, and records metrics / events / cost.
 Normal stops (all recorded as ``exit_reason``): ``steps_reached``, ``target_reached``,
 ``max_main_tokens``, ``max_wall_hours``, ``max_gpu_hours``, ``stop_after_steps``.
 """
@@ -19,11 +20,11 @@ from typing import Any
 import numpy as np
 import torch
 
+from physopt.experiments import assemble
+from physopt.experiments import models as model_registry
 from physopt.experiments.evidence import RunDir, new_run_id, write_summary
 from physopt.experiments.ledger import RunLedger, platform_name, runs_root, utc_now
 from physopt.experiments.runspec import RunSpec
-from physopt.models.dense import build_dense, dense_spec
-from physopt.optim.build import build_optimizer, plan_from_spec
 from physopt.runtime.checkpoint import (
     collect_provenance,
     find_latest,
@@ -35,7 +36,7 @@ from physopt.runtime.checkpoint import (
 from physopt.runtime.clock import cpu_peak_rss_bytes, cuda_peaks
 from physopt.runtime.data import SequenceSource, SyntheticSource
 from physopt.runtime.dist import DistEnv, apply_determinism, decide_on_rank0
-from physopt.runtime.runner import NonFiniteStepError, Runner, RunnerConfig
+from physopt.runtime.runner import NonFiniteStepError, RunnerConfig
 
 SourceFactory = Callable[[RunSpec, int], SequenceSource]
 
@@ -68,9 +69,29 @@ def _fixed_tokens_source(spec: RunSpec, vocab: int) -> SequenceSource:
     )
 
 
+def _tfg_shard_source(spec: RunSpec, vocab: int) -> SequenceSource:
+    """The reference recipe's pre-tokenised shards (read-only copy, pinned revision; directory and revision are
+    part of the RunSpec digest and of the source fingerprint)."""
+    from physopt.recipes.reference_data import VOCAB_SIZE, TfgShardSource
+
+    d = spec.data
+    if vocab != VOCAB_SIZE:
+        raise ValueError(f"tfg shards hold {VOCAB_SIZE}-token ids; the model vocabulary is {vocab}")
+    assert d.shard_dir is not None  # validated by RunSpec
+    return TfgShardSource(
+        d.shard_dir,
+        d.split,
+        sequence_length=d.sequence_length,
+        global_batch_sequences=d.global_batch_sequences,
+        seed=spec.data_seed,
+        revision=d.revision,
+    )
+
+
 SOURCE_FACTORIES: dict[str, SourceFactory] = {
     "synthetic": _synthetic_source,
     "fixed_tokens": _fixed_tokens_source,
+    "tfg_shards": _tfg_shard_source,
 }
 
 
@@ -175,14 +196,12 @@ def run_training(
     seed_rank(spec.experiment.seed, env.rank)
 
     dtype = torch.float64 if spec.model.precision == "fp64" else torch.float32
-    adapter = build_dense(
-        spec.model.name,
-        seed=spec.experiment.seed + init_seed_offset,
-        dtype=dtype,
-        device=env.device,
+    info = model_registry.model_info(spec.model.name)
+    assert info is not None  # validated by RunSpec
+    adapter = assemble.build_adapter(
+        spec, seed=spec.experiment.seed + init_seed_offset, device=env.device
     )
-    vocab = dense_spec(spec.model.name).vocab
-    source = SOURCE_FACTORIES[spec.data.kind](spec, vocab)
+    source = SOURCE_FACTORIES[spec.data.kind](spec, info.vocab)
 
     provenance = decide_on_rank0(collect_provenance, env)
     digest = spec.digest()
@@ -200,21 +219,13 @@ def run_training(
     platform = platform_name(env.device.type)
 
     # the legacy name ``adamw`` is AdamW built by the Runner itself; every registered name goes
-    # through the optimizer layer (composite optimizer, owner update + broadcast)
-    optimizer = None
-    if spec.optimizer.name != "adamw":
-        optimizer = build_optimizer(
-            adapter, plan_from_spec(spec.optimizer, clip_norm=spec.optimizer.clip_norm), env
-        )
-    runner = Runner(
-        adapter,
-        source,
-        runner_config(spec),
-        env,
-        optimizer=optimizer,
-        group_specs=optimizer.group_specs if optimizer is not None else None,
-        event_sink=run.event,
+    # through the optimizer layer (composite optimizer, owner update + broadcast). The recipe
+    # (Dense / common MoE / reference) decides the Runner, its modules and hooks (``assemble``).
+    optimizer = assemble.build_optimizer_for(spec, adapter, env)
+    assembled = assemble.build_runner(
+        spec, env, adapter, source, optimizer, runner_config(spec), event_sink=run.event
     )
+    runner, routing = assembled.runner, assembled.routing
     run.step_getter = lambda: runner.clock.successful_steps
 
     resumed_from: str | None = None
@@ -240,8 +251,16 @@ def run_training(
         ),
         "model": {
             "name": spec.model.name,
+            "kind": info.kind,
             "unique_parameters": adapter.num_parameters(),
+            "total_parameters": assembled.counts["total"],
+            "active_parameters": assembled.counts["active"],
             "shared": adapter.shared_map(),
+        },
+        "recipe": assembled.identity or {"recipe": spec.experiment.recipe, "kind": info.kind},
+        "data": {
+            "kind": spec.data.kind,
+            "fingerprint": getattr(source, "fingerprint", lambda: None)(),
         },
         "started_utc": utc_now(),
         "max_trials_note": "recorded, not enforced by the runtime",
@@ -339,13 +358,35 @@ def run_training(
             if exit_reason:
                 break
 
-            result = runner.train_step()
+            if routing is not None:
+                routing.pop_attempt_check()  # nothing unread may be taken for this attempt's check
+            try:
+                result = runner.train_step()
+            except NonFiniteStepError:
+                # ``fail_run``: the attempt was counted and checked before it was found non-finite; its row is
+                # written before the run ends (the error is handled below, the run still fails)
+                if routing is not None and run.writer:
+                    check = routing.pop_attempt_check()
+                    run.metric(
+                        {
+                            "step": clock.successful_steps,
+                            "accepted": False,
+                            "reason": "nonfinite",
+                            "n_tokens": check["n_tokens"] if check else None,
+                            "sampled": False,
+                            "routing_check": check,
+                            **({"routing": None} if spec.runtime.routing_telemetry else {}),
+                        }
+                    )
+                raise
             consecutive_rejects = 0 if result.accepted else consecutive_rejects + 1
             index = clock.successful_steps + clock.rejected_steps
-            if run.writer and (not result.accepted or index % p.log_every == 0):
-                step_time = sum(result.times.values())
-                run.metric(
-                    {
+            if run.writer:
+                sampled = not result.accepted or index % p.log_every == 0
+                record: dict[str, Any] = {}
+                if sampled:
+                    step_time = sum(result.times.values())
+                    record = {
                         "step": clock.successful_steps,
                         "accepted": result.accepted,
                         "reason": result.reason,
@@ -363,7 +404,26 @@ def run_training(
                         "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
                         "wall_s": time.perf_counter() - t_begin,
                     }
-                )
+                if routing is not None:
+                    # MoE recipes record their routing evidence at *every* step, sampled or not. The
+                    # sum_e n_e == k*N check is the attempt's own (an executed step that fails it raises):
+                    # a step rejected for a non-finite gradient was counted and checked, so it has one;
+                    # a step without a valid token never reached it (null). The telemetry is the
+                    # committed step's, null for a rejected step (never the previous step's numbers).
+                    if not sampled:
+                        # a compact row: what identifies the step, plus its routing evidence
+                        record = {
+                            "step": clock.successful_steps,
+                            "accepted": result.accepted,
+                            "reason": result.reason,
+                            "n_tokens": result.n_tokens,
+                        }
+                    record["sampled"] = sampled
+                    record["routing_check"] = routing.pop_attempt_check()
+                    if spec.runtime.routing_telemetry:
+                        record["routing"] = routing.metrics() if result.accepted else None
+                if record:
+                    run.metric(record)
             if (
                 p.checkpoint_every
                 and result.accepted

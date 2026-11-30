@@ -19,6 +19,7 @@ from typing import Any
 import torch
 
 from physopt.models.reference_moe import (
+    VENDOR_COMMIT,
     ClipUnit,
     ReferenceAdapter,
     ReferenceClipHook,
@@ -27,6 +28,7 @@ from physopt.models.reference_moe import (
     reference_param_groups,
     tfg,
 )
+from physopt.models.spec import ParamGroupSpec
 from physopt.recipes.routing import RoutingStatsModule, RunnerRecorder
 from physopt.runtime.data import SequenceSource
 from physopt.runtime.dist import DistEnv
@@ -123,6 +125,35 @@ def reference_runner_config(**overrides: Any) -> RunnerConfig:
     return cfg
 
 
+def recipe_identity(
+    adapter: ReferenceAdapter,
+    config: RunnerConfig,
+    partition: str,
+    units: Sequence[ClipUnit],
+    balanced: bool,
+    balancer_multiplier: float,
+    bias_rate: float,
+) -> dict[str, Any]:
+    """What makes two runs of this recipe comparable (the counterpart of the common recipe's identity)."""
+    return {
+        "recipe": RECIPE_NAME,
+        "vendor_commit": VENDOR_COMMIT,
+        "tier": adapter.tier.name,
+        "partition": partition,
+        "moe_layers": [layer for layer, _ in adapter.mixtures()],
+        "clip": {
+            "policy": CLIP_RULE["policy"],
+            "units": {u.name: {"clip_norm": u.clip_norm, "n_params": len(u.params)} for u in units},
+        },
+        "balancer": {
+            "loss_free_bias": balanced,
+            "multiplier": balancer_multiplier,
+            "rate": bias_rate,
+        },
+        "find_unused_parameters": config.find_unused_parameters,
+    }
+
+
 def build_reference_runner(
     adapter: ReferenceAdapter,
     source: SequenceSource,
@@ -131,6 +162,8 @@ def build_reference_runner(
     *,
     partition: str = "adamw",
     optimizer: torch.optim.Optimizer | None = None,
+    group_specs: list[ParamGroupSpec] | None = None,
+    units: Sequence[ClipUnit] | None = None,
     adamw_clip: float = 1.0,
     muon_clip: float = 1.0,
     muon_lr: float | None = None,
@@ -150,12 +183,17 @@ def build_reference_runner(
     kinds (tfg tunes it separately), applied as ``lr_scale = muon_lr / config.lr`` on those groups. The clip runs
     as the **last** module's ``after_backward`` (``ReferenceClipModule``), so ``extra_modules`` see pre-clip
     gradients as in the common recipe.
+
+    The optimizer layer's composite optimizer has its own groups: pass them as ``group_specs`` (the Runner and the
+    checkpoint match groups to ``optimizer.param_groups`` one to one) together with the clip ``units`` that mirror
+    tfg's "every optimizer's parameters, own threshold" rule for them (default: tfg's units of ``partition``).
+    Without ``group_specs`` the tfg groups of ``partition`` are used.
     """
     if optimizer is None and partition != "adamw":
         raise NotImplementedError(
             f"partition {partition!r} trains groups with Muon/momentum: pass the optimizer layer's optimizer"
         )
-    groups = reference_param_groups(
+    groups = group_specs or reference_param_groups(
         adapter,
         partition,
         weight_decay=config.weight_decay,
@@ -165,8 +203,10 @@ def build_reference_runner(
         adamw_clip=adamw_clip,
         muon_clip=muon_clip,
     )
-    units: list[ClipUnit] = clip_units(
-        adapter, partition, adamw_clip=adamw_clip, muon_clip=muon_clip
+    units = list(
+        units
+        if units is not None
+        else clip_units(adapter, partition, adamw_clip=adamw_clip, muon_clip=muon_clip)
     )
     clip_hook = ReferenceClipHook(adapter, units)
     cfg = dataclasses.replace(config, clip_norm=None, clip_policy="global")
@@ -189,6 +229,11 @@ def build_reference_runner(
         event_sink=event_sink,
     )
     adapter.bind(RunnerRecorder(runner, telemetry=telemetry))
+    ident = recipe_identity(
+        adapter, cfg, partition, units, balanced, balancer_multiplier, module.rate
+    )
+    runner.recipe_identity = ident  # type: ignore[attr-defined]
+    runner.emit("recipe_identity", **ident)
     return runner, module, clip_hook
 
 
@@ -197,5 +242,6 @@ __all__ = [
     "RECIPE_NAME",
     "LossFreeBiasModule",
     "build_reference_runner",
+    "recipe_identity",
     "reference_runner_config",
 ]
