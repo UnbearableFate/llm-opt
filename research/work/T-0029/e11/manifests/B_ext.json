@@ -1,0 +1,33 @@
+{
+ "status": "complete",
+ "arm": "B_ext",
+ "seed": 200,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {},
+ "split": "synthetic",
+ "metrics": {
+  "G2_pass": 1,
+  "n_curves": 8,
+  "n_consistent": 8,
+  "n_inconsistent": 0,
+  "n_uninformative": 0,
+  "reproducibility_screen_to_ext": 1.0
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}

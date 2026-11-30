@@ -1,0 +1,29 @@
+[phase1] 50/815 jobs, 1387s
+[phase1] 100/815 jobs, 1856s
+[phase1] 150/815 jobs, 2146s
+[phase1] 200/815 jobs, 2254s
+[phase1] 250/815 jobs, 2529s
+[phase1] 300/815 jobs, 2623s
+[phase1] 350/815 jobs, 2689s
+[phase1] 400/815 jobs, 2741s
+[phase1] 450/815 jobs, 2768s
+[phase1] 500/815 jobs, 2798s
+[phase1] 550/815 jobs, 2818s
+[phase1] 600/815 jobs, 2831s
+[phase1] 650/815 jobs, 2842s
+[phase1] 700/815 jobs, 2852s
+[phase1] 750/815 jobs, 2864s
+[phase1] 800/815 jobs, 2874s
+[phase2] done, 3035s
+{
+ "verdict": "supported",
+ "G1": "pass",
+ "G2": "pass",
+ "layerA": {
+  "setting_A": false,
+  "setting_A_sharp_families": 0,
+  "setting_A_families": 3,
+  "setting_B": false,
+  "setting_B_sharp_families": 0
+ }
+}
