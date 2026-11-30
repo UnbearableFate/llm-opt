@@ -1,0 +1,1300 @@
+{
+ "arm": "l4_resume_m67_hash_muon_det",
+ "attempt_dir": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/attempt-20261130T003604-3435893",
+ "commit": {
+  "dirty": false,
+  "sha": "014bb3e5a3cdadf6de216619e382af61c499470a"
+ },
+ "compare": {
+  "by_part": {
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "module": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "opt": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": true,
+  "max_abs": 0.0,
+  "max_rel": 0.0,
+  "n_differing": 0,
+  "n_tensors": 230,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "optimizer_private_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_b": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_equal": true,
+   "optimizer_class_equal": true,
+   "optimizer_composite_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_private_equal": true,
+   "optimizer_scalars_equal": true,
+   "optimizer_structure_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "cursor_steps": {
+  "continuous": {
+   "0": 100
+  },
+  "first": {
+   "0": 50
+  },
+  "resumed": {
+   "0": 100
+  }
+ },
+ "evidence": [
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003609-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-943c"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003719-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-29f1"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003950-e2-l4-moe-m67-hash-muon_eo_stock-7b3988fc-5234"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T004049-e2-l4-moe-m67-hash-muon_eo_stock-7b3988fc-a6dd"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003831-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-f55a"
+  },
+  {
+   "complete_checkpoint": true,
+   "manifest": {
+    "code_clean": true,
+    "code_commit_matches": true,
+    "cost_recorded": true,
+    "eo_pinned": true,
+    "final_clock_steps": true,
+    "finished": true,
+    "gpu_platform_recorded": true,
+    "readable": true,
+    "resumed_from_matches": true,
+    "run_id_and_spec_digest": true,
+    "seed_recorded": true,
+    "torch_recorded": true,
+    "vendor_pinned": true
+   },
+   "metrics_fields_ok": true,
+   "metrics_steps_complete": true,
+   "missing_files": [],
+   "ok": true,
+   "resume_verification_event": true,
+   "run_dir": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003909-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-039e"
+  }
+ ],
+ "finite": {
+  "continuous_0": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "continuous_1": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "default_0": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "default_1": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "first_half": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "inprocess_continuous": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "inprocess_restored": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "reloaded": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  },
+  "resumed": {
+   "finite": true,
+   "n_checked": 370,
+   "nonfinite": []
+  }
+ },
+ "first_half_run": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003831-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-f55a",
+ "first_resumed_loss": {
+  "continuous": 6.684584617614746,
+  "resumed": 6.684584617614746
+ },
+ "gpu": {
+  "contended": false,
+  "foreign_processes": [],
+  "interval_seconds": 2.0,
+  "n_failed_queries": 0,
+  "n_samples": 227,
+  "started": 1795998964.4552178,
+  "stopped": 1795999424.4778817,
+  "window": "from the first to the last process of this arm"
+ },
+ "inprocess_resume": {
+  "compare": {
+   "by_part": {
+    "clock": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "model": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "module": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "opt": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "sched": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    }
+   },
+   "dtype_all_equal": true,
+   "identical": true,
+   "max_abs": 0.0,
+   "max_rel": 0.0,
+   "n_differing": 0,
+   "n_tensors": 230,
+   "only_in_a": [],
+   "only_in_b": [],
+   "ranks": {
+    "0": {
+     "data_cursor_equal": true,
+     "optimizer_private_equal": true,
+     "present_in_both": true,
+     "rng_equal": true
+    }
+   },
+   "scalars": {
+    "clock_a": {
+     "committed_main_tokens": 1638400,
+     "consumed_tokens": 1638400,
+     "cumulative_decay": 0.005485000000000003,
+     "macro_steps": 0,
+     "param_version": 100,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 100
+    },
+    "clock_b": {
+     "committed_main_tokens": 1638400,
+     "consumed_tokens": 1638400,
+     "cumulative_decay": 0.005485000000000003,
+     "macro_steps": 0,
+     "param_version": 100,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 100
+    },
+    "clock_equal": true,
+    "optimizer_class_equal": true,
+    "optimizer_composite_equal": true,
+    "optimizer_hyper_equal": true,
+    "optimizer_private_equal": true,
+    "optimizer_scalars_equal": true,
+    "optimizer_structure_equal": true,
+    "schedule_equal": true
+   }
+  },
+  "config": "src/physopt/configs/e2_ready/l4_moe_m67_hash_muon_eo_stock.yaml",
+  "determinism": {
+   "allow_tf32": false,
+   "cublas_workspace_config": ":4096:8",
+   "cudnn_deterministic": true,
+   "deterministic_algorithms": true,
+   "float32_matmul_precision": "highest",
+   "requested": true
+  },
+  "first_accepted": true,
+  "losses_continuous": [
+   [
+    true,
+    6.684584617614746
+   ],
+   [
+    true,
+    6.652096152305603
+   ],
+   [
+    true,
+    6.522739291191101
+   ],
+   [
+    true,
+    6.63816237449646
+   ],
+   [
+    true,
+    6.496514439582825
+   ],
+   [
+    true,
+    6.595062971115112
+   ],
+   [
+    true,
+    6.742929458618164
+   ],
+   [
+    true,
+    6.48347544670105
+   ],
+   [
+    true,
+    6.462087988853455
+   ],
+   [
+    true,
+    6.544544458389282
+   ],
+   [
+    true,
+    6.41206431388855
+   ],
+   [
+    true,
+    6.470333576202393
+   ],
+   [
+    true,
+    6.586461186408997
+   ],
+   [
+    true,
+    6.483824014663696
+   ],
+   [
+    true,
+    6.477725386619568
+   ],
+   [
+    true,
+    6.42833399772644
+   ],
+   [
+    true,
+    6.417998194694519
+   ],
+   [
+    true,
+    6.427510857582092
+   ],
+   [
+    true,
+    6.339405655860901
+   ],
+   [
+    true,
+    6.412974834442139
+   ],
+   [
+    true,
+    6.25773811340332
+   ],
+   [
+    true,
+    6.340548396110535
+   ],
+   [
+    true,
+    6.296255946159363
+   ],
+   [
+    true,
+    6.290854334831238
+   ],
+   [
+    true,
+    6.411805987358093
+   ],
+   [
+    true,
+    6.415116190910339
+   ],
+   [
+    true,
+    6.344978213310242
+   ],
+   [
+    true,
+    6.287098407745361
+   ],
+   [
+    true,
+    6.347783088684082
+   ],
+   [
+    true,
+    6.38847541809082
+   ],
+   [
+    true,
+    6.323947072029114
+   ],
+   [
+    true,
+    6.172864079475403
+   ],
+   [
+    true,
+    6.394076704978943
+   ],
+   [
+    true,
+    6.289176940917969
+   ],
+   [
+    true,
+    6.342608451843262
+   ],
+   [
+    true,
+    6.312092065811157
+   ],
+   [
+    true,
+    6.463768005371094
+   ],
+   [
+    true,
+    6.382878065109253
+   ],
+   [
+    true,
+    6.28603208065033
+   ],
+   [
+    true,
+    6.268644094467163
+   ],
+   [
+    true,
+    6.407801032066345
+   ],
+   [
+    true,
+    6.250315546989441
+   ],
+   [
+    true,
+    6.259806156158447
+   ],
+   [
+    true,
+    6.362066030502319
+   ],
+   [
+    true,
+    6.3962671756744385
+   ],
+   [
+    true,
+    6.276535272598267
+   ],
+   [
+    true,
+    6.093288421630859
+   ],
+   [
+    true,
+    6.210041165351868
+   ],
+   [
+    true,
+    6.211090683937073
+   ],
+   [
+    true,
+    6.374958276748657
+   ]
+  ],
+  "losses_equal": true,
+  "losses_restored": [
+   [
+    true,
+    6.684584617614746
+   ],
+   [
+    true,
+    6.652096152305603
+   ],
+   [
+    true,
+    6.522739291191101
+   ],
+   [
+    true,
+    6.63816237449646
+   ],
+   [
+    true,
+    6.496514439582825
+   ],
+   [
+    true,
+    6.595062971115112
+   ],
+   [
+    true,
+    6.742929458618164
+   ],
+   [
+    true,
+    6.48347544670105
+   ],
+   [
+    true,
+    6.462087988853455
+   ],
+   [
+    true,
+    6.544544458389282
+   ],
+   [
+    true,
+    6.41206431388855
+   ],
+   [
+    true,
+    6.470333576202393
+   ],
+   [
+    true,
+    6.586461186408997
+   ],
+   [
+    true,
+    6.483824014663696
+   ],
+   [
+    true,
+    6.477725386619568
+   ],
+   [
+    true,
+    6.42833399772644
+   ],
+   [
+    true,
+    6.417998194694519
+   ],
+   [
+    true,
+    6.427510857582092
+   ],
+   [
+    true,
+    6.339405655860901
+   ],
+   [
+    true,
+    6.412974834442139
+   ],
+   [
+    true,
+    6.25773811340332
+   ],
+   [
+    true,
+    6.340548396110535
+   ],
+   [
+    true,
+    6.296255946159363
+   ],
+   [
+    true,
+    6.290854334831238
+   ],
+   [
+    true,
+    6.411805987358093
+   ],
+   [
+    true,
+    6.415116190910339
+   ],
+   [
+    true,
+    6.344978213310242
+   ],
+   [
+    true,
+    6.287098407745361
+   ],
+   [
+    true,
+    6.347783088684082
+   ],
+   [
+    true,
+    6.38847541809082
+   ],
+   [
+    true,
+    6.323947072029114
+   ],
+   [
+    true,
+    6.172864079475403
+   ],
+   [
+    true,
+    6.394076704978943
+   ],
+   [
+    true,
+    6.289176940917969
+   ],
+   [
+    true,
+    6.342608451843262
+   ],
+   [
+    true,
+    6.312092065811157
+   ],
+   [
+    true,
+    6.463768005371094
+   ],
+   [
+    true,
+    6.382878065109253
+   ],
+   [
+    true,
+    6.28603208065033
+   ],
+   [
+    true,
+    6.268644094467163
+   ],
+   [
+    true,
+    6.407801032066345
+   ],
+   [
+    true,
+    6.250315546989441
+   ],
+   [
+    true,
+    6.259806156158447
+   ],
+   [
+    true,
+    6.362066030502319
+   ],
+   [
+    true,
+    6.3962671756744385
+   ],
+   [
+    true,
+    6.276535272598267
+   ],
+   [
+    true,
+    6.093288421630859
+   ],
+   [
+    true,
+    6.210041165351868
+   ],
+   [
+    true,
+    6.211090683937073
+   ],
+   [
+    true,
+    6.374958276748657
+   ]
+  ],
+  "module_private_state_equal": true,
+  "sets": [
+   "runtime.deterministic=true",
+   "protocol.steps=100",
+   "protocol.target_main_tokens=1638400",
+   "resources.max_main_tokens=1638400"
+  ],
+  "split": 50,
+  "steps": 100,
+  "verification_ok": true,
+  "work": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/attempt-20261130T003604-3435893/inprocess"
+ },
+ "next_ids_absolute_ok": true,
+ "next_ids_equal": true,
+ "optimizer": "muon_eo_stock",
+ "pairs": [
+  {
+   "a": 0,
+   "b": 1,
+   "by_part": {
+    "clock": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "model": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "module": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "opt": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "sched": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    }
+   },
+   "dtype_all_equal": true,
+   "identical": true,
+   "max_abs": 0.0,
+   "max_rel": 0.0,
+   "module_private_state_equal": true,
+   "n_differing": 0,
+   "n_tensors": 230,
+   "only_in_a": [],
+   "only_in_b": [],
+   "ranks": {
+    "0": {
+     "data_cursor_equal": true,
+     "optimizer_private_equal": true,
+     "present_in_both": true,
+     "rng_equal": true
+    }
+   },
+   "scalars": {
+    "clock_a": {
+     "committed_main_tokens": 1638400,
+     "consumed_tokens": 1638400,
+     "cumulative_decay": 0.005485000000000003,
+     "macro_steps": 0,
+     "param_version": 100,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 100
+    },
+    "clock_b": {
+     "committed_main_tokens": 1638400,
+     "consumed_tokens": 1638400,
+     "cumulative_decay": 0.005485000000000003,
+     "macro_steps": 0,
+     "param_version": 100,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 100
+    },
+    "clock_equal": true,
+    "optimizer_class_equal": true,
+    "optimizer_composite_equal": true,
+    "optimizer_hyper_equal": true,
+    "optimizer_private_equal": true,
+    "optimizer_scalars_equal": true,
+    "optimizer_structure_equal": true,
+    "schedule_equal": true
+   }
+  }
+ ],
+ "pairs_default_mode": [
+  {
+   "a": 0,
+   "b": 1,
+   "by_part": {
+    "clock": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "model": {
+     "differing": 158,
+     "max_abs": 0.013869408518075943,
+     "max_rel": 1.9999932631788073
+    },
+    "module": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "opt": {
+     "differing": 36,
+     "max_abs": 0.00011522963177412748,
+     "max_rel": 1.9999497785389293
+    },
+    "sched": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    }
+   },
+   "dtype_all_equal": true,
+   "identical": false,
+   "max_abs": 0.013869408518075943,
+   "max_rel": 1.9999932631788073,
+   "n_differing": 194,
+   "n_tensors": 230,
+   "only_in_a": [],
+   "only_in_b": [],
+   "ranks": {
+    "0": {
+     "data_cursor_equal": true,
+     "optimizer_private_equal": false,
+     "present_in_both": true,
+     "rng_equal": true
+    }
+   },
+   "scalars": {
+    "clock_a": {
+     "committed_main_tokens": 1638400,
+     "consumed_tokens": 1638400,
+     "cumulative_decay": 0.005485000000000003,
+     "macro_steps": 0,
+     "param_version": 100,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 100
+    },
+    "clock_b": {
+     "committed_main_tokens": 1638400,
+     "consumed_tokens": 1638400,
+     "cumulative_decay": 0.005485000000000003,
+     "macro_steps": 0,
+     "param_version": 100,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 100
+    },
+    "clock_equal": true,
+    "optimizer_class_equal": true,
+    "optimizer_composite_equal": true,
+    "optimizer_hyper_equal": true,
+    "optimizer_private_equal": false,
+    "optimizer_scalars_equal": true,
+    "optimizer_structure_equal": true,
+    "schedule_equal": true
+   }
+  }
+ ],
+ "reload": {
+  "checkpoint": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003831-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-f55a/checkpoints/step-000050",
+  "compare": {
+   "by_part": {
+    "clock": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "model": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "module": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "opt": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    },
+    "sched": {
+     "differing": 0,
+     "max_abs": 0.0,
+     "max_rel": 0.0
+    }
+   },
+   "dtype_all_equal": true,
+   "identical": true,
+   "max_abs": 0.0,
+   "max_rel": 0.0,
+   "n_differing": 0,
+   "n_tensors": 230,
+   "only_in_a": [],
+   "only_in_b": [],
+   "ranks": {
+    "0": {
+     "data_cursor_equal": true,
+     "optimizer_private_equal": true,
+     "present_in_both": true,
+     "rng_equal": true
+    }
+   },
+   "scalars": {
+    "clock_a": {
+     "committed_main_tokens": 819200,
+     "consumed_tokens": 819200,
+     "cumulative_decay": 0.004114684061016165,
+     "macro_steps": 0,
+     "param_version": 50,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 50
+    },
+    "clock_b": {
+     "committed_main_tokens": 819200,
+     "consumed_tokens": 819200,
+     "cumulative_decay": 0.004114684061016165,
+     "macro_steps": 0,
+     "param_version": 50,
+     "rejected_steps": 0,
+     "shadow_steps": 0,
+     "successful_steps": 50
+    },
+    "clock_equal": true,
+    "optimizer_class_equal": true,
+    "optimizer_composite_equal": true,
+    "optimizer_hyper_equal": true,
+    "optimizer_private_equal": true,
+    "optimizer_scalars_equal": true,
+    "optimizer_structure_equal": true,
+    "schedule_equal": true
+   }
+  },
+  "module_private_state_equal": true,
+  "reloaded": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/attempt-20261130T003604-3435893/reload/reloaded",
+  "verification_ok": true
+ },
+ "reload_vs_continuous_at_split": {
+  "by_part": {
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "module": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "opt": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": true,
+  "max_abs": 0.0,
+  "max_rel": 0.0,
+  "n_differing": 0,
+  "n_tensors": 230,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "optimizer_private_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 819200,
+    "consumed_tokens": 819200,
+    "cumulative_decay": 0.004114684061016165,
+    "macro_steps": 0,
+    "param_version": 50,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 50
+   },
+   "clock_b": {
+    "committed_main_tokens": 819200,
+    "consumed_tokens": 819200,
+    "cumulative_decay": 0.004114684061016165,
+    "macro_steps": 0,
+    "param_version": 50,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 50
+   },
+   "clock_equal": true,
+   "optimizer_class_equal": true,
+   "optimizer_composite_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_private_equal": true,
+   "optimizer_scalars_equal": true,
+   "optimizer_structure_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "resume_structure": {
+  "private": {
+   "0": {
+    "finite": true,
+    "layout_equal": true,
+    "max_abs": 0.0,
+    "module_counters_equal": true,
+    "module_layout_equal": true,
+    "module_state_equal": true,
+    "n_private_tensors": 140,
+    "present_in_both": true,
+    "scalars_equal": true,
+    "structure_equal": true
+   }
+  },
+  "replicated_layout_equal": true
+ },
+ "resumed_losses_finite": true,
+ "resumed_run": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003909-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-039e",
+ "routing_expect": {
+  "experts": 8,
+  "k": 2,
+  "layers": 4
+ },
+ "routing_rows": {
+  "continuous_0": {
+   "all_ok": true,
+   "bad_steps": [],
+   "first": 1,
+   "last": 100,
+   "steps_complete": true
+  },
+  "continuous_1": {
+   "all_ok": true,
+   "bad_steps": [],
+   "first": 1,
+   "last": 100,
+   "steps_complete": true
+  },
+  "default_0": {
+   "all_ok": true,
+   "bad_steps": [],
+   "first": 1,
+   "last": 100,
+   "steps_complete": true
+  },
+  "default_1": {
+   "all_ok": true,
+   "bad_steps": [],
+   "first": 1,
+   "last": 100,
+   "steps_complete": true
+  },
+  "first_half": {
+   "all_ok": true,
+   "bad_steps": [],
+   "first": 1,
+   "last": 50,
+   "steps_complete": true
+  },
+  "resumed": {
+   "all_ok": true,
+   "bad_steps": [],
+   "first": 51,
+   "last": 100,
+   "steps_complete": true
+  }
+ },
+ "runs": [
+  "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003609-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-943c",
+  "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003719-e2-l4-moe-m67-hash-muon_eo_stock-e392fd14-29f1"
+ ],
+ "runs_default_mode": [
+  "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T003950-e2-l4-moe-m67-hash-muon_eo_stock-7b3988fc-5234",
+  "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/20261130T004049-e2-l4-moe-m67-hash-muon_eo_stock-7b3988fc-a6dd"
+ ],
+ "seconds": 469.11183643341064,
+ "soap_expected": [],
+ "soap_refresh_counts": {
+  "continuous": {},
+  "first": {},
+  "resumed": {}
+ },
+ "split_module_state_equal": true,
+ "split_steps": 50,
+ "split_vs_continuous_at_split": {
+  "by_part": {
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "module": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "opt": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": true,
+  "max_abs": 0.0,
+  "max_rel": 0.0,
+  "n_differing": 0,
+  "n_tensors": 230,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "optimizer_private_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 819200,
+    "consumed_tokens": 819200,
+    "cumulative_decay": 0.004114684061016165,
+    "macro_steps": 0,
+    "param_version": 50,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 50
+   },
+   "clock_b": {
+    "committed_main_tokens": 819200,
+    "consumed_tokens": 819200,
+    "cumulative_decay": 0.004114684061016165,
+    "macro_steps": 0,
+    "param_version": 50,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 50
+   },
+   "clock_equal": true,
+   "optimizer_class_equal": true,
+   "optimizer_composite_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_private_equal": true,
+   "optimizer_scalars_equal": true,
+   "optimizer_structure_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "started": 1795998963.4444513,
+ "throughput": [
+  {
+   "median_step_seconds": 0.47068146790843457,
+   "peak_allocated_bytes": 4018451968,
+   "peak_reserved_bytes": 4544528384,
+   "steps": 80,
+   "tokens_per_second": 34751.12348000994
+  },
+  {
+   "median_step_seconds": 0.474562874995172,
+   "peak_allocated_bytes": 4018451968,
+   "peak_reserved_bytes": 4544528384,
+   "steps": 80,
+   "tokens_per_second": 34510.00963672246
+  }
+ ]
+}
