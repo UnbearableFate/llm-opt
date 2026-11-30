@@ -102,3 +102,15 @@ T-A 环境与包骨架 (prep)
   - T-0024 已派给 researcher-T-0024，设计封存于 37ed04e（约 1.2 L4·h + 1.6 CPU·h）。
   - 插件问题记录 006–008（派发标记不清除、派发前不检查测试臂、rl task test 在活动工作区运行）。
   - 下一步：等 E-2 重跑结果；通过后向用户提出 Miyabi 迁移请求。
+- 2026-11-30 E-0009@2（T-0024，EV-0014，37ed04e）**通过**：C0–C11 全部成立，13 个臂各跑一次、无重试，全部 `dirty: false`。我用封存代码对交付的原始结果重新汇总，summary 与交付件完全相同。
+  - C1：收集 608 = 运行 608，0 失败 / 0 跳过；两条 rev1 回归测试（EO 只经 adapter 导入、ddp-2 屏障）在列并通过。
+  - C2：CPU 与 L4 各 6 个用例逐步逐位一致，stock 类按上游定义模块核对（Muon、legacy SOAP、Shampoo、KL-Shampoo、KL-SOAP v3）。
+  - C5：W2 vs W1 相对 L2，FP64 ≤ 1.2e-16，Muon FP32-highest ≤ 2.6e-7。
+  - C9：两个 L4 恢复臂在拆分点精确恢复，跨进程第 100 步漂移为 0（默认核重复差：dense SOAP 模型 1.198，M67 Muon 1.4e-2）。
+  - C10（L4 上的范围：逐层一致 + 每矩阵至少 2 次刷新，不识别具体是哪个专家空闲）：m67_top2 SOAP 计数最小 184，逐层缺口 = 空闲（步, 专家）对 36/68/57/61（L1/3/5/7），计数无异常；Dense 与 hash 全部 200。
+  - C11（只对这些 CPU 配置）：tiny top-2 SOAP 逐专家逐步核对，W1 空闲/活跃 13/307、W2 15/305，0 处不符、0 计数问题，拓扑与计划一致。
+  - L4 计时（第 21–200 步 tok/s，无争用）：Dense42M AdamW/Muon/SOAP 51.4k/49.3k/21.9k；110M 25.6k/24.4k/8.8k；M67 hash 48.5k/45.4k/14.1k；M67 top2 47.8k/44.2k/14.1k；ref 44.4k/32.2k。最大 reserved 7.97 GiB（110M SOAP）。主机 CPU 负载未受控（约 23/32 核），计时带此说明。
+  - 报告限制：默认核重复只记录 owner 私有状态“不等”，没有 max_abs 数值（设计未记录）。
+  - 插件问题：研究员记录 012（串行臂的排队 attempt 被判 overdue）。
+  - T-0024 已验收并合并（2d98c99，accept 合并测试通过）。worktree 含子模块，`git worktree remove` 拒绝，已按 bug-report 009 的绕过办法清理：确认干净后 `rm -rf` + `git worktree prune`，分支 sr/T-0024 保留。
+  - M0/M1/M2 本地段全部完成。下一步：向用户提出 Miyabi 迁移请求（H-0001 的“支持”需要 Miyabi 段）。
