@@ -136,4 +136,5 @@ Answer to the experiment's second question: Dense 42M, Dense 110M and M67 run on
 ## Notes
 
 - No code, config, `e2_m2.criteria`, tolerance, case or seed was changed. No arm was retried.
-- Plugin problem seen while running (queued attempts flagged overdue): recorded as `docs/bug-report/012-queued-attempts-overdue-and-handled-not-clearing.md`.
+- Run record: the wrapper's `rl run record --state ended` for ATT-0321-1 (`l4_resume_m67_hash_muon_det`) failed with `error[LOCKED]` (store busy) and was not retried. The arm itself ended at 05:07:25 UTC with exit 0 (progress log); I recorded the end by hand afterwards with `--observed-at 2026-11-30T05:07:25Z`. All 13 attempts are ended / success with imported results (RES-0315 to RES-0327).
+- Plugin problems seen while running (queued attempts flagged overdue and not cleared by `rl run handled`; the lock failure above): recorded as `012-queued-attempts-overdue-and-handled-not-clearing.md` in the shared `docs/bug-report/` of the main checkout (that directory is untracked, so it is not in this branch).
