@@ -1,0 +1,148 @@
+experiment: E-0011
+hypothesis: H-0030
+plan: research/work/T-0027/plan.md (branch sr/T-0027); pilots research/work/T-0027/trials/ (seeds 0-9, not evidence)
+brief: research/work/T-0029/brief.md
+precision: FP64 numpy on CPU (no GPU)
+command: "OMP_NUM_THREADS=1 uv run --frozen python -m physopt.p0.h08.run --out $OUT --workers 12"
+estimate: "~7.5 cpu-h (B 4.9, A 2.1, extension 0.25, allocation 0.1); 12 workers, ~45 min wall"
+output: >-
+  a fresh OUT under the NFS runs root (/home/yu/workspace/llm-opt-runs/h08-p0-<commit>-<suffix>), never the
+  repository or local /tmp; then copy result.json, summary.md, provenance.json, b_windows.csv.gz (window 128
+  rows; window 256 rows for the extension only), a_runs.csv.gz to research/work/T-0029/e11/, write the OUT path
+  to research/work/T-0029/e11/OUT.txt and commit
+stop_when: all phase-1 and phase-2 jobs ran once; no retries other than for an infrastructure failure
+
+problem: >-
+  W in R^{d x d}, L_t(W) = 0.5 tr[(W - W*_t)^T H_t (W - W*_t)] / d, H_t = R_t diag(lam) R_t^T, W*_t = R_t W*_0;
+  lam log-spaced on [0.01, 1] under a per-seed random permutation; R_t rotates every coordinate pair (i, i + d/2)
+  by omega t; W*_0 columns unit norm; gradient noise i.i.d. N(0, sigma^2/d) (column norm ~ sigma); W_0 = 0.
+  P = I, beta1 0.9, eta 0.2, EMA without bias correction (source § 2.1, § 3 step 2). Seeds: per-seed streams
+  [seed, stream, d] (problem 1, noise 2, basis 3, observation 4, sketch 5, allocation 6, Kalman 7).
+
+arms:
+  - name: U_kalman
+    what: "source § 3 step 1: x_{t+1} = a x_t + w, observed y = x + v with probability p; Kalman filter with known arrivals; q = r = 1, x_0 ~ N(0,1), P_0 = 1"
+    config: {a: [0.98, 1.02], p: [0, 0.01, 0.02, 0.04, 0.08, 0.16, 0.5, 1], T: 5000}
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
+    split: synthetic
+  - name: A_sketch
+    what: >-
+      setting A: with probability p, Y = S_t G (S_t r x d Haar orthonormal rows), Gtilde = d S_t^T Y / (p r)
+      (r = d: G / p); else Gtilde = 0 and only the decayed history moves W. Event-driven (exact per-step
+      recursion). Divergence tau = first checked step (arrivals, every 16 steps, T - 1) with loss non-finite or
+      > 1e4 L_0. Survival by T in {1250, 2500, 5000, 10000}.
+    config:
+      sigma: 0.01
+      T: 10000
+      r_over_d: [0.0625, 0.25, 1.0]
+      p: "p_c(r/d) * 2^(k/8), k = -4..4, p_c = {1/16: 0.38, 1/4: 0.113, 1: 0.067} (pilot_A2 centres)"
+      fit: "d in {64, 128, 256} x omega in {0, 1e-3}"
+      heldout_omega: "d 64, omega 3e-3"
+      heldout_d: "d 512, omega 0 (all r/d); d 1024, omega 0, r/d = 1 only (seeds 100-109)"
+      reference: "p = 1, r = d at every (d, omega) (seeds 100-104)"
+      negative: "p = 0, r = d at every (d, omega) (seeds 100-104): no learning, must not diverge"
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+    split: synthetic
+  - name: B_screen
+    what: >-
+      setting B (source § 2.1): V_t = (1 - beta) G_t + beta U_t M_{t-1}, M_t = U_t^T V_t; U refreshed every K
+      steps from the current G (Gaussian range finder, oversampling 8, QR, SVD of Q^T G, top r), transport
+      M <- U_new^T U_old M. Shadow full-momentum reference fed the same gradients (labels only).
+    config:
+      sigma: [0, 0.01]
+      rho: [0.0625, 0.125, 0.25, 0.5, 0.75]
+      K: [8, 32, 128]
+      T: 5000
+      fit: "d in {64, 128, 256} x omega in {0, 1e-3}, all sigma, rho, K"
+      heldout_omega: "d in {64, 128} x omega in {1e-4, 3e-3}, all sigma, rho, K"
+      heldout_d: "d 512 x omega in {0, 1e-3} x K 32 (all sigma, rho); d 1024 x omega 1e-3 x K 32 x rho in {1/16, 1/4, 1/2, 3/4}, T 2560"
+    seeds: "d 64/128: 100-109; d 256: 100-104; d 512: 100-102; d 1024: 100-101"
+    split: synthetic
+  - name: B_anchors
+    what: "full momentum (r = d) and no history (r = 0: V = (1 - beta) G) at every (d, omega, sigma) of B_screen; loss over the last 1000 steps"
+    seeds: as B_screen
+    split: synthetic
+  - name: B_eta
+    what: "d 64, omega in {0, 1e-3}, sigma, rho, K as B_screen and both anchors, eta in {0.05, 0.5} (source § 3: check that conclusions do not rest on one step size)"
+    seeds: [100, 101, 102, 103, 104]
+    split: synthetic
+  - name: B_fine
+    what: "omega 1e-3, K 32, sigma in {0, 0.01}, rho = 0.25 * 2^(k/4), k in {1, 2, 3, 5, 6}, d in {64, 128, 256, 512}: transition resolution for the layer-A test in setting B"
+    seeds: as B_screen
+    split: synthetic
+  - name: B_ext
+    what: >-
+      source § 3 boundary extension: for each stationary B_screen fit curve at d 64 (omega, sigma, K; excluding
+      omega 0 with sigma 0, which converges) that has a top bracket (rho_lo fails >= 50 %, rho_hi and all higher
+      rho pass), rerun rho_lo and rho_hi with 20 fresh seeds, T 20000, label window 256 (doubled).
+    seeds: [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219]
+    split: synthetic
+  - name: alloc
+    what: >-
+      reported, not gated (source § 2.2 controller, H-0030 controls random allocation and simple residual
+      threshold): 4 blocks d 64, omega_b (0, 1e-4, 1e-3, 3e-3), K 32, tiers r {4, 8, 16, 32}, budget sum r = 64;
+      policies uniform, random, residual (1-feature logistic on e_now, same calibration data), indicator; risk >
+      0.5 twice -> up request, < 0.1 four times -> down-eligible, cooldown 256 steps, requests by risk / added
+      rank, funded from spare budget then down-eligible blocks (lowest risk first), else rejected and logged.
+    config: {sigma: [0, 0.01], T: 5000}
+    seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
+    split: synthetic
+
+indicator:
+  features: >-
+    e_now (projection residual of G on the basis in use at step t0 - 1), e_4 (mean of e_now at the decision
+    points t0, t0-128, t0-256, t0-384), dsk (mean over [t0-128, t0) of 1 - cos of consecutive 16-dim
+    CountSketches of G, hash seed 2026), log2 K (decision points coincide with refreshes, so the basis age at a
+    decision is always 0; the interval carries the age), log2 rho (actual r/d)
+  model: >-
+    logistic, standardised features, 5 coefficients + unpenalised intercept, L2 lam in {1e-4, 1e-2, 1} on mean
+    log-loss by 5-fold CV grouped by seed mod 5 (ties -> larger lam); refit on all calibration windows; frozen
+  label: "window-mean update cosine vs the same-gradient full-momentum reference on [t0, t0 + 128) < 0.8 (source § 2.2)"
+  decision_points: "t0 = 512, 640, ... with t0 + L <= T"
+  calibration: B_screen fit cells (all windows)
+
+criteria:
+  G1: >-
+    held-out prediction by the frozen indicator, per group H_omega (B_screen heldout_omega) and H_d (heldout_d,
+    d 512 and 1024 pooled). pass: ROC-AUC >= 0.80 and ROC-AUC >= CV AUC - 0.05 and cell-level MAE <= 0.15
+    (cell = d, omega, sigma, r, K; MAE = mean over cells of |mean predicted risk - observed failure fraction|).
+    fail: ROC-AUC < 0.70 or cell MAE > 0.25. A group with failure rate outside [0.05, 0.95] is unresolved.
+    G1 = fail if any group fails; pass if both pass; else unresolved.
+  G2: >-
+    boundary stability (source § 3, § 6 "critical point moves with the window"): fraction of B_ext curves whose
+    bracket is kept (rho_lo failure fraction >= 0.5 and rho_hi < 0.5 at window 256, 20 seeds, T 20000).
+    pass >= 0.80; fail < 0.50; unresolved otherwise or with no bracketed curve.
+  layer_A: >-
+    pre-chosen FSS form logit P = (x_c - x) exp(lw) (T/2500)^a (d/128)^b + c against smooth logistic
+    (c0 + c1 x + c2 log2(T/2500) + c3 log2(d/128)) and natural cubic spline in x (4 knots on the fit range) +
+    log2 T + log2 d; maximum likelihood (binomial deviance, P clipped to [1e-6, 1 - 1e-6]); held-out deviance per
+    trial. FSS wins iff dev_FSS <= 0.9 x best smooth AND the seed-cluster bootstrap (1000) 95 % CI of the
+    difference is < 0; a family whose best smooth deviance is < 0.05 is unresolved (no visible width).
+    Setting A: x = log2 p, families r/d in {1/16, 1/4, 1}; rows = (seed, T) survival; fit = tag fit (d <= 256,
+    omega 0 and 1e-3), held out = d 512 and 1024 (omega 0). Layer A holds in setting A iff FSS wins (resolved) in
+    >= 2 of 3 families. Setting B: x = log2 rho, families sigma in {0, 0.01} at omega 1e-3, K 32 (B_fine +
+    B_screen); rows = (cell, seed) window counts at L 128; no T term; fit d <= 256, held out d 512 (B_fine +
+    B_screen) and d 1024 (B_screen). Layer A holds
+    in setting B iff FSS wins (resolved) in both families.
+  U_gate: >-
+    code check: U1 mean err^2 / mean P in [0.8, 1.25] over t >= 1000 where E[P^2] is finite (a 0.98 with p > 0;
+    a 1.02 with p >= 0.16); U2 p = 1: mean P over [T/2, T) equals the Riccati fixed point (rel. err < 1e-6);
+    U3 p = 0: P_T equals the closed form a^{2T}(P_0 + c) - c, c = q/(a^2 - 1) (rel. err < 1e-8).
+  check_code: U_gate fails, or a non-finite value in the gated B traces (fit, held-out, extension cells), or an
+    A reference run (p = 1, r = d) diverges
+  verdict: >-
+    check_code if check_code; challenged if G1 fail or G2 fail; supported if G1 pass and G2 pass (engineering
+    layer); else inconclusive. The layer-A outcome (per setting) qualifies the claim: layer A in setting B ->
+    a sharp, finite-size-supported history-budget transition; only in setting A -> a sharp threshold exists for
+    intermittent observation but not for history compression; neither -> engineering layer only.
+  reported_not_gated: >-
+    per-subgroup held-out metrics (omega 1e-4 / 3e-3, d 512 / 1024, sigma); residual-only and e_4-only models
+    (P1's comparator) on the same held-out groups; relative-update-error label (> 0.632) variant; indicator on
+    eta 0.05 / 0.5 windows; window doubling inside the screen (rho_50 at L 128 vs 256); loss ratios vs full
+    momentum at eta 0.2 and best of eta {0.05, 0.2, 0.5} at d 64; setting-A p_50 per (d, r/d, omega, T), the
+    setting-A boundary logistic (log2 p, log2 r/d) on held-out cells, negative-control loss ratio; U Hill tail
+    index vs alpha = ln(1/(1-p)) / (2 ln a) and fraction of P > 100; allocation arm.
+
+metrics:
+  B: "per window: features at t0, fail (cos < 0.8), fail_rel (relerr > 0.632), cos_w, rel_w; per run: loss over the last 1000 steps, mean cos/hcos/res after step 512"
+  A: "per seed: tau, arrivals, mean checked loss over the last 1000 steps (survivors)"
