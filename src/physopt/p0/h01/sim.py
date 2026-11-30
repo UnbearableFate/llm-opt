@@ -7,7 +7,10 @@ R(t) rotates a fixed random 2-D plane by omega * t, so the optimal expert map W_
 is never T_e h. Population excess of expert e: ||W_e - W_e*(t)||_F^2 / D_OUT (E[h h^T] = I).
 
 Arrival: 64 samples per step. uniform: 16 to each expert (rows 16e .. 16e + 15 of the step's draw); burstB: expert
-(t // B) mod 4 receives all 64. Every 4B-step cycle gives each expert the same exposure.
+(t // B) mod 4 receives all 64; skewB: the hot expert (t // B) mod 4 receives 40 (rows 0..39) and the other three 8
+each (rows 40.., in expert order), so every expert is active on every step with n in {40, 8} (the routing where the
+global 1/N and conditional 1/n_e gradient normalizations differ on active updates). Every 4B-step cycle gives each
+expert the same exposure.
 
 Expert state (§ 2): m (first moment), c (scalar evidence mass), v (AdamW second moment), a (active-step count);
 W starts at 0. Per step, in order:
@@ -23,6 +26,8 @@ W starts at 0. Per step, in order:
     7. a += 1; v = beta2 v + (1 - beta2) g^2.
     8. m_hat = m / c; v_hat = v / (1 - beta2^a).
     9. W = (1 - lr wd) W - lr * phi * m_hat / (sqrt(v_hat) + eps).
+    10. a run whose new W, m, v or c has a non-finite value stops: it keeps its last finite state (returned in
+        `failures`), its step is recorded in fail_step, its metrics are NaN; the other runs continue.
 phi = 1, except: Excitation Phi_PS (gamma 1: max(1, u_e / mean_e u), u_e = n_e / N; arXiv 2602.21798 eq. 7) on the
 update; or the per-expert update norm of a lockstep partner run (magnitude matching: ||u_partner|| / ||u_self||).
 
@@ -57,6 +62,8 @@ WD = 0.0
 CHUNK = 256  # data are drawn per seed in chunks of CHUNK steps: X (CHUNK, N, D_IN), then eps (CHUNK, N, D_OUT)
 MC_SAMPLES = 4096  # independent-sample final MSE
 ARRIVALS = ("uniform", "burst4", "burst16", "burst64")
+SKEW = "skew64"
+SKEW_HOT, SKEW_COLD = 40, 8
 OMEGAS = (0.0, 0.002, 0.01)
 SIGMAS = (0.0, 0.1)
 GNORMS = ("global", "cond")
@@ -66,14 +73,18 @@ GNORMS = ("global", "cond")
 class Cell:
     omega: float  # rotation angle per step
     sigma: float  # label noise std
-    arrival: str  # uniform | burst4 | burst16 | burst64
+    arrival: str  # uniform | burst4 | burst16 | burst64 | skew64
     gnorm: str = (
         "global"  # global: 1/N; cond: 1/n_e (conditional mean gradient, magnitude independent of n)
     )
 
     @property
+    def kind(self) -> str:
+        return "uniform" if self.arrival == "uniform" else self.arrival.rstrip("0123456789")
+
+    @property
     def block(self) -> int:
-        return 0 if self.arrival == "uniform" else int(self.arrival.removeprefix("burst"))
+        return 0 if self.arrival == "uniform" else int(self.arrival.removeprefix(self.kind))
 
     @property
     def key(self) -> str:
@@ -124,21 +135,31 @@ def rotation(task: Task, angle: float) -> np.ndarray:
     return np.eye(D_IN) + (math.cos(angle) - 1.0) * task.puv + math.sin(angle) * task.auv
 
 
-def routing(arrival: str, t: int) -> np.ndarray:
-    """n_e at step t (int array of length E)."""
-    n = np.zeros(E, dtype=np.int64)
-    if arrival == "uniform":
-        n[:] = N // E
-    else:
-        n[(t // int(arrival.removeprefix("burst"))) % E] = N
-    return n
-
-
 def routed_rows(arrival: str, t: int) -> dict[int, slice]:
+    """Rows of the step's 64-sample draw that each active expert receives."""
     if arrival == "uniform":
         q = N // E
         return {e: slice(q * e, q * (e + 1)) for e in range(E)}
-    return {(t // int(arrival.removeprefix("burst"))) % E: slice(0, N)}
+    if arrival.startswith("burst"):
+        return {(t // int(arrival.removeprefix("burst"))) % E: slice(0, N)}
+    assert arrival.startswith("skew"), arrival
+    hot = (t // int(arrival.removeprefix("skew"))) % E
+    rows = {hot: slice(0, SKEW_HOT)}
+    start = SKEW_HOT
+    for e in range(E):
+        if e != hot:
+            rows[e] = slice(start, start + SKEW_COLD)
+            start += SKEW_COLD
+    assert start == N
+    return rows
+
+
+def routing(arrival: str, t: int) -> np.ndarray:
+    """n_e at step t (int array of length E)."""
+    n = np.zeros(E, dtype=np.int64)
+    for e, sl in routed_rows(arrival, t).items():
+        n[e] = sl.stop - sl.start
+    return n
 
 
 def probe_z(task: Task, R: np.ndarray) -> np.ndarray:
@@ -248,6 +269,8 @@ def simulate(
     r_n = 0
     d_sum = np.zeros(S)
     fail_step = np.full((S, Rn), -1, dtype=np.int64)
+    fail_what: dict[tuple[int, int], list[str]] = {}
+    alive = np.ones((S, Rn), dtype=bool)
     clip_hits = np.zeros((S, Rn))
 
     def rot_all(angle: float) -> np.ndarray:
@@ -312,31 +335,33 @@ def simulate(
             r_sum += r.mean(-1)
             r_n += 1
 
-        # ---- 4. evidence decay / injection
+        # ---- 4. evidence decay / injection (new state; committed below for live runs with finite values)
         active = n > 0  # (E,)
         br = b * r
-        m *= br[..., None, None]
-        c *= br
-        m[:, :, active] += w[:, :, active, None, None] * g[:, :, active]
-        c[:, :, active] += w[:, :, active]
+        m_new = m * br[..., None, None]
+        c_new = c * br
+        m_new[:, :, active] += w[:, :, active, None, None] * g[:, :, active]
+        c_new[:, :, active] += w[:, :, active]
 
         # ---- 6. evidence floor
-        tiny = (c < C_MIN) & active[None, None, :]
+        tiny = (c_new < C_MIN) & active[None, None, :]
         if tiny.any():
-            m[tiny] = 0.0
-            c[tiny] = 0.0
+            m_new[tiny] = 0.0
+            c_new[tiny] = 0.0
         upd_ok = active[None, None, :] & ~tiny  # (S, R, E)
 
         # ---- 7-8. second moment and update direction (active experts only)
         ae = np.flatnonzero(active)
-        a[:, :, ae] += upd_ok[:, :, ae]
+        a_new = a.copy()
+        a_new[:, :, ae] += upd_ok[:, :, ae]
         va = v[:, :, ae]
         ga = g[:, :, ae]
         ok_a = upd_ok[:, :, ae][..., None, None]
-        v[:, :, ae] = np.where(ok_a, BETA2 * va + (1.0 - BETA2) * ga**2, va)
-        aa = np.maximum(a[:, :, ae], 1)
-        mhat = m[:, :, ae] / np.maximum(c[:, :, ae], C_MIN)[..., None, None]
-        vhat = v[:, :, ae] / (1.0 - BETA2**aa)[..., None, None]
+        v_new = v.copy()
+        v_new[:, :, ae] = np.where(ok_a, BETA2 * va + (1.0 - BETA2) * ga**2, va)
+        aa = np.maximum(a_new[:, :, ae], 1)
+        mhat = m_new[:, :, ae] / np.maximum(c_new[:, :, ae], C_MIN)[..., None, None]
+        vhat = v_new[:, :, ae] / (1.0 - BETA2**aa)[..., None, None]
         u = mhat / (np.sqrt(vhat) + EPS)  # (S, R, nA, O, I)
 
         # ---- 9. modifiers and parameter update
@@ -351,16 +376,38 @@ def simulate(
             phi = np.where(has_mag[None, :, None], partner / np.maximum(un, 1e-300), phi)
         step = lr[..., None, None] * phi[..., None, None] * u
         step = np.where(ok_a, step, 0.0)
-        W[:, :, ae] = (1.0 - lr[..., None, None] * WD) * W[:, :, ae] - step
+        W_new = W.copy()
+        W_new[:, :, ae] = (1.0 - lr[..., None, None] * WD) * W[:, :, ae] - step
         if t >= warm:
             rms = np.sqrt((step**2).mean(axis=(-2, -1)))  # (S, R, nA)
             upd_acc += rms.sum(-1)
             upd_n += len(ae)
             upd_ph[:, :, ph] += rms.mean(-1)
 
-        bad = ~np.isfinite(W).all(axis=(-3, -2, -1)) & (fail_step < 0)
-        if bad.any():
-            fail_step[bad] = t
+        # ---- 10. non-finite values stop that run with its last finite state
+        fin = {
+            "W": np.isfinite(W_new).all(axis=(-3, -2, -1)),
+            "m": np.isfinite(m_new).all(axis=(-3, -2, -1)),
+            "v": np.isfinite(v_new).all(axis=(-3, -2, -1)),
+            "c": np.isfinite(c_new).all(axis=-1),
+        }
+        ok = fin["W"] & fin["m"] & fin["v"] & fin["c"]
+        newly = alive & ~ok
+        if newly.any():
+            fail_step[newly] = t
+            for si, ri in zip(*np.nonzero(newly)):
+                fail_what[(int(si), int(ri))] = [k for k, f in fin.items() if not f[si, ri]]
+            alive &= ok
+        if alive.all():
+            W, m, v, c, a = W_new, m_new, v_new, c_new, a_new
+        else:
+            k5 = alive[..., None, None, None]
+            k3 = alive[..., None]
+            W = np.where(k5, W_new, W)
+            m = np.where(k5, m_new, m)
+            v = np.where(k5, v_new, v)
+            c = np.where(k3, c_new, c)
+            a = np.where(k3, a_new, a)
 
     Rend = rot_all(cell.omega * (steps - 1))
     Wstar = np.matmul(T, Rend.swapaxes(-1, -2)[:, None])
@@ -370,17 +417,31 @@ def simulate(
     )
     nwin = steps - warm
     n_last = routing(cell.arrival, steps - 1)
+    dead = ~alive
+    failures = [
+        {"seed": seeds[si], "seed_index": si, "run": ri, "label": runs[ri].label, "step": int(fail_step[si, ri]),
+         "nonfinite": fail_what[(si, ri)], "W": W[si, ri].copy(), "m": m[si, ri].copy(), "v": v[si, ri].copy(),
+         "c": c[si, ri].copy(), "a": a[si, ri].copy()}
+        for si, ri in ((int(i), int(j)) for i, j in zip(*np.nonzero(dead)))
+    ]  # fmt: skip
+
+    def nan_dead(x: np.ndarray) -> np.ndarray:
+        x = np.array(x, dtype=float)
+        x[dead] = np.nan
+        return x
+
     return {
-        "cel": cel / nwin,
-        "fe_r": (fe_e * (n_last / N)[None, None]).sum(-1),
-        "fe_all": fe_e.mean(-1),
-        "fe_expert": fe_e,
-        "mse_mc": mse,
-        "rec": rec / np.maximum(rec_n, 1),
-        "upd_phase": upd_ph / np.maximum(rec_n, 1),
-        "upd_rms": upd_acc / max(upd_n, 1),
+        "cel": nan_dead(cel / nwin),
+        "fe_r": nan_dead((fe_e * (n_last / N)[None, None]).sum(-1)),
+        "fe_all": nan_dead(fe_e.mean(-1)),
+        "fe_expert": nan_dead(fe_e),
+        "mse_mc": nan_dead(mse),
+        "rec": nan_dead(rec / np.maximum(rec_n, 1)),
+        "upd_phase": nan_dead(upd_ph / np.maximum(rec_n, 1)),
+        "upd_rms": nan_dead(upd_acc / max(upd_n, 1)),
         "r_mean": r_sum / max(r_n, 1),
         "d_mean": d_sum / max(r_n, 1),
         "clip_frac": clip_hits / steps,
         "fail_step": fail_step,
+        "failures": failures,
     }

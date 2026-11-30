@@ -7,16 +7,17 @@ command: "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 uv run --fr
 system: >-
   Per seed: x ~ N(0, I_16); 4 experts, y = T_e x + sigma eps (T_e 4x16, entries N(0, 1/16)); expert input h = R(t) x,
   R(t) rotates a fixed random 2-D plane by omega per step; optimum W_e*(t) = T_e R(t)^T. 64 samples per step:
-  uniform = 16 per expert; burstB = expert (t div B) mod 4 gets all 64. 4096 steps, W0 = 0. Update order and
+  uniform = 16 per expert; burstB = expert (t div B) mod 4 gets all 64; skew64 = hot expert (t div 64) mod 4 gets
+  40, the other three 8 each (every expert active, n in {40, 8}). 4096 steps, W0 = 0. Update order and
   constants of docs/start/H01 § 2 (src/physopt/p0/h01/sim.py docstring): global-N gradient (cond: 1/n_e), global
   clip 1, probe every 32 steps (32 fixed inputs per expert, fixed 32-dim projection), beta_ref 0.9, tau = nbar /
   -log beta_ref (nbar 16), r = max(0.1, exp(-lam D)), beta2 0.95, eps 1e-8, wd 0, zero-token rule. All runs of a cell
-  read the same data stream (paired per seed).
+  read the same data stream (paired per seed). A run with a non-finite W, m, v or c stops with its last finite
+  state saved (OUT/<stage>/<cell>_failures.npz); its metrics are NaN and the other runs continue.
 grid:
-  omega: [0.0, 0.002, 0.01]
-  sigma: [0.0, 0.1]
-  arrival: [uniform, burst4, burst16, burst64]
-  gnorm: [global, cond]
+  main_cells: "omega [0, 0.002, 0.01] x sigma [0, 0.1] x arrival [uniform, burst4, burst16, burst64], gnorm global (24)"
+  skew_cells: "omega [0.002, 0.01] x sigma [0, 0.1] x arrival skew64 x gnorm [global (1/N), cond (1/n_e)] (8)"
+  cond_note: "in burst cells n_e is 0 or N, so cond == global bit-identically (semantic test); cond is run only in skew cells"
   lr: "2.5e-4 * sqrt(2)^k, k = 0..20 (2.5e-4 .. 0.256)"
   lambda: [3, 10, 30, 100, 300, 1000]
 arms:
@@ -67,8 +68,8 @@ arms:
     config: {clock: sample, lam: "lambda*", dsrc: const, dconst_omega: 0.01, lr: "dev-selected per cell"}
 tuning:
   seeds: [1000, 1001, 1002, 1003, 1004]
-  lr: "per (cell, arm): min dev mean log CEL over the lr grid (C arms and D/SD at lambda*)"
-  lambda: "one lambda* per gnorm: min over the grid of the mean over the 12 P cells of SD's dev mean log CEL at its per-cell best lr"
+  lr: "per (cell, arm): min dev mean log CEL over the lr grid (C arms and D/SD at lambda*); a candidate with any failed or non-finite dev seed is excluded; no valid candidate = tuning failure (recorded; the gated value is NaN -> check_code)"
+  lambda: "one lambda* for all cells: min over the grid of the mean over the 12 P cells of SD's dev mean log CEL at its per-cell best valid lr"
   eval: "lambda* only, every lr (sensitivity); gated values read at the dev-selected lr; selections at a grid end are listed as edge"
 metrics:
   CEL: "primary: mean over steps 1024-4095 of the routed (online) excess sum_e (n_e / N) ||W_e - W_e*(t)||_F^2 / 4 before the update"
@@ -77,15 +78,16 @@ metrics:
   statistic: "paired per seed: ratio = exp(mean over seeds of log(M_SD / M_X)) (pooled: log ratios first averaged over cells per seed); 95 % Student-t interval, df 19; cell class advantage (ratio <= 0.95 and hi < 1), harm (lo > 1), no_benefit (lo > 0.95), imprecise"
 criteria:
   P: "the 12 burst cells with omega > 0 (gnorm global)"
-  G0: "omega 0: every probe D = 0 and SD == S, D == F bit-identical at every lr; uniform: S/F and SD/D relative difference < 1e-6, U == F; gated series finite (else check_code)"
-  G1: "omega 0 (8 cells): C_lo and C_hi vs S pooled CEL hi >= 1, and no omega-0 cell where a C arm is advantage"
+  G0: "omega 0: every probe D = 0 and SD == S, D == F bit-identical at every lr; uniform: S/F and SD/D relative difference < 1e-6, U == F; no tuning failure; gated series (main: F, S, U, SD, H, and C at omega 0; skew: S, SD) finite with no failed seed (else check_code)"
+  G1: "omega 0 (8 cells), C_lo and C_hi vs S on CEL. pass: both pooled lo > 0.95 (a >= 5 % benefit excluded) and no omega-0 cell where a C arm is advantage; fail: a pooled ratio <= 0.95 with hi < 1; else imprecise"
   G2: "over P: SD vs S pooled CEL ratio <= 0.95 and hi < 1; pooled FE_r hi < 1"
-  G3: "over P: SD vs U pooled CEL hi < 1"
-  G4: "cond variant (own tuning): SD vs S pooled CEL over its P ratio <= 0.95 and hi < 1"
-  STEP: "G2's CEL part holds and phi = mean ell(H vs S) / mean ell(SD vs S) (pooled over P, CEL) >= 0.5 (bootstrap CI reported)"
+  G3: "over P: SD vs U pooled CEL hi < 1 and pooled FE_r hi < 1"
+  G4: "skew cells: per seed delta = mean over the 4 cond cells of log(CEL_SD / CEL_S) - the same over the 4 global cells; pass iff the 95 % t-interval of mean delta lies within +-0.0513 (= -log 0.95)"
+  STEP: "defined when G2's CEL part holds: per seed q = log(CEL_S / CEL_H) - 0.5 log(CEL_S / CEL_SD), pooled over P; yes (H reproduces more than half of SD's log gain): q lo > 0; no: q hi < 0; else unclear. phi = mean gain(H) / mean gain(SD) with a bootstrap interval is reported"
   NOGAIN: "SD vs S pooled CEL lo > 0.95"
   DOMINATED: "SD vs U pooled CEL lo > 1"
-  verdict: "check_code if not G0; challenged if STEP or not G1 or NOGAIN or DOMINATED (each named); supported if G1 and G2 and G3 and G4; else inconclusive. Scope: P cell classes are stated with the verdict; a gain confined to some arrivals narrows the claim to them"
-  reported_not_gated: "S1 uniform-drift SD vs S and by arrival / omega; S2 Hp share; S3 recovery curves; S4 SD vs S at a shared lr; S5 dev lambda curve; S6 D vs F, F vs S, SD vs F, H vs S, Hp vs S, SD vs H; S7 FE_all, MC MSE; S8 cond tables"
+  verdict: "check_code if not G0; challenged if STEP yes or G1 fail or NOGAIN or DOMINATED (each named); supported if G1 pass and G2 and G3 and G4 and STEP no; else inconclusive (named: G1 imprecise, G2 parts, G3, G4, STEP unclear). Scope: P cell classes are stated with the verdict; a gain confined to some arrivals narrows the claim to them"
+  reported_not_gated: "S1 uniform-drift SD vs S and by arrival / omega; S2 H and Hp shares (pooled and on the SD-advantage cells); S3 recovery curves; S4 SD vs S at a shared lr; S5 dev lambda curve; S6 D vs F, F vs S, SD vs F, H vs S, Hp vs S, SD vs H; S7 FE_all, MC MSE; S8 skew tables (SD, F, D, U vs S, both normalizations)"
+estimate: "about 1.2 CPU hours (measured per cell: uniform dev/eval 1.9/2.5 min, skew 0.8/1.7, burst64 eval 0.9); about 20-25 min wall with 4 workers"
 stop_when: "the all command finished once (one retry in a fresh OUT for an infrastructure failure)"
-output: "fresh OUT under /home/yu/workspace/llm-opt-runs while running; copy summary.json, summary.md, selection.json, per_cell.csv, recovery.csv, dev_meta.json, eval_meta.json to research/work/T-0030/h01_p0/ (the per-cell npz stay under OUT)"
+output: "fresh OUT under /home/yu/workspace/llm-opt-runs while running; copy summary.json, summary.md, selection.json, per_cell.csv, recovery.csv, dev_meta.json, eval_meta.json to research/work/T-0030/h01_p0/ (the per-cell npz and any *_failures.npz stay under OUT)"

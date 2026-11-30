@@ -33,9 +33,9 @@ def test_rotation_is_orthogonal_and_acts_in_the_plane():
     assert np.allclose(np.sort(w)[-2:], 1.0) and np.allclose(np.sort(w)[:-2], 0.0, atol=1e-12)
 
 
-@pytest.mark.parametrize("arrival", M.ARRIVALS)
+@pytest.mark.parametrize("arrival", (*M.ARRIVALS, M.SKEW))
 def test_routing_gives_equal_exposure_per_cycle(arrival):
-    blk = 1 if arrival == "uniform" else int(arrival.removeprefix("burst"))
+    blk = max(M.Cell(0.0, 0.0, arrival).block, 1)
     tot = np.zeros(M.E, dtype=int)
     for t in range(4 * blk):
         n = M.routing(arrival, t)
@@ -50,6 +50,15 @@ def test_routing_gives_equal_exposure_per_cycle(arrival):
     # over the whole run every expert sees the same number of samples in every arrival
     full = sum(M.routing(arrival, t) for t in range(M.STEPS))
     assert (full == M.N * M.STEPS // M.E).all()
+
+
+def test_skew_routing_varies_n_on_active_updates():
+    ns = {tuple(M.routing(M.SKEW, t)) for t in range(256)}
+    assert all(min(n) == M.SKEW_COLD and max(n) == M.SKEW_HOT for n in ns) and len(ns) == 4
+    rows = M.routed_rows(M.SKEW, 70)  # hot expert 1
+    assert rows[1] == slice(0, 40) and rows[0] == slice(40, 48) and rows[2] == slice(48, 56)
+    assert M.Cell(0.01, 0.1, M.SKEW).kind == "skew" and M.Cell(0.01, 0.1, M.SKEW).block == 64
+    assert M.Cell(0.01, 0.1, "burst16").kind == "burst" and M.Cell(0.01, 0.1, "uniform").block == 0
 
 
 def test_data_stream_is_deterministic_and_chunked():
@@ -195,6 +204,8 @@ def _runs(lam=30.0, lr=0.05):
         M.Cell(0.01, 0.1, "burst4", "cond"),
         M.Cell(0.002, 0.0, "uniform", "global"),
         M.Cell(0.0, 0.1, "burst64", "global"),
+        M.Cell(0.01, 0.1, M.SKEW, "global"),
+        M.Cell(0.01, 0.0, M.SKEW, "cond"),
     ],
     ids=lambda c: c.key,
 )
@@ -211,6 +222,40 @@ def test_vectorized_simulator_matches_literal_reference(cell):
 
 
 # ----------------------------------------------------------------------------- properties of the arms
+
+
+def test_cond_equals_global_in_burst_arrival_and_differs_in_skew():
+    runs = _runs()
+    for arr in ("burst4", "burst64"):
+        zg = M.simulate(M.Cell(0.01, 0.1, arr, "global"), runs, [1], steps=150, warm=10)
+        zc = M.simulate(M.Cell(0.01, 0.1, arr, "cond"), runs, [1], steps=150, warm=10)
+        for k in ("cel", "fe_expert", "upd_rms"):
+            np.testing.assert_array_equal(zg[k], zc[k])
+    zg = M.simulate(M.Cell(0.01, 0.1, M.SKEW, "global"), runs, [1], steps=150, warm=10)
+    zc = M.simulate(M.Cell(0.01, 0.1, M.SKEW, "cond"), runs, [1], steps=150, warm=10)
+    assert not np.allclose(zg["cel"], zc["cel"], rtol=1e-6)
+
+
+def test_nonfinite_run_stops_with_its_last_finite_state_and_others_continue():
+    good = [M.Run("sample", 30.0, 0.02, label="SD"), M.Run("sample", 0.0, 0.02, label="S")]
+    bad = M.Run("sample", 0.0, float("inf"), label="boom")
+    cell = M.Cell(0.01, 0.1, "burst16")
+    ref = M.simulate(cell, good, [3, 4], steps=120, warm=10)
+    z = M.simulate(cell, [good[0], bad, good[1]], [3, 4], steps=120, warm=10)
+    assert (z["fail_step"][:, 1] == 0).all() and (z["fail_step"][:, [0, 2]] < 0).all()
+    for k in ("cel", "fe_r", "fe_all", "mse_mc", "upd_rms"):
+        assert np.isnan(z[k][:, 1]).all()
+        np.testing.assert_array_equal(z[k][:, [0, 2]], ref[k])
+    assert len(z["failures"]) == 2
+    f = z["failures"][0]
+    assert f["label"] == "boom" and f["step"] == 0 and "W" in f["nonfinite"]
+    # stopped before its first update was committed: the saved state is the initial (finite) state
+    assert (
+        np.isfinite(f["W"]).all()
+        and (f["W"] == 0).all()
+        and (f["c"] == 0).all()
+        and (f["a"] == 0).all()
+    )
 
 
 def test_zero_token_experts_never_move():
@@ -320,7 +365,11 @@ def test_run_lists_and_lockstep_partners():
     assert set(RN.DEV_SEEDS).isdisjoint(RN.EVAL_SEEDS) and not {900, 901, 902} & (
         set(RN.DEV_SEEDS) | set(RN.EVAL_SEEDS)
     )
-    assert len(RN.p_cells("global")) == 12 and len(RN.zero_cells("global")) == 8
+    assert len(RN.p_cells()) == 12 and len(RN.zero_cells()) == 8
+    assert len(RN.skew_cells("global")) == 4 and len(RN.skew_cells("cond")) == 4
+    assert len(RN.all_cells()) == 32 and all(
+        c.gnorm == "global" for c in RN.all_cells() if c.kind != "skew"
+    )
 
 
 def test_t_critical_value():
@@ -337,17 +386,24 @@ def test_cell_classes():
     assert RN.cell_class(float("nan"), 0.9, 1.0) == "nonfinite"
 
 
-def _fake_eval(root, factors: dict, cfactors: dict | None = None, noise=0.02, sub="x"):
-    """Write eval npz files where arm X's CEL / FE_r = S's x factors[X] (per seed lognormal noise)."""
+def _fake_eval(
+    root, factors: dict, sub="x", cfactors=None, cond=None, fe=None, arm_noise=None, noise=0.02
+):
+    """Eval npz files where arm X's metric = S's x factor (per-seed lognormal noise).
+
+    factors: arm -> factor in the P cells and the skew cells; cond: overrides in the cond skew cells; fe: overrides
+    for fe_r in P; cfactors: C arms in the omega-0 cells; arm_noise: per-arm noise sd. Identities hold exactly.
+    """
     out = root / sub
     (out / "eval").mkdir(parents=True)
     rng = np.random.default_rng(0)
     nS = len(RN.EVAL_SEEDS)
     sel = {
-        "lam": {"global": 100.0, "cond": 100.0},
+        "lam": 100.0,
         "lr_index": {},
         "lam_curve": {},
         "edge": [],
+        "tuning_failures": [],
         "lrs": list(RN.LRS),
     }
     for c in RN.all_cells():
@@ -359,15 +415,20 @@ def _fake_eval(root, factors: dict, cfactors: dict | None = None, noise=0.02, su
             x = base.copy()
             for j, a in enumerate(arms):
                 f = 1.0
-                if c.omega > 0 and c.block > 0:
+                if c.omega > 0 and c.kind != "uniform":
                     f = factors.get(a, 1.0)
+                    if c.kind == "skew" and c.gnorm == "cond" and cond and a in cond:
+                        f = cond[a]
+                    if c.kind == "burst" and k == "fe_r" and fe and a in fe:
+                        f = fe[a]
                 if c.omega == 0 and cfactors and a in cfactors:
                     f = cfactors[a]
-                x[:, j] *= f * np.exp(rng.normal(0, noise, nS))
-            if c.omega == 0:  # identities hold exactly
+                sd = (arm_noise or {}).get(a, noise)
+                x[:, j] *= f * np.exp(rng.normal(0, sd, nS))
+            if c.omega == 0:
                 for a, b in (("SD", "S"), ("D", "F"), ("U", "F")):
                     x[:, arms == a] = x[:, arms == b]
-            if c.block == 0:
+            if c.kind == "uniform":
                 for a, b in (("S", "F"), ("SD", "D"), ("U", "F")):
                     x[:, arms == a] = x[:, arms == b]
             arrs[k] = x
@@ -393,42 +454,96 @@ def test_decision_supported_when_gain_is_direction(tmp_path):
     tab = _fake_eval(tmp_path, {"SD": 0.8, "H": 1.0, "Hp": 0.8, "U": 1.0, "F": 1.0, "D": 1.0})
     cr = RN.criteria(tab)
     assert cr["G0"]["pass"], cr["G0"]
-    assert cr["G1"]["pass"] and cr["G2"]["pass"] and cr["G3"]["pass"] and cr["G4"]["pass"]
-    assert not cr["STEP"]["flag"] and abs(cr["STEP"]["H_share"]["phi"]) < 0.2
+    assert (
+        cr["G1"]["state"] == "pass" and cr["G2"]["pass"] and cr["G3"]["pass"] and cr["G4"]["pass"]
+    )
+    assert cr["STEP"]["state"] == "no" and abs(cr["STEP"]["H_share"]["phi"]) < 0.2
     assert cr["status"] == "supported"
 
 
 def test_decision_challenged_when_magnitude_explains(tmp_path):
     tab = _fake_eval(tmp_path, {"SD": 0.8, "H": 0.85, "U": 1.0})
     cr = RN.criteria(tab)
-    assert cr["STEP"]["flag"] and cr["status"] == "challenged"
+    assert cr["STEP"]["state"] == "yes" and cr["status"] == "challenged"
     assert any("STEP" in r for r in cr["reasons"])
 
 
-def test_decision_challenged_without_gain_or_when_forced_discount_helps(tmp_path):
-    tab = _fake_eval(tmp_path, {"SD": 1.0}, sub="a")
+def test_decision_step_boundary_overlap_is_inconclusive(tmp_path):
+    tab = _fake_eval(
+        tmp_path, {"SD": 0.8, "H": math.sqrt(0.8), "U": 1.0}
+    )  # H reproduces exactly half
     cr = RN.criteria(tab)
+    assert cr["STEP"]["state"] == "unclear" and cr["status"] == "inconclusive"
+    assert abs(cr["STEP"]["H_share"]["phi"] - 0.5) < 0.1
+
+
+def test_decision_challenged_without_gain_or_when_forced_discount_helps(tmp_path):
+    cr = RN.criteria(_fake_eval(tmp_path, {"SD": 1.0}, sub="a"))
     assert cr["NOGAIN"]["flag"] and cr["status"] == "challenged"
-    tab2 = _fake_eval(tmp_path, {"SD": 0.8}, {"C_lo": 0.9}, sub="b")
-    cr2 = RN.criteria(tab2)
-    assert not cr2["G1"]["pass"] and cr2["status"] == "challenged"
+    cr2 = RN.criteria(_fake_eval(tmp_path, {"SD": 0.8}, sub="b", cfactors={"C_lo": 0.9}))
+    assert cr2["G1"]["state"] == "fail" and cr2["status"] == "challenged"
+
+
+def test_decision_imprecise_null_is_not_a_pass(tmp_path):
+    tab = _fake_eval(tmp_path, {"SD": 0.8, "H": 1.0, "U": 1.0}, cfactors={"C_lo": 0.97},
+                     arm_noise={"C_lo": 0.6, "C_hi": 0.6})  # fmt: skip
+    cr = RN.criteria(tab)
+    assert cr["G1"]["state"] == "imprecise" and cr["status"] == "inconclusive"
+    assert cr["G1"]["pooled"]["C_lo"]["lo"] < RN.BENEFIT
 
 
 def test_decision_inconclusive_when_only_cel_improves(tmp_path):
-    tab = _fake_eval(tmp_path, {"SD": 0.8, "H": 1.0, "U": 1.0})
-    # remove the FE_r gain: overwrite SD's fe_r with S's in every P cell
-    for c in RN.p_cells("global"):
-        z = tab.z[c.key]
-        z["fe_r"][:, z["arm"] == "SD"] = z["fe_r"][:, z["arm"] == "S"]
-    cr = RN.criteria(tab)
+    cr = RN.criteria(_fake_eval(tmp_path, {"SD": 0.8, "H": 1.0, "U": 1.0}, fe={"SD": 1.0}))
     assert cr["G2"]["cel_pass"] and not cr["G2"]["fe_pass"] and cr["status"] == "inconclusive"
+
+
+def test_decision_g3_needs_final_mse_against_u(tmp_path):
+    cr = RN.criteria(_fake_eval(tmp_path, {"SD": 0.8, "H": 1.0, "U": 1.0}, fe={"U": 0.7}))
+    assert cr["G2"]["pass"] and not cr["G3"]["pass"] and cr["status"] == "inconclusive"
+
+
+def test_decision_g4_fails_when_the_gain_depends_on_normalization(tmp_path):
+    cr = RN.criteria(_fake_eval(tmp_path, {"SD": 0.8, "H": 1.0, "U": 1.0}, cond={"SD": 1.0}))
+    assert not cr["G4"]["pass"] and cr["G4"]["delta"] > RN.EQUIV and cr["status"] == "inconclusive"
 
 
 def test_decision_check_code_on_broken_identity(tmp_path):
     tab = _fake_eval(tmp_path, {"SD": 0.8})
-    z = tab.z[RN.zero_cells("global")[0].key]
+    z = tab.z[RN.zero_cells()[0].key]
     z["cel"][:, z["arm"] == "SD"] *= 1.01
     assert RN.criteria(tab)["status"] == "check_code"
+
+
+def test_selection_skips_failed_candidates_and_records_tuning_failures(tmp_path, monkeypatch):
+    monkeypatch.setattr(RN, "LRS", (0.01, 0.02, 0.04))
+    monkeypatch.setattr(RN, "LAMS", (10.0, 100.0))
+    (tmp_path / "dev").mkdir()
+    rng = np.random.default_rng(1)
+    for c in RN.all_cells():
+        runs, meta = RN.dev_runs(c)
+        arms = np.array([m["arm"] for m in meta])
+        lams = np.array([m["lam"] for m in meta])
+        lri = np.array([m["lr_index"] for m in meta])
+        cel = np.exp(rng.normal(0, 0.01, (5, len(runs)))) * (1 + lri)[None]  # lr index 0 is best
+        fail = -np.ones((5, len(runs)), dtype=int)
+        # S at lr index 0 failed on one dev seed but has the lowest (finite) CEL: it must not be chosen
+        fail[2, (arms == "S") & (lri == 0)] = 4000
+        if c.key == RN.p_cells()[0].key:  # every F candidate invalid in one cell -> tuning failure
+            cel[:, arms == "F"] = np.nan
+        np.savez(
+            tmp_path / "dev" / f"{c.key}.npz",
+            arm=arms,
+            lam=lams,
+            lr_index=lri,
+            cel=cel,
+            fail_step=fail,
+        )
+    sel = RN.select(tmp_path)
+    assert sel["lam"] in RN.LAMS
+    for pick in sel["lr_index"].values():
+        assert pick["S"] == 1 and pick["SD"] == 0
+    assert sel["lr_index"][RN.p_cells()[0].key]["F"] == -1
+    assert any("/F" in t["what"] for t in sel["tuning_failures"])
 
 
 def test_pipeline_smoke(tmp_path, monkeypatch):
