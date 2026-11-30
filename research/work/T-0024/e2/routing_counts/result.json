@@ -1,0 +1,225 @@
+{
+ "arm": "routing_counts",
+ "cases": {
+  "hash": {
+   "evidence": {
+    "w1_mb2": {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/hash/20261130T043736-e2-cpu-moe-tiny32k-hash-adamw_torch-b1835740-fd66"
+    },
+    "w1_mb8": {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/hash/20261130T043723-e2-cpu-moe-tiny32k-hash-adamw_torch-00bbd8cb-cd6d"
+    },
+    "w2_mb2": {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/hash/20261130T043750-e2-cpu-moe-tiny32k-hash-adamw_torch-bde79918-a07a"
+    }
+   },
+   "increments_equal_k_times_n": {
+    "w1_mb2": true,
+    "w1_mb8": true,
+    "w2_mb2": true
+   },
+   "routing_expect": {
+    "experts": 8,
+    "k": 2,
+    "layers": 2
+   },
+   "routing_rows": {
+    "w1_mb2": {
+     "all_ok": true,
+     "bad_steps": [],
+     "first": 1,
+     "last": 10,
+     "steps_complete": true
+    },
+    "w1_mb8": {
+     "all_ok": true,
+     "bad_steps": [],
+     "first": 1,
+     "last": 10,
+     "steps_complete": true
+    },
+    "w2_mb2": {
+     "all_ok": true,
+     "bad_steps": [],
+     "first": 1,
+     "last": 10,
+     "steps_complete": true
+    }
+   },
+   "runs": {
+    "w1_mb2": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/hash/20261130T043736-e2-cpu-moe-tiny32k-hash-adamw_torch-b1835740-fd66",
+    "w1_mb8": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/hash/20261130T043723-e2-cpu-moe-tiny32k-hash-adamw_torch-00bbd8cb-cd6d",
+    "w2_mb2": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/hash/20261130T043750-e2-cpu-moe-tiny32k-hash-adamw_torch-bde79918-a07a"
+   },
+   "tables_equal_every_step": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  "top2_fp64": {
+   "evidence": {
+    "w1_mb2": {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/top2_fp64/20261130T043802-e2-cpu-moe-tiny32k-top2-adamw_torch-f3857aa4-3405"
+    },
+    "w2_mb2": {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/top2_fp64/20261130T043824-e2-cpu-moe-tiny32k-top2-adamw_torch-e74b641f-5332"
+    }
+   },
+   "increments_equal_k_times_n": {
+    "w1_mb2": true,
+    "w2_mb2": true
+   },
+   "routing_expect": {
+    "experts": 8,
+    "k": 2,
+    "layers": 2
+   },
+   "routing_rows": {
+    "w1_mb2": {
+     "all_ok": true,
+     "bad_steps": [],
+     "first": 1,
+     "last": 10,
+     "steps_complete": true
+    },
+    "w2_mb2": {
+     "all_ok": true,
+     "bad_steps": [],
+     "first": 1,
+     "last": 10,
+     "steps_complete": true
+    }
+   },
+   "runs": {
+    "w1_mb2": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/top2_fp64/20261130T043802-e2-cpu-moe-tiny32k-top2-adamw_torch-f3857aa4-3405",
+    "w2_mb2": "/home/yu/workspace/llm-opt-runs/e2/routing_counts/top2_fp64/20261130T043824-e2-cpu-moe-tiny32k-top2-adamw_torch-e74b641f-5332"
+   },
+   "tables_equal_every_step": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  }
+ },
+ "commit": {
+  "dirty": false,
+  "sha": "37ed04e11283fa2ea08d313bda927c35053d1b4d"
+ },
+ "seconds": 79.42020344734192,
+ "started": 1796013438.8885016
+}

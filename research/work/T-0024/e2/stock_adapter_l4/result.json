@@ -1,0 +1,3027 @@
+{
+ "arm": "stock_adapter_l4",
+ "cases": {
+  "adamw_torch": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_adamw_torch.yaml",
+   "device": "cuda",
+   "initial_weights_equal": true,
+   "model": "dense_42m",
+   "n_params": 74,
+   "optimizer": "adamw_torch",
+   "per_step": [
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.459531307220459,
+     "step": 1,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.469342231750488,
+     "step": 2,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.959722518920898,
+     "step": 3,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.427788257598877,
+     "step": 4,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.03617000579834,
+     "step": 5,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.755375862121582,
+     "step": 6,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.422272682189941,
+     "step": 7,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.228803634643555,
+     "step": 8,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.040603637695312,
+     "step": 9,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.865739822387695,
+     "step": 10,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.764807462692261,
+     "step": 11,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.672458648681641,
+     "step": 12,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.560477256774902,
+     "step": 13,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.551316022872925,
+     "step": 14,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.471422433853149,
+     "step": 15,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.455322504043579,
+     "step": 16,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.426501512527466,
+     "step": 17,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.494117259979248,
+     "step": 18,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.481436729431152,
+     "step": 19,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.377080202102661,
+     "step": 20,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    }
+   ],
+   "sets": [
+    "protocol.steps=20",
+    "protocol.target_main_tokens=327680",
+    "resources.max_main_tokens=327680"
+   ],
+   "steps": 20,
+   "stock_classes": [],
+   "stock_files": []
+  },
+  "kl_shampoo_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_muon_eo_stock.yaml",
+   "device": "cuda",
+   "initial_weights_equal": true,
+   "model": "dense_42m",
+   "n_params": 74,
+   "optimizer": "kl_shampoo_eo_stock",
+   "per_step": [
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.459531307220459,
+     "step": 1,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.469342231750488,
+     "step": 2,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.308760166168213,
+     "step": 3,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.134891510009766,
+     "step": 4,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.899527072906494,
+     "step": 5,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.67371654510498,
+     "step": 6,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.373660564422607,
+     "step": 7,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.152732372283936,
+     "step": 8,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.955121517181396,
+     "step": 9,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.713048458099365,
+     "step": 10,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.560284614562988,
+     "step": 11,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.396698951721191,
+     "step": 12,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.223230838775635,
+     "step": 13,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.14810562133789,
+     "step": 14,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.017222881317139,
+     "step": 15,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.934065818786621,
+     "step": 16,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.842243671417236,
+     "step": 17,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.872908353805542,
+     "step": 18,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.823369979858398,
+     "step": 19,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 520,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.7073588371276855,
+     "step": 20,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 520,
+      "structure_ok": true
+     }
+    }
+   ],
+   "sets": [
+    "optimizer.name=shampoo_eo_stock",
+    "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, p_root_inv: 4, scale_mode: spectral}",
+    "optimizer.name=kl_shampoo_eo_stock",
+    "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, p_root_inv: 4, scale_mode: spectral}",
+    "protocol.steps=20",
+    "protocol.target_main_tokens=327680",
+    "resources.max_main_tokens=327680"
+   ],
+   "steps": 20,
+   "stock_classes": [
+    "emerging_optimizers.shampoo.shampoo.KlShampoo"
+   ],
+   "stock_files": [
+    "/home/yu/workspace/llm-opt-worktrees/T-0024/.venv/lib/python3.13/site-packages/emerging_optimizers/shampoo/shampoo.py"
+   ]
+  },
+  "kl_soap_v3_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_soap_eo_stock.yaml",
+   "device": "cuda",
+   "initial_weights_equal": true,
+   "model": "dense_42m",
+   "n_params": 74,
+   "optimizer": "kl_soap_v3_eo_stock",
+   "per_step": [
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.459531307220459,
+     "step": 1,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.469342231750488,
+     "step": 2,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.347548484802246,
+     "step": 3,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.834380149841309,
+     "step": 4,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.41800832748413,
+     "step": 5,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.08088207244873,
+     "step": 6,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.793040752410889,
+     "step": 7,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.512152194976807,
+     "step": 8,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.270212650299072,
+     "step": 9,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.073789119720459,
+     "step": 10,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.944745302200317,
+     "step": 11,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.832443714141846,
+     "step": 12,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.7007927894592285,
+     "step": 13,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.6615355014801025,
+     "step": 14,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.572871446609497,
+     "step": 15,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.530092000961304,
+     "step": 16,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.488062620162964,
+     "step": 17,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.537395477294922,
+     "step": 18,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.521741151809692,
+     "step": 19,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.412911415100098,
+     "step": 20,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    }
+   ],
+   "sets": [
+    "optimizer.name=kl_soap_v3_eo_stock",
+    "optimizer.matrix={lr: 0.003, betas: [0.9, 0.95], shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1}",
+    "protocol.steps=20",
+    "protocol.target_main_tokens=327680",
+    "resources.max_main_tokens=327680"
+   ],
+   "steps": 20,
+   "stock_classes": [
+    "emerging_optimizers.shampoo.soap_v3.KlSoapV3"
+   ],
+   "stock_files": [
+    "/home/yu/workspace/llm-opt-worktrees/T-0024/.venv/lib/python3.13/site-packages/emerging_optimizers/shampoo/soap_v3.py"
+   ]
+  },
+  "muon_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_muon_eo_stock.yaml",
+   "device": "cuda",
+   "initial_weights_equal": true,
+   "model": "dense_42m",
+   "n_params": 74,
+   "optimizer": "muon_eo_stock",
+   "per_step": [
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.459531307220459,
+     "step": 1,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.469342231750488,
+     "step": 2,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.162064552307129,
+     "step": 3,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.772252559661865,
+     "step": 4,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.317569255828857,
+     "step": 5,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.964548110961914,
+     "step": 6,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.598827362060547,
+     "step": 7,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.3549222946167,
+     "step": 8,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.147883892059326,
+     "step": 9,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.952290058135986,
+     "step": 10,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.817717790603638,
+     "step": 11,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.704305648803711,
+     "step": 12,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.57895040512085,
+     "step": 13,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.556553363800049,
+     "step": 14,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.466115713119507,
+     "step": 15,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.434921026229858,
+     "step": 16,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.3911848068237305,
+     "step": 17,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.449215650558472,
+     "step": 18,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.4346535205841064,
+     "step": 19,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 184,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.324894189834595,
+     "step": 20,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 184,
+      "structure_ok": true
+     }
+    }
+   ],
+   "sets": [
+    "protocol.steps=20",
+    "protocol.target_main_tokens=327680",
+    "resources.max_main_tokens=327680"
+   ],
+   "steps": 20,
+   "stock_classes": [
+    "emerging_optimizers.orthogonalized_optimizers.muon.Muon"
+   ],
+   "stock_files": [
+    "/home/yu/workspace/llm-opt-worktrees/T-0024/.venv/lib/python3.13/site-packages/emerging_optimizers/orthogonalized_optimizers/muon.py"
+   ]
+  },
+  "shampoo_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_muon_eo_stock.yaml",
+   "device": "cuda",
+   "initial_weights_equal": true,
+   "model": "dense_42m",
+   "n_params": 74,
+   "optimizer": "shampoo_eo_stock",
+   "per_step": [
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.459531307220459,
+     "step": 1,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.469342231750488,
+     "step": 2,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.027571678161621,
+     "step": 3,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.488659381866455,
+     "step": 4,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.072949409484863,
+     "step": 5,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.76482343673706,
+     "step": 6,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.414060592651367,
+     "step": 7,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.193376064300537,
+     "step": 8,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.972386121749878,
+     "step": 9,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.868438005447388,
+     "step": 10,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.678305149078369,
+     "step": 11,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.568181037902832,
+     "step": 12,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.416750907897949,
+     "step": 13,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.380966663360596,
+     "step": 14,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.3170599937438965,
+     "step": 15,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.281998157501221,
+     "step": 16,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.201517820358276,
+     "step": 17,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.266220331192017,
+     "step": 18,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.242903470993042,
+     "step": 19,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 296,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.132791996002197,
+     "step": 20,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 296,
+      "structure_ok": true
+     }
+    }
+   ],
+   "sets": [
+    "optimizer.name=shampoo_eo_stock",
+    "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, p_root_inv: 4, scale_mode: spectral}",
+    "protocol.steps=20",
+    "protocol.target_main_tokens=327680",
+    "resources.max_main_tokens=327680"
+   ],
+   "steps": 20,
+   "stock_classes": [
+    "emerging_optimizers.shampoo.shampoo.Shampoo"
+   ],
+   "stock_files": [
+    "/home/yu/workspace/llm-opt-worktrees/T-0024/.venv/lib/python3.13/site-packages/emerging_optimizers/shampoo/shampoo.py"
+   ]
+  },
+  "soap_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_soap_eo_stock.yaml",
+   "device": "cuda",
+   "initial_weights_equal": true,
+   "model": "dense_42m",
+   "n_params": 74,
+   "optimizer": "soap_eo_stock",
+   "per_step": [
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.459531307220459,
+     "step": 1,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.469342231750488,
+     "step": 2,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.401188373565674,
+     "step": 3,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 10.37562370300293,
+     "step": 4,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.777272701263428,
+     "step": 5,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 9.33974838256836,
+     "step": 6,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.9332914352417,
+     "step": 7,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.709324836730957,
+     "step": 8,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.503570556640625,
+     "step": 9,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.290629863739014,
+     "step": 10,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 8.130900859832764,
+     "step": 11,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.999491453170776,
+     "step": 12,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.847243785858154,
+     "step": 13,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.798013925552368,
+     "step": 14,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.700401782989502,
+     "step": 15,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.642894744873047,
+     "step": 16,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.590317010879517,
+     "step": 17,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.628541469573975,
+     "step": 18,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.602259874343872,
+     "step": 19,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    },
+    {
+     "accepted": true,
+     "adapter_vs_stock": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "mismatch": [],
+      "n": 576,
+      "n_state_entries": 74,
+      "nonfinite": [],
+      "structure_ok": true
+     },
+     "loss": 7.495483875274658,
+     "step": 20,
+     "stock_vs_floor": {
+      "bitwise": true,
+      "differing": {},
+      "finite": true,
+      "max_abs": 0.0,
+      "n": 576,
+      "structure_ok": true
+     }
+    }
+   ],
+   "sets": [
+    "protocol.steps=20",
+    "protocol.target_main_tokens=327680",
+    "resources.max_main_tokens=327680"
+   ],
+   "steps": 20,
+   "stock_classes": [
+    "emerging_optimizers.legacy_soap.soap.SOAP"
+   ],
+   "stock_files": [
+    "/home/yu/workspace/llm-opt-worktrees/T-0024/.venv/lib/python3.13/site-packages/emerging_optimizers/legacy_soap/soap.py"
+   ]
+  }
+ },
+ "commit": {
+  "dirty": false,
+  "sha": "37ed04e11283fa2ea08d313bda927c35053d1b4d"
+ },
+ "seconds": 231.99683356285095,
+ "started": 1796013643.9087603
+}

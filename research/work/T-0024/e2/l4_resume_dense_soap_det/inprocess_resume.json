@@ -1,0 +1,503 @@
+{
+ "compare": {
+  "by_part": {
+   "buffer": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "opt": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": true,
+  "max_abs": 0.0,
+  "max_rel": 0.0,
+  "n_differing": 0,
+  "n_tensors": 142,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "optimizer_private_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_b": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_equal": true,
+   "optimizer_class_equal": true,
+   "optimizer_composite_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_private_equal": true,
+   "optimizer_scalars_equal": true,
+   "optimizer_structure_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "config": "src/physopt/configs/e2_ready/l4_dense42m_soap_eo_stock.yaml",
+ "determinism": {
+  "allow_tf32": false,
+  "cublas_workspace_config": ":4096:8",
+  "cudnn_deterministic": true,
+  "deterministic_algorithms": true,
+  "float32_matmul_precision": "highest",
+  "requested": true
+ },
+ "first_accepted": true,
+ "losses_continuous": [
+  [
+   true,
+   7.182168245315552
+  ],
+  [
+   true,
+   7.175638198852539
+  ],
+  [
+   true,
+   7.084165334701538
+  ],
+  [
+   true,
+   7.158827543258667
+  ],
+  [
+   true,
+   7.087637662887573
+  ],
+  [
+   true,
+   7.150993585586548
+  ],
+  [
+   true,
+   7.253064155578613
+  ],
+  [
+   true,
+   7.078030824661255
+  ],
+  [
+   true,
+   7.037593364715576
+  ],
+  [
+   true,
+   7.123471260070801
+  ],
+  [
+   true,
+   7.000900506973267
+  ],
+  [
+   true,
+   7.060488939285278
+  ],
+  [
+   true,
+   7.1264967918396
+  ],
+  [
+   true,
+   7.065571308135986
+  ],
+  [
+   true,
+   7.04673957824707
+  ],
+  [
+   true,
+   7.020564556121826
+  ],
+  [
+   true,
+   7.052005052566528
+  ],
+  [
+   true,
+   6.992630481719971
+  ],
+  [
+   true,
+   6.932817220687866
+  ],
+  [
+   true,
+   6.988835334777832
+  ],
+  [
+   true,
+   6.863591194152832
+  ],
+  [
+   true,
+   6.960817337036133
+  ],
+  [
+   true,
+   6.903144359588623
+  ],
+  [
+   true,
+   6.87476110458374
+  ],
+  [
+   true,
+   6.982966899871826
+  ],
+  [
+   true,
+   6.963650941848755
+  ],
+  [
+   true,
+   6.898759365081787
+  ],
+  [
+   true,
+   6.859837532043457
+  ],
+  [
+   true,
+   6.908142328262329
+  ],
+  [
+   true,
+   6.964000463485718
+  ],
+  [
+   true,
+   6.88392448425293
+  ],
+  [
+   true,
+   6.781675815582275
+  ],
+  [
+   true,
+   6.917143106460571
+  ],
+  [
+   true,
+   6.8028833866119385
+  ],
+  [
+   true,
+   6.8602964878082275
+  ],
+  [
+   true,
+   6.850029706954956
+  ],
+  [
+   true,
+   6.99271821975708
+  ],
+  [
+   true,
+   6.91751503944397
+  ],
+  [
+   true,
+   6.819718360900879
+  ],
+  [
+   true,
+   6.822265148162842
+  ],
+  [
+   true,
+   6.932547569274902
+  ],
+  [
+   true,
+   6.8010876178741455
+  ],
+  [
+   true,
+   6.795701026916504
+  ],
+  [
+   true,
+   6.916287422180176
+  ],
+  [
+   true,
+   6.963105916976929
+  ],
+  [
+   true,
+   6.850223541259766
+  ],
+  [
+   true,
+   6.651003360748291
+  ],
+  [
+   true,
+   6.783949375152588
+  ],
+  [
+   true,
+   6.8034257888793945
+  ],
+  [
+   true,
+   6.900188207626343
+  ]
+ ],
+ "losses_equal": true,
+ "losses_restored": [
+  [
+   true,
+   7.182168245315552
+  ],
+  [
+   true,
+   7.175638198852539
+  ],
+  [
+   true,
+   7.084165334701538
+  ],
+  [
+   true,
+   7.158827543258667
+  ],
+  [
+   true,
+   7.087637662887573
+  ],
+  [
+   true,
+   7.150993585586548
+  ],
+  [
+   true,
+   7.253064155578613
+  ],
+  [
+   true,
+   7.078030824661255
+  ],
+  [
+   true,
+   7.037593364715576
+  ],
+  [
+   true,
+   7.123471260070801
+  ],
+  [
+   true,
+   7.000900506973267
+  ],
+  [
+   true,
+   7.060488939285278
+  ],
+  [
+   true,
+   7.1264967918396
+  ],
+  [
+   true,
+   7.065571308135986
+  ],
+  [
+   true,
+   7.04673957824707
+  ],
+  [
+   true,
+   7.020564556121826
+  ],
+  [
+   true,
+   7.052005052566528
+  ],
+  [
+   true,
+   6.992630481719971
+  ],
+  [
+   true,
+   6.932817220687866
+  ],
+  [
+   true,
+   6.988835334777832
+  ],
+  [
+   true,
+   6.863591194152832
+  ],
+  [
+   true,
+   6.960817337036133
+  ],
+  [
+   true,
+   6.903144359588623
+  ],
+  [
+   true,
+   6.87476110458374
+  ],
+  [
+   true,
+   6.982966899871826
+  ],
+  [
+   true,
+   6.963650941848755
+  ],
+  [
+   true,
+   6.898759365081787
+  ],
+  [
+   true,
+   6.859837532043457
+  ],
+  [
+   true,
+   6.908142328262329
+  ],
+  [
+   true,
+   6.964000463485718
+  ],
+  [
+   true,
+   6.88392448425293
+  ],
+  [
+   true,
+   6.781675815582275
+  ],
+  [
+   true,
+   6.917143106460571
+  ],
+  [
+   true,
+   6.8028833866119385
+  ],
+  [
+   true,
+   6.8602964878082275
+  ],
+  [
+   true,
+   6.850029706954956
+  ],
+  [
+   true,
+   6.99271821975708
+  ],
+  [
+   true,
+   6.91751503944397
+  ],
+  [
+   true,
+   6.819718360900879
+  ],
+  [
+   true,
+   6.822265148162842
+  ],
+  [
+   true,
+   6.932547569274902
+  ],
+  [
+   true,
+   6.8010876178741455
+  ],
+  [
+   true,
+   6.795701026916504
+  ],
+  [
+   true,
+   6.916287422180176
+  ],
+  [
+   true,
+   6.963105916976929
+  ],
+  [
+   true,
+   6.850223541259766
+  ],
+  [
+   true,
+   6.651003360748291
+  ],
+  [
+   true,
+   6.783949375152588
+  ],
+  [
+   true,
+   6.8034257888793945
+  ],
+  [
+   true,
+   6.900188207626343
+  ]
+ ],
+ "module_private_state_equal": true,
+ "sets": [
+  "runtime.deterministic=true",
+  "protocol.steps=100",
+  "protocol.target_main_tokens=1638400",
+  "resources.max_main_tokens=1638400"
+ ],
+ "split": 50,
+ "steps": 100,
+ "verification_ok": true,
+ "work": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_dense_soap_det/attempt-20261130T044502-3994511/inprocess"
+}

@@ -1,0 +1,81 @@
+{
+ "checkpoint": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_dense_soap_det/20261130T044908-e2-l4-dense42m-soap_eo_stock-545112fe-ce93/checkpoints/step-000050",
+ "compare": {
+  "by_part": {
+   "buffer": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "opt": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": true,
+  "max_abs": 0.0,
+  "max_rel": 0.0,
+  "n_differing": 0,
+  "n_tensors": 142,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "optimizer_private_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 819200,
+    "consumed_tokens": 819200,
+    "cumulative_decay": 0.004114684061016165,
+    "macro_steps": 0,
+    "param_version": 50,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 50
+   },
+   "clock_b": {
+    "committed_main_tokens": 819200,
+    "consumed_tokens": 819200,
+    "cumulative_decay": 0.004114684061016165,
+    "macro_steps": 0,
+    "param_version": 50,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 50
+   },
+   "clock_equal": true,
+   "optimizer_class_equal": true,
+   "optimizer_composite_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_private_equal": true,
+   "optimizer_scalars_equal": true,
+   "optimizer_structure_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "module_private_state_equal": true,
+ "reloaded": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_dense_soap_det/attempt-20261130T044502-3994511/reload/reloaded",
+ "verification_ok": true
+}

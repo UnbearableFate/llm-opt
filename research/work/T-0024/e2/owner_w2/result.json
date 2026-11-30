@@ -1,0 +1,1148 @@
+{
+ "arm": "owner_w2",
+ "cases": {
+  "dense_adamw_torch_fp64": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_adamw_torch_fp64/20261130T042808-e2-cpu-dense-tiny32k-adamw_torch-6a8ce8c0-9dcb"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_adamw_torch_fp64/20261130T042821-e2-cpu-dense-tiny32k-adamw_torch-40a44db8-56d0"
+    }
+   ],
+   "exposure_keys": [
+    [],
+    []
+   ],
+   "exposure_max_abs": null,
+   "exposure_shapes": [
+    [],
+    []
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 94,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 94,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": false,
+   "keys_equal": true,
+   "loss_rel_diff_max": 1.7439002634832183e-16,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 7.483283266112099e-17,
+   "n_model_tensors": 20,
+   "owner_ranks": [],
+   "private_state_on_rank": {
+    "0": false,
+    "1": false
+   },
+   "routing_expect": null,
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_adamw_torch_fp64/20261130T042808-e2-cpu-dense-tiny32k-adamw_torch-6a8ce8c0-9dcb",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_adamw_torch_fp64/20261130T042821-e2-cpu-dense-tiny32k-adamw_torch-40a44db8-56d0"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-10,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "dense_kl_shampoo_eo_stock_fp64": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_shampoo_eo_stock_fp64/20261130T043007-e2-cpu-dense-tiny32k-shampoo_eo_stock-a158db38-aeb5"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_shampoo_eo_stock_fp64/20261130T043031-e2-cpu-dense-tiny32k-shampoo_eo_stock-c28333f8-267f"
+    }
+   ],
+   "exposure_keys": [
+    [],
+    []
+   ],
+   "exposure_max_abs": null,
+   "exposure_shapes": [
+    [],
+    []
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 150,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 150,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": true,
+   "keys_equal": true,
+   "loss_rel_diff_max": 1.7189192674117553e-16,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 4.400032122261282e-17,
+   "n_model_tensors": 20,
+   "owner_ranks": [
+    0,
+    1
+   ],
+   "private_state_on_rank": {
+    "0": true,
+    "1": true
+   },
+   "routing_expect": null,
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_shampoo_eo_stock_fp64/20261130T043007-e2-cpu-dense-tiny32k-shampoo_eo_stock-a158db38-aeb5",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_shampoo_eo_stock_fp64/20261130T043031-e2-cpu-dense-tiny32k-shampoo_eo_stock-c28333f8-267f"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-10,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "dense_kl_soap_v3_eo_stock_fp64": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_soap_v3_eo_stock_fp64/20261130T043054-e2-cpu-dense-tiny32k-soap_eo_stock-53606b7a-2208"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_soap_v3_eo_stock_fp64/20261130T043118-e2-cpu-dense-tiny32k-soap_eo_stock-c3f6ac8f-8dbc"
+    }
+   ],
+   "exposure_keys": [
+    [],
+    []
+   ],
+   "exposure_max_abs": null,
+   "exposure_shapes": [
+    [],
+    []
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 164,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 164,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": true,
+   "keys_equal": true,
+   "loss_rel_diff_max": 1.738958729779051e-16,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 4.156744102884691e-17,
+   "n_model_tensors": 20,
+   "owner_ranks": [
+    0,
+    1
+   ],
+   "private_state_on_rank": {
+    "0": true,
+    "1": true
+   },
+   "routing_expect": null,
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_soap_v3_eo_stock_fp64/20261130T043054-e2-cpu-dense-tiny32k-soap_eo_stock-53606b7a-2208",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_kl_soap_v3_eo_stock_fp64/20261130T043118-e2-cpu-dense-tiny32k-soap_eo_stock-c3f6ac8f-8dbc"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-10,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "dense_muon_eo_stock_fp32_highest": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_muon_eo_stock_fp32_highest/20261130T043141-e2-cpu-dense-tiny32k-muon_eo_stock-7eebf3cc-0c46"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_muon_eo_stock_fp32_highest/20261130T043151-e2-cpu-dense-tiny32k-muon_eo_stock-9b64b2eb-c605"
+    }
+   ],
+   "exposure_keys": [
+    [],
+    []
+   ],
+   "exposure_max_abs": null,
+   "exposure_shapes": [
+    [],
+    []
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 66,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 66,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": true,
+   "keys_equal": true,
+   "loss_rel_diff_max": 4.637087934744673e-08,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 1.787958916729583e-07,
+   "n_model_tensors": 20,
+   "owner_ranks": [
+    0,
+    1
+   ],
+   "private_state_on_rank": {
+    "0": true,
+    "1": true
+   },
+   "routing_expect": null,
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_muon_eo_stock_fp32_highest/20261130T043141-e2-cpu-dense-tiny32k-muon_eo_stock-7eebf3cc-0c46",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_muon_eo_stock_fp32_highest/20261130T043151-e2-cpu-dense-tiny32k-muon_eo_stock-9b64b2eb-c605"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-05,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "dense_shampoo_eo_stock_fp64": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_shampoo_eo_stock_fp64/20261130T042921-e2-cpu-dense-tiny32k-shampoo_eo_stock-110d7a10-197c"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_shampoo_eo_stock_fp64/20261130T042944-e2-cpu-dense-tiny32k-shampoo_eo_stock-bf4bf462-f219"
+    }
+   ],
+   "exposure_keys": [
+    [],
+    []
+   ],
+   "exposure_max_abs": null,
+   "exposure_shapes": [
+    [],
+    []
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 94,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 94,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": true,
+   "keys_equal": true,
+   "loss_rel_diff_max": 1.7249829427613722e-16,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 4.2266905700145913e-17,
+   "n_model_tensors": 20,
+   "owner_ranks": [
+    0,
+    1
+   ],
+   "private_state_on_rank": {
+    "0": true,
+    "1": true
+   },
+   "routing_expect": null,
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_shampoo_eo_stock_fp64/20261130T042921-e2-cpu-dense-tiny32k-shampoo_eo_stock-110d7a10-197c",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_shampoo_eo_stock_fp64/20261130T042944-e2-cpu-dense-tiny32k-shampoo_eo_stock-bf4bf462-f219"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-10,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "dense_soap_eo_stock_fp64": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_soap_eo_stock_fp64/20261130T042833-e2-cpu-dense-tiny32k-soap_eo_stock-8bab1977-ec49"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_soap_eo_stock_fp64/20261130T042858-e2-cpu-dense-tiny32k-soap_eo_stock-44cf86cc-c87e"
+    }
+   ],
+   "exposure_keys": [
+    [],
+    []
+   ],
+   "exposure_max_abs": null,
+   "exposure_shapes": [
+    [],
+    []
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 164,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 164,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": true,
+   "keys_equal": true,
+   "loss_rel_diff_max": 1.738958729779051e-16,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 4.156744102884691e-17,
+   "n_model_tensors": 20,
+   "owner_ranks": [
+    0,
+    1
+   ],
+   "private_state_on_rank": {
+    "0": true,
+    "1": true
+   },
+   "routing_expect": null,
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_soap_eo_stock_fp64/20261130T042833-e2-cpu-dense-tiny32k-soap_eo_stock-8bab1977-ec49",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/dense_soap_eo_stock_fp64/20261130T042858-e2-cpu-dense-tiny32k-soap_eo_stock-44cf86cc-c87e"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-10,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "moe_hash_adamw_torch_fp64": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_adamw_torch_fp64/20261130T043158-e2-cpu-moe-tiny32k-hash-adamw_torch-efb96c75-127d"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_adamw_torch_fp64/20261130T043212-e2-cpu-moe-tiny32k-hash-adamw_torch-6e1ffd68-9517"
+    }
+   ],
+   "exposure_keys": [
+    [
+     "module/moe_routing/exposure"
+    ],
+    [
+     "module/moe_routing/exposure"
+    ]
+   ],
+   "exposure_max_abs": 0.0,
+   "exposure_shapes": [
+    [
+     [
+      2,
+      8
+     ]
+    ],
+    [
+     [
+      2,
+      8
+     ]
+    ]
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 336,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 336,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": false,
+   "keys_equal": true,
+   "loss_rel_diff_max": 1.735231760732972e-16,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 1.241212580502316e-16,
+   "n_model_tensors": 82,
+   "owner_ranks": [],
+   "private_state_on_rank": {
+    "0": false,
+    "1": false
+   },
+   "routing_expect": {
+    "experts": 8,
+    "k": 2,
+    "layers": 2
+   },
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_adamw_torch_fp64/20261130T043158-e2-cpu-moe-tiny32k-hash-adamw_torch-efb96c75-127d",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_adamw_torch_fp64/20261130T043212-e2-cpu-moe-tiny32k-hash-adamw_torch-6e1ffd68-9517"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-10,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "moe_hash_muon_eo_stock_fp32_highest": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_muon_eo_stock_fp32_highest/20261130T043224-e2-cpu-moe-tiny32k-hash-muon_eo_stock-0a704888-003b"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_muon_eo_stock_fp32_highest/20261130T043234-e2-cpu-moe-tiny32k-hash-muon_eo_stock-30c29772-9706"
+    }
+   ],
+   "exposure_keys": [
+    [
+     "module/moe_routing/exposure"
+    ],
+    [
+     "module/moe_routing/exposure"
+    ]
+   ],
+   "exposure_max_abs": 0.0,
+   "exposure_shapes": [
+    [
+     [
+      2,
+      8
+     ]
+    ],
+    [
+     [
+      2,
+      8
+     ]
+    ]
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 196,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 196,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": true,
+   "keys_equal": true,
+   "loss_rel_diff_max": 2.3247091968959646e-08,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 2.546426868064056e-07,
+   "n_model_tensors": 82,
+   "owner_ranks": [
+    0,
+    1
+   ],
+   "private_state_on_rank": {
+    "0": true,
+    "1": true
+   },
+   "routing_expect": {
+    "experts": 8,
+    "k": 2,
+    "layers": 2
+   },
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_muon_eo_stock_fp32_highest/20261130T043224-e2-cpu-moe-tiny32k-hash-muon_eo_stock-0a704888-003b",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_hash_muon_eo_stock_fp32_highest/20261130T043234-e2-cpu-moe-tiny32k-hash-muon_eo_stock-30c29772-9706"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-05,
+   "world_sizes": [
+    1,
+    2
+   ]
+  },
+  "moe_top2_soap_eo_stock_fp64": {
+   "evidence": [
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_top2_soap_eo_stock_fp64/20261130T043244-e2-cpu-moe-tiny32k-top2-soap_eo_stock-b69b252e-3d43"
+    },
+    {
+     "complete_checkpoint": true,
+     "manifest": {
+      "code_clean": true,
+      "code_commit_matches": true,
+      "cost_recorded": true,
+      "eo_pinned": true,
+      "final_clock_steps": true,
+      "finished": true,
+      "readable": true,
+      "resumed_from_matches": true,
+      "run_id_and_spec_digest": true,
+      "seed_recorded": true,
+      "torch_recorded": true,
+      "vendor_pinned": true
+     },
+     "metrics_fields_ok": true,
+     "metrics_steps_complete": true,
+     "missing_files": [],
+     "ok": true,
+     "resume_verification_event": true,
+     "run_dir": "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_top2_soap_eo_stock_fp64/20261130T043310-e2-cpu-moe-tiny32k-top2-soap_eo_stock-596ae1ac-a70e"
+    }
+   ],
+   "exposure_keys": [
+    [
+     "module/moe_routing/exposure"
+    ],
+    [
+     "module/moe_routing/exposure"
+    ]
+   ],
+   "exposure_max_abs": 0.0,
+   "exposure_shapes": [
+    [
+     [
+      2,
+      8
+     ]
+    ],
+    [
+     [
+      2,
+      8
+     ]
+    ]
+   ],
+   "finite": [
+    {
+     "finite": true,
+     "n_checked": 692,
+     "nonfinite": []
+    },
+    {
+     "finite": true,
+     "n_checked": 692,
+     "nonfinite": []
+    }
+   ],
+   "is_matrix_optimizer": true,
+   "keys_equal": true,
+   "loss_rel_diff_max": 1.752293101695271e-16,
+   "loss_steps": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ]
+   ],
+   "model_rel_l2_max": 6.462012044244094e-17,
+   "n_model_tensors": 82,
+   "owner_ranks": [
+    0,
+    1
+   ],
+   "private_state_on_rank": {
+    "0": true,
+    "1": true
+   },
+   "routing_expect": {
+    "experts": 8,
+    "k": 2,
+    "layers": 2
+   },
+   "runs": [
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_top2_soap_eo_stock_fp64/20261130T043244-e2-cpu-moe-tiny32k-top2-soap_eo_stock-b69b252e-3d43",
+    "/home/yu/workspace/llm-opt-runs/e2/owner_w2/moe_top2_soap_eo_stock_fp64/20261130T043310-e2-cpu-moe-tiny32k-top2-soap_eo_stock-596ae1ac-a70e"
+   ],
+   "shapes_dtypes_equal": true,
+   "tolerance": 1e-10,
+   "world_sizes": [
+    1,
+    2
+   ]
+  }
+ },
+ "commit": {
+  "dirty": false,
+  "sha": "37ed04e11283fa2ea08d313bda927c35053d1b4d"
+ },
+ "seconds": 325.53766417503357,
+ "started": 1796012884.5393662
+}

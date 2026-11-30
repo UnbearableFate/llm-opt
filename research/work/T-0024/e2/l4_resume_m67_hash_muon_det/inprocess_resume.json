@@ -1,0 +1,503 @@
+{
+ "compare": {
+  "by_part": {
+   "clock": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "model": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "module": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "opt": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   },
+   "sched": {
+    "differing": 0,
+    "max_abs": 0.0,
+    "max_rel": 0.0
+   }
+  },
+  "dtype_all_equal": true,
+  "identical": true,
+  "max_abs": 0.0,
+  "max_rel": 0.0,
+  "n_differing": 0,
+  "n_tensors": 230,
+  "only_in_a": [],
+  "only_in_b": [],
+  "ranks": {
+   "0": {
+    "data_cursor_equal": true,
+    "optimizer_private_equal": true,
+    "present_in_both": true,
+    "rng_equal": true
+   }
+  },
+  "scalars": {
+   "clock_a": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_b": {
+    "committed_main_tokens": 1638400,
+    "consumed_tokens": 1638400,
+    "cumulative_decay": 0.005485000000000003,
+    "macro_steps": 0,
+    "param_version": 100,
+    "rejected_steps": 0,
+    "shadow_steps": 0,
+    "successful_steps": 100
+   },
+   "clock_equal": true,
+   "optimizer_class_equal": true,
+   "optimizer_composite_equal": true,
+   "optimizer_hyper_equal": true,
+   "optimizer_private_equal": true,
+   "optimizer_scalars_equal": true,
+   "optimizer_structure_equal": true,
+   "schedule_equal": true
+  }
+ },
+ "config": "src/physopt/configs/e2_ready/l4_moe_m67_hash_muon_eo_stock.yaml",
+ "determinism": {
+  "allow_tf32": false,
+  "cublas_workspace_config": ":4096:8",
+  "cudnn_deterministic": true,
+  "deterministic_algorithms": true,
+  "float32_matmul_precision": "highest",
+  "requested": true
+ },
+ "first_accepted": true,
+ "losses_continuous": [
+  [
+   true,
+   6.684584617614746
+  ],
+  [
+   true,
+   6.652096152305603
+  ],
+  [
+   true,
+   6.522739291191101
+  ],
+  [
+   true,
+   6.63816237449646
+  ],
+  [
+   true,
+   6.496514439582825
+  ],
+  [
+   true,
+   6.595062971115112
+  ],
+  [
+   true,
+   6.742929458618164
+  ],
+  [
+   true,
+   6.48347544670105
+  ],
+  [
+   true,
+   6.462087988853455
+  ],
+  [
+   true,
+   6.544544458389282
+  ],
+  [
+   true,
+   6.41206431388855
+  ],
+  [
+   true,
+   6.470333576202393
+  ],
+  [
+   true,
+   6.586461186408997
+  ],
+  [
+   true,
+   6.483824014663696
+  ],
+  [
+   true,
+   6.477725386619568
+  ],
+  [
+   true,
+   6.42833399772644
+  ],
+  [
+   true,
+   6.417998194694519
+  ],
+  [
+   true,
+   6.427510857582092
+  ],
+  [
+   true,
+   6.339405655860901
+  ],
+  [
+   true,
+   6.412974834442139
+  ],
+  [
+   true,
+   6.25773811340332
+  ],
+  [
+   true,
+   6.340548396110535
+  ],
+  [
+   true,
+   6.296255946159363
+  ],
+  [
+   true,
+   6.290854334831238
+  ],
+  [
+   true,
+   6.411805987358093
+  ],
+  [
+   true,
+   6.415116190910339
+  ],
+  [
+   true,
+   6.344978213310242
+  ],
+  [
+   true,
+   6.287098407745361
+  ],
+  [
+   true,
+   6.347783088684082
+  ],
+  [
+   true,
+   6.38847541809082
+  ],
+  [
+   true,
+   6.323947072029114
+  ],
+  [
+   true,
+   6.172864079475403
+  ],
+  [
+   true,
+   6.394076704978943
+  ],
+  [
+   true,
+   6.289176940917969
+  ],
+  [
+   true,
+   6.342608451843262
+  ],
+  [
+   true,
+   6.312092065811157
+  ],
+  [
+   true,
+   6.463768005371094
+  ],
+  [
+   true,
+   6.382878065109253
+  ],
+  [
+   true,
+   6.28603208065033
+  ],
+  [
+   true,
+   6.268644094467163
+  ],
+  [
+   true,
+   6.407801032066345
+  ],
+  [
+   true,
+   6.250315546989441
+  ],
+  [
+   true,
+   6.259806156158447
+  ],
+  [
+   true,
+   6.362066030502319
+  ],
+  [
+   true,
+   6.3962671756744385
+  ],
+  [
+   true,
+   6.276535272598267
+  ],
+  [
+   true,
+   6.093288421630859
+  ],
+  [
+   true,
+   6.210041165351868
+  ],
+  [
+   true,
+   6.211090683937073
+  ],
+  [
+   true,
+   6.374958276748657
+  ]
+ ],
+ "losses_equal": true,
+ "losses_restored": [
+  [
+   true,
+   6.684584617614746
+  ],
+  [
+   true,
+   6.652096152305603
+  ],
+  [
+   true,
+   6.522739291191101
+  ],
+  [
+   true,
+   6.63816237449646
+  ],
+  [
+   true,
+   6.496514439582825
+  ],
+  [
+   true,
+   6.595062971115112
+  ],
+  [
+   true,
+   6.742929458618164
+  ],
+  [
+   true,
+   6.48347544670105
+  ],
+  [
+   true,
+   6.462087988853455
+  ],
+  [
+   true,
+   6.544544458389282
+  ],
+  [
+   true,
+   6.41206431388855
+  ],
+  [
+   true,
+   6.470333576202393
+  ],
+  [
+   true,
+   6.586461186408997
+  ],
+  [
+   true,
+   6.483824014663696
+  ],
+  [
+   true,
+   6.477725386619568
+  ],
+  [
+   true,
+   6.42833399772644
+  ],
+  [
+   true,
+   6.417998194694519
+  ],
+  [
+   true,
+   6.427510857582092
+  ],
+  [
+   true,
+   6.339405655860901
+  ],
+  [
+   true,
+   6.412974834442139
+  ],
+  [
+   true,
+   6.25773811340332
+  ],
+  [
+   true,
+   6.340548396110535
+  ],
+  [
+   true,
+   6.296255946159363
+  ],
+  [
+   true,
+   6.290854334831238
+  ],
+  [
+   true,
+   6.411805987358093
+  ],
+  [
+   true,
+   6.415116190910339
+  ],
+  [
+   true,
+   6.344978213310242
+  ],
+  [
+   true,
+   6.287098407745361
+  ],
+  [
+   true,
+   6.347783088684082
+  ],
+  [
+   true,
+   6.38847541809082
+  ],
+  [
+   true,
+   6.323947072029114
+  ],
+  [
+   true,
+   6.172864079475403
+  ],
+  [
+   true,
+   6.394076704978943
+  ],
+  [
+   true,
+   6.289176940917969
+  ],
+  [
+   true,
+   6.342608451843262
+  ],
+  [
+   true,
+   6.312092065811157
+  ],
+  [
+   true,
+   6.463768005371094
+  ],
+  [
+   true,
+   6.382878065109253
+  ],
+  [
+   true,
+   6.28603208065033
+  ],
+  [
+   true,
+   6.268644094467163
+  ],
+  [
+   true,
+   6.407801032066345
+  ],
+  [
+   true,
+   6.250315546989441
+  ],
+  [
+   true,
+   6.259806156158447
+  ],
+  [
+   true,
+   6.362066030502319
+  ],
+  [
+   true,
+   6.3962671756744385
+  ],
+  [
+   true,
+   6.276535272598267
+  ],
+  [
+   true,
+   6.093288421630859
+  ],
+  [
+   true,
+   6.210041165351868
+  ],
+  [
+   true,
+   6.211090683937073
+  ],
+  [
+   true,
+   6.374958276748657
+  ]
+ ],
+ "module_private_state_equal": true,
+ "sets": [
+  "runtime.deterministic=true",
+  "protocol.steps=100",
+  "protocol.target_main_tokens=1638400",
+  "resources.max_main_tokens=1638400"
+ ],
+ "split": 50,
+ "steps": 100,
+ "verification_ok": true,
+ "work": "/home/yu/workspace/llm-opt-runs/e2/l4_resume_m67_hash_muon_det/attempt-20261130T045916-4082535/inprocess"
+}

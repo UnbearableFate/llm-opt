@@ -1,0 +1,108 @@
+{
+ "arm": "recipes",
+ "commit": {
+  "dirty": false,
+  "sha": "37ed04e11283fa2ea08d313bda927c35053d1b4d"
+ },
+ "common": {
+  "identity": {
+   "clip": {
+    "clip_norm": 1.0,
+    "policy": "global",
+    "scope": "all unique parameters, one norm"
+   },
+   "find_unused_parameters": true,
+   "hash_seed": 0,
+   "hash_weights": null,
+   "moe_layers": [
+    1,
+    3
+   ],
+   "recipe": "common_hypotheses",
+   "routing_policy": "hash"
+  },
+  "ok": true,
+  "physopt_file": "/home/yu/workspace/llm-opt-worktrees/T-0024/src/physopt/__init__.py",
+  "tfg_modules": {},
+  "vendor_clean": true,
+  "vendor_files": [],
+  "vendor_head": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d",
+  "vendor_root": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing"
+ },
+ "common_top2": {
+  "identity": {
+   "aux_loss_coef": 0.01,
+   "aux_microbatch_size": 2,
+   "clip": {
+    "clip_norm": 1.0,
+    "policy": "global",
+    "scope": "all unique parameters, one norm"
+   },
+   "find_unused_parameters": true,
+   "moe_layers": [
+    1,
+    3
+   ],
+   "recipe": "common_hypotheses",
+   "routing_policy": "learned_top2",
+   "z_loss_coef": 0.001
+  },
+  "ok": true,
+  "physopt_file": "/home/yu/workspace/llm-opt-worktrees/T-0024/src/physopt/__init__.py",
+  "tfg_modules": {},
+  "vendor_clean": true,
+  "vendor_files": [],
+  "vendor_head": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d",
+  "vendor_root": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing"
+ },
+ "reference": {
+  "identity": {
+   "balancer": {
+    "loss_free_bias": true,
+    "multiplier": 1.0,
+    "rate": 0.001
+   },
+   "clip": {
+    "policy": "per_optimizer",
+    "units": {
+     "adamw": {
+      "clip_norm": 1.0,
+      "n_params": 89
+     }
+    }
+   },
+   "find_unused_parameters": true,
+   "moe_layers": [
+    1,
+    2
+   ],
+   "partition": "adamw",
+   "recipe": "reference_reproduction",
+   "tier": "ref_tiny16k",
+   "vendor_commit": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d"
+  },
+  "ok": true,
+  "physopt_file": "/home/yu/workspace/llm-opt-worktrees/T-0024/src/physopt/__init__.py",
+  "tfg_modules": {
+   "tfg": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/__init__.py",
+   "tfg.model": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/model.py",
+   "tfg.optim": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/optim.py",
+   "tfg.tier": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/tier.py"
+  },
+  "vendor_clean": true,
+  "vendor_files": [
+   "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/__init__.py",
+   "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/model.py",
+   "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/optim.py",
+   "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing/code/tfg/tier.py"
+  ],
+  "vendor_head": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d",
+  "vendor_root": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing"
+ },
+ "repo": "/home/yu/workspace/llm-opt-worktrees/T-0024",
+ "seconds": 13.854233026504517,
+ "started": 1796012821.4444568,
+ "vendor_clean": true,
+ "vendor_dir": "/home/yu/workspace/llm-opt-worktrees/T-0024/vendor/muon-moe-routing",
+ "vendor_head": "7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d"
+}

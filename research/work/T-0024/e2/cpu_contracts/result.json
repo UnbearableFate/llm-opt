@@ -1,0 +1,24 @@
+{
+ "arm": "cpu_contracts",
+ "collected": {
+  "n": 608,
+  "required_present": {
+   "tests/optim/test_optim_integration.py::test_driver_runs_saves_and_resumes_with_owner_state[ddp-2]": true,
+   "tests/optim/test_optim_registry.py::test_only_eo_adapter_imports_emerging_optimizers": true
+  }
+ },
+ "commit": {
+  "dirty": false,
+  "sha": "37ed04e11283fa2ea08d313bda927c35053d1b4d"
+ },
+ "pytest": {
+  "errors": 0,
+  "failures": 0,
+  "returncode": 0,
+  "skipped": 0,
+  "tests": 608
+ },
+ "pytest_env_dropped": [],
+ "seconds": 2621.435097694397,
+ "started": 1796010056.7995484
+}
