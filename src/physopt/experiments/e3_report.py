@@ -140,14 +140,19 @@ def validate_trace(plan: Plan, trace: dict) -> dict:
             "shadow_steps": 0,
             "macro_steps": 0,
             "param_version": step,
-            "cumulative_decay": cumulative_decay,
         }
+        observed_clock = row["clock"]
+        # Offline rollups may validate aarch64 traces on an x86 libm.
+        decay = number(observed_clock["cumulative_decay"], f"step {step} cumulative decay")
+        observed_lr = number(row["lr"], f"step {step} LR")
         require(
             row["step"] == step
             and row["accepted"] is True
             and row["n_tokens"] == per_step
-            and row["lr"] == lr
-            and row["clock"] == clock,
+            and math.isclose(observed_lr, lr, rel_tol=1e-14)
+            and math.isclose(decay, cumulative_decay, rel_tol=1e-14)
+            and observed_clock.keys() == clock.keys() | {"cumulative_decay"}
+            and all(observed_clock[key] == value for key, value in clock.items()),
             f"step {step}: invalid clock or update",
         )
         number(row["loss"], f"step {step} loss", positive=True)

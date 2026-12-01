@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import os
 import subprocess
 import sys
@@ -28,7 +29,12 @@ def command(*args, world=1):
     launcher = (
         ["-m", "torch.distributed.run", "--standalone", "--nproc-per-node=2"] if world == 2 else []
     )
-    environ = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2"}
+    environ = {
+        **os.environ,
+        "CUDA_VISIBLE_DEVICES": "",
+        "OMP_NUM_THREADS": "2",
+        "MKL_NUM_THREADS": "2",
+    }
     invocation = [sys.executable, *launcher, "-m", MODULE, *map(str, args)]
     result = subprocess.run(
         invocation, cwd=ROOT, env=environ, text=True, capture_output=True, timeout=180, check=False
@@ -197,6 +203,12 @@ def test_real_w1_calibration_and_w2_gloo(tmp_path, pair):
     plan = make_plan(f"{pair}_w2", 0, "cpu-contract")
     assert trace["ranks"][0]["actual_backend"] == "gloo"
     assert len(trace["steps"]) == 3
+    offline = copy.deepcopy(trace)
+    row = offline["steps"][1]
+    row["lr"] = math.nextafter(row["lr"], math.inf)
+    for state in row["rank_states"]:
+        state["lr"] = row["lr"]
+    assert validate_trace(plan, offline)["passed"] is True
     if pair == "muon":
         invalid = copy.deepcopy(trace)
         invalid["steps"][0]["rank_states"][1]["private_state"].clear()
