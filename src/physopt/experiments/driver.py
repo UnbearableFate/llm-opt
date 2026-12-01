@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from physopt.data.runtime_source import FixedTokenSource, MixedFixedTokenSource
 from physopt.experiments import assemble
 from physopt.experiments import models as model_registry
 from physopt.experiments.evidence import RunDir, new_run_id, write_summary
@@ -69,6 +70,20 @@ def _fixed_tokens_source(spec: RunSpec, vocab: int) -> SequenceSource:
     )
 
 
+def _mixed_fixed_tokens_source(spec: RunSpec, vocab: int) -> SequenceSource:
+    from physopt.data.runtime_source import open_mixed_fixed_tokens
+
+    d = spec.data
+    return open_mixed_fixed_tokens(
+        split=d.split,
+        sequence_length=d.sequence_length,
+        seed=spec.data_seed,
+        global_batch=d.global_batch_sequences,
+        manifest=d.manifest,
+        vocab_size=vocab,
+    )
+
+
 def _tfg_shard_source(spec: RunSpec, vocab: int) -> SequenceSource:
     """The reference recipe's pre-tokenised shards (read-only copy, pinned revision; directory and revision are
     part of the RunSpec digest and of the source fingerprint)."""
@@ -91,6 +106,7 @@ def _tfg_shard_source(spec: RunSpec, vocab: int) -> SequenceSource:
 SOURCE_FACTORIES: dict[str, SourceFactory] = {
     "synthetic": _synthetic_source,
     "fixed_tokens": _fixed_tokens_source,
+    "mixed_fixed_tokens": _mixed_fixed_tokens_source,
     "tfg_shards": _tfg_shard_source,
 }
 
@@ -121,6 +137,7 @@ def runner_config(spec: RunSpec) -> RunnerConfig:
         autocast=autocast,
         track_update_norm=rt.track_update_norm,
         timing=rt.timing,
+        domain_loss_weights=spec.data.domain_loss_weights,
     )
 
 
@@ -202,6 +219,12 @@ def run_training(
         spec, seed=spec.experiment.seed + init_seed_offset, device=env.device
     )
     source = SOURCE_FACTORIES[spec.data.kind](spec, info.vocab)
+    p = spec.protocol
+    exposure = None
+    if p.track_domain_exposure:
+        if not isinstance(source, (FixedTokenSource, MixedFixedTokenSource)):
+            raise ValueError("domain exposure tracking requires packed fixed-token data")
+        exposure = source.exposure
 
     provenance = decide_on_rank0(collect_provenance, env)
     digest = spec.digest()
@@ -282,6 +305,34 @@ def run_training(
     # we resume from) already spent counts, and this invocation is measured from entry, so model
     # build, DDP construction and checkpoint loading are charged too.
     prior_wall, prior_gpu = 0.0, 0.0
+    checkpoint_steps = set(p.checkpoint_steps)
+
+    def exposure_report() -> dict[str, Any]:
+        assert exposure is not None
+        by_domain = {}
+        total_exposed = 0
+        weights = spec.data.domain_loss_weights
+        for domain, counts in exposure().items():
+            weight = weights[domain] if weights else 1.0
+            committed = counts["tokens_per_batch"] * runner.clock.successful_steps
+            total_exposed += counts["exposed_tokens"]
+            by_domain[domain] = {
+                **counts,
+                "committed_tokens": committed,
+                "loss_weight": weight,
+                "cumulative_loss_weight": weight * runner.clock.successful_steps,
+                "weighted_committed_tokens": weight * committed,
+            }
+        report = {
+            "by_domain_id": by_domain,
+            "nominal_minus_valid_tokens": total_exposed - runner.clock.consumed_tokens,
+        }
+        if weights:
+            report["text_minus_code_committed_tokens"] = (
+                by_domain[0]["committed_tokens"] - by_domain[1]["committed_tokens"]
+            )
+        return report
+
     try:
         if resume is not None:
             ckpt = _resolve_resume(resume)
@@ -327,12 +378,12 @@ def run_training(
                     "tag": tag,
                     "run_id": run_id,
                     "usage": {"wall_seconds": wall_total, "gpu_seconds": gpu_total},
+                    **({"domain_exposure": exposure_report()} if exposure else {}),
                 },
             )
             ckpt_steps.add(step)
             return path
 
-        p = spec.protocol
         wall_limit = res.max_wall_hours * 3600.0
         gpu_limit = res.max_gpu_hours * 3600.0
         clock = runner.clock
@@ -404,6 +455,11 @@ def run_training(
                         "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
                         "wall_s": time.perf_counter() - t_begin,
                     }
+                    if result.domain_tokens:
+                        record["domain_tokens"] = result.domain_tokens
+                        record["domain_mean_nll"] = result.domain_mean_nll
+                    if exposure:
+                        record["domain_exposure"] = exposure_report()
                 if routing is not None:
                     # MoE recipes record their routing evidence at *every* step, sampled or not. The
                     # sum_e n_e == k*N check is the attempt's own (an executed step that fails it raises):
@@ -424,7 +480,9 @@ def run_training(
                         record["routing"] = routing.metrics() if result.accepted else None
                 if record:
                     run.metric(record)
-            if (
+            if result.accepted and clock.successful_steps in checkpoint_steps:
+                last_ckpt = checkpoint("scheduled")
+            elif (
                 p.checkpoint_every
                 and result.accepted
                 and clock.successful_steps % p.checkpoint_every == 0
@@ -479,6 +537,8 @@ def run_training(
             final_clock=runner.clock.as_dict(),
             final_checkpoint=str(last_ckpt) if last_ckpt else None,
         )
+        if exposure:
+            manifest["domain_exposure"] = exposure_report()
         run.write_json("cost.json", cost)
         run.write_json("manifest.json", manifest)
         run.close()

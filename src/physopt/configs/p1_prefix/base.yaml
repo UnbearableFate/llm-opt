@@ -1,0 +1,14 @@
+extends: [../e2_ready/l4_dense42m_adamw_torch.yaml]
+experiment:
+  stage: P1
+optimizer:
+  lr: 3.0e-4
+  warmup_fraction: 0.05
+runtime:
+  deterministic: true
+  track_update_norm: false
+protocol:
+  track_domain_exposure: true
+  log_every: 10
+resources:
+  max_trials: 1

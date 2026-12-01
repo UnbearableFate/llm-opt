@@ -1,0 +1,13 @@
+extends: base.yaml
+experiment:
+  tag: p1-prefix-r4
+data:
+  kind: mixed_fixed_tokens
+  domain_loss_weights: [0.8, 0.2]  # objective weights independent of equal batch quotas
+protocol:
+  target_main_tokens: 100000000
+  steps: 6103  # last whole step within the effective-token budget
+resources:
+  max_main_tokens: 100000000
+  max_wall_hours: 6
+  max_gpu_hours: 6
