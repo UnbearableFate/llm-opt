@@ -46,7 +46,7 @@ SECTIONS = (
 RESOURCE_LIMITS = ("max_gpus", "max_wall_hours", "max_gpu_hours", "max_main_tokens", "max_trials")
 # Methods this runtime can run actively. The method tasks (H01..H08) register here.
 AVAILABLE_METHODS: frozenset[str] = frozenset()
-DATA_KINDS = ("synthetic", "fixed_tokens", "tfg_shards")
+DATA_KINDS = ("synthetic", "fixed_tokens", "mixed_fixed_tokens", "tfg_shards")
 # the one dataset revision whose pre-tokenised shards the reference recipe reads (bb-muon's download)
 TFG_SHARD_REVISION = "62fe597243365627a3b944216454926a86022833"
 ROUTING_POLICIES = ("hash", "learned_top2")
@@ -131,8 +131,9 @@ class DataSpec:
     # both are part of the digest and of the source fingerprint
     shard_dir: str | None = None
     revision: str | None = None
+    domain_loss_weights: tuple[float, ...] = ()  # for mixed_fixed_tokens, ordered text A / code B
 
-    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = ("shard_dir", "revision")
+    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = ("shard_dir", "revision", "domain_loss_weights")
 
 
 @dataclass(frozen=True)
@@ -230,6 +231,10 @@ class ProtocolSpec:
     stop_rule: str = "steps_or_tokens"
     primary_endpoint: str | None = None
     performance_profile: str = "minimal_required_telemetry"
+    checkpoint_steps: tuple[int, ...] = ()  # additional checkpoints at these committed steps
+    track_domain_exposure: bool = False
+
+    OMIT_WHEN_DEFAULT: ClassVar[tuple[str, ...]] = ("checkpoint_steps", "track_domain_exposure")
 
 
 @dataclass(frozen=True)
@@ -635,8 +640,27 @@ class RunSpec:
             e.append(f"model.precision must be one of {PRECISIONS}")
         if d.kind not in DATA_KINDS:
             e.append(f"data.kind must be one of {DATA_KINDS}")
-        if d.kind == "fixed_tokens" and not d.manifest:
-            e.append("data.manifest is required for data.kind == fixed_tokens")
+        fixed_data = d.kind in ("fixed_tokens", "mixed_fixed_tokens")
+        if fixed_data and not d.manifest:
+            e.append(f"data.manifest is required for data.kind == {d.kind}")
+        if d.kind == "mixed_fixed_tokens":
+            if d.global_batch_sequences < 2 or d.global_batch_sequences % 2:
+                e.append("mixed_fixed_tokens needs an even data.global_batch_sequences >= 2")
+            if d.domain != "text":
+                e.append("mixed_fixed_tokens always uses text A and code B")
+            weights = d.domain_loss_weights
+            if (
+                len(weights) != 2
+                or not all(_is_finite_number(w) and w > 0 for w in weights)
+                or not math.isclose(sum(weights), 1.0)
+            ):
+                e.append("data.domain_loss_weights must give two positive weights summing to one")
+            if info is not None and info.kind != model_registry.DENSE:
+                e.append("mixed_fixed_tokens currently supports Dense models only")
+        elif d.domain_loss_weights:
+            e.append("data.domain_loss_weights requires data.kind mixed_fixed_tokens")
+        if p.track_domain_exposure and not fixed_data:
+            e.append("protocol.track_domain_exposure requires a fixed-token source")
         if info is not None:
             if d.sequence_length > info.max_positions:
                 e.append(
@@ -679,6 +703,12 @@ class RunSpec:
             e.append("protocol.target_main_tokens must be >= 1")
         if p.steps is not None and p.steps < 1:
             e.append("protocol.steps must be >= 1")
+        if not all(type(step) is int and step > 0 for step in p.checkpoint_steps):
+            e.append("protocol.checkpoint_steps must contain positive integers")
+        elif len(set(p.checkpoint_steps)) != len(p.checkpoint_steps) or (
+            p.steps is not None and any(step > p.steps for step in p.checkpoint_steps)
+        ):
+            e.append("protocol.checkpoint_steps must be unique and within protocol.steps")
         for name, cfg in self.methods.items():
             if not isinstance(cfg, Mapping):
                 e.append(f"methods.{name} must be a mapping")

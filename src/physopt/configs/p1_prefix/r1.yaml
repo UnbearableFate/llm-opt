@@ -1,0 +1,12 @@
+extends: base.yaml
+experiment:
+  tag: p1-prefix-r1
+protocol:
+  target_main_tokens: 200000000
+  steps: 12207  # last whole step within the effective-token budget
+  # Pairs (replay start, fork); each replay starts 64 + 256 + 1 steps before its fork.
+  checkpoint_steps: [2731, 3052, 5783, 6104, 8834, 9155]
+resources:
+  max_main_tokens: 200000000
+  max_wall_hours: 12
+  max_gpu_hours: 12

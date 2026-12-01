@@ -8,7 +8,8 @@ Order inside :meth:`Runner.train_step`:
    them into the global ``N``; ``N == 0`` rejects the step on all ranks;
 3. every microbatch is back-propagated with ``W * S / N`` (``S`` = sum of ``loss_mask * nll``); all
    but the last inside ``ddp.no_sync()``; a rank with nothing to do still runs a scheduled empty
-   microbatch so that every rank takes the same collective path;
+   microbatch so that every rank takes the same collective path. With explicit domain weights,
+   use ``W * sum_d(weight[d] * S[d] / N[d])`` instead, counting ``N[d]`` globally before backward;
 4. rank-consistent non-finite check, then gradient clipping (``global`` or ``per_group``);
 5. one optimizer step (weight decay once; ownership check interface);
 7. clear gradients, advance the clocks by the newly *committed* tokens, record metrics. Only after
@@ -78,6 +79,9 @@ class RunnerConfig:
     autocast: str = "auto"  # auto (bf16 on CUDA) | bf16 | none
     track_update_norm: bool = True
     timing: bool = True
+    domain_loss_weights: tuple[
+        float, ...
+    ] = ()  # indexed by Sample.domain_id; empty pools all tokens
 
     def validate(self) -> None:
         if self.clip_policy not in {"global", "per_group"}:
@@ -90,6 +94,17 @@ class RunnerConfig:
             raise ValueError(f"autocast must be auto|bf16|none, got {self.autocast!r}")
         if self.microbatch_size < 1:
             raise ValueError("microbatch_size must be >= 1")
+        if self.domain_loss_weights and (
+            not all(
+                isinstance(w, (int, float))
+                and not isinstance(w, bool)
+                and math.isfinite(w)
+                and w > 0
+                for w in self.domain_loss_weights
+            )
+            or not math.isclose(sum(self.domain_loss_weights), 1.0)
+        ):
+            raise ValueError("domain_loss_weights must be positive and sum to one")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -195,9 +210,9 @@ class StepContext:
 @dataclass
 class StepResult:
     accepted: bool
-    reason: str  # "ok" | "no_valid_tokens" | "nonfinite"
+    reason: str
     n_tokens: int
-    loss: float  # global mean token NLL of this step's batch (S / N)
+    loss: float  # pooled mean NLL (S / N), or weighted sum of global domain means
     lr: float
     sample_ids: list[int]
     grad_norm: float = float("nan")
@@ -208,6 +223,8 @@ class StepResult:
     times: dict[str, float] = field(default_factory=dict)
     microbatches: int = 0
     shadow: bool = False
+    domain_tokens: tuple[int, ...] = ()
+    domain_mean_nll: tuple[float, ...] = ()
 
 
 @dataclass
@@ -449,6 +466,22 @@ class Runner:
         local_n = sum(mb.n_tokens for mb in microbatches)
         # (2) global valid-token count, before any backward
         N = env.sum_int(local_n)
+        weights = cfg.domain_loss_weights
+        domain_tokens: tuple[int, ...] = ()
+        domain_masks = []
+        if weights:
+            domains = torch.arange(len(weights), device=env.device)[:, None, None]
+            for mb in microbatches:
+                row_domains = (
+                    torch.full((1,), -1, device=env.device, dtype=torch.int64)
+                    if mb.is_dummy
+                    else torch.tensor(mb.domain_ids, device=env.device)
+                )
+                domain_masks.append((domains == row_domains[None, :, None]) & (mb.loss_mask > 0))
+            counts = sum(mask.sum(dim=(1, 2)) for mask in domain_masks)
+            domain_tokens = tuple(env.all_reduce(counts).tolist())
+            if sum(domain_tokens) != N:
+                raise ValueError("batch contains valid tokens from an unweighted domain")
         self._step_tokens = N
         self.clock.consumed_tokens += N
         times["data"] = timer.lap()
@@ -456,26 +489,39 @@ class Runner:
         if self._in_shadow:
             self._shadow_steps_run += 1
 
-        if N == 0:
+        if N == 0 or 0 in domain_tokens:
+            reason = "no_valid_tokens" if N == 0 else "missing_domain_tokens"
             self.clock.rejected_steps += 1
-            self.emit("step_rejected", reason="no_valid_tokens", sample_ids=list(ids), lr=lr)
+            self.emit("step_rejected", reason=reason, sample_ids=list(ids), lr=lr)
             return StepResult(
                 False,
-                "no_valid_tokens",
-                0,
+                reason,
+                N,
                 float("nan"),
                 lr,
                 list(ids),
                 times=times,
                 microbatches=M,
                 shadow=self._in_shadow,
+                domain_tokens=domain_tokens,
             )
 
         # (3) microbatches, W * S / N
         self._zero_grads()
         self.stats.reset()
         W = env.world_size
-        s_local = torch.zeros((), dtype=torch.float64, device=env.device)
+        s_local = torch.zeros(
+            (len(weights),) if weights else (), dtype=torch.float64, device=env.device
+        )
+        scales = (
+            torch.tensor(
+                [W * w / n for w, n in zip(weights, domain_tokens, strict=True)],
+                dtype=torch.float64,
+                device=env.device,
+            )
+            if weights
+            else None
+        )
         self.adapter.model.train()
         for j, mb in enumerate(microbatches):
             sync = (
@@ -488,8 +534,13 @@ class Runner:
                         with self._autocast():
                             logits = self._fwd(mb.input_ids)
                         nll = token_nll(logits, mb.targets)
-                        s = masked_sum(nll, mb.loss_mask)
-                        loss = s * (W / N)
+                        if scales is None:
+                            s = masked_sum(nll, mb.loss_mask)
+                            loss = s * (W / N)
+                        else:
+                            mask = domain_masks[j]
+                            s = torch.where(mask, nll, 0.0).sum(dim=(1, 2))
+                            loss = torch.dot(s, scales.to(s.dtype))
                     loss.backward()
             finally:
                 self.current_microbatch = None
@@ -506,7 +557,16 @@ class Runner:
         times["forward_backward"] = timer.lap()
 
         # in-step reductions (S and the registered statistics), then hooks
-        loss_sum = env.all_reduce(s_local.reshape(1)).item()
+        sums = env.all_reduce(s_local.reshape(-1)).tolist()
+        loss_sum = sum(sums) if weights else sums[0]
+        domain_means = (
+            tuple(s / n for s, n in zip(sums, domain_tokens, strict=True)) if weights else ()
+        )
+        loss = (
+            sum(w * mean for w, mean in zip(weights, domain_means, strict=True))
+            if weights
+            else loss_sum / N
+        )
         ctx.loss_sum = float(loss_sum)
         ctx.stats = self.stats.reduce(env)
         for hook in self._post_backward_hooks:
@@ -516,7 +576,7 @@ class Runner:
 
         # (4) rank-consistent non-finite check
         grad_norm_t = self._norm(self._grads())
-        local_bad = not (bool(torch.isfinite(grad_norm_t)) and math.isfinite(loss_sum))
+        local_bad = not (bool(torch.isfinite(grad_norm_t)) and math.isfinite(loss))
         if env.any_flag(local_bad):
             return self._handle_nonfinite(ctx, N, lr, times, M)
         grad_norm = float(grad_norm_t)
@@ -578,7 +638,7 @@ class Runner:
             True,
             "ok",
             N,
-            ctx.loss_sum / N,
+            loss if weights else ctx.loss_sum / N,
             lr,
             list(ids),
             grad_norm,
@@ -589,6 +649,8 @@ class Runner:
             times,
             M,
             self._in_shadow,
+            domain_tokens,
+            domain_means,
         )
 
     def _handle_nonfinite(
