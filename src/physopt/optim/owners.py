@@ -10,18 +10,21 @@ Rules
 ``round_robin``   the i-th matrix (ParameterSpec order) belongs to rank ``i % W`` (default).
 ``greedy_numel``  matrices by decreasing ``numel`` (ties: spec order), each to the rank with the
                   fewest elements so far (ties: lowest rank): balances the update work.
+``layer_round_robin``  all matrices in transformer layer i belong to rank ``i % W``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from physopt.runtime.dist import DistEnv, decide_on_rank0
 
-RULES = ("round_robin", "greedy_numel")
+RULES = ("round_robin", "greedy_numel", "layer_round_robin")
+_LAYER = re.compile(r"(?:^|\.)layers\.(\d+)\.")
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,12 @@ def assign_owners(
     if rule == "round_robin":
         for i, (name, _) in enumerate(items):
             owners[name] = i % world_size
+    elif rule == "layer_round_robin":
+        for name, _ in items:
+            layer = _LAYER.search(name)
+            if layer is None:
+                raise ValueError(f"cannot assign matrix {name!r} to a transformer layer")
+            owners[name] = int(layer[1]) % world_size
     else:
         load = [0] * world_size
         for name, numel in sorted(items, key=lambda it: -it[1]):  # stable: ties keep spec order
