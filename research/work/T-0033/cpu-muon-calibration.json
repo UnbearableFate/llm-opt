@@ -1,0 +1,46 @@
+{
+  "commit": "0b4717f6cbc05feaa21f3edc25fb5eaff381d982",
+  "limits": {
+    "loss_abs": 1e-06,
+    "parameter_max_abs": 1e-06,
+    "parameter_rel_l2": 1e-06
+  },
+  "observed": {
+    "repeat": {
+      "loss_abs": 0.0,
+      "parameter_max_abs": 0.0,
+      "parameter_rel_l2": 0.0
+    },
+    "reverse": {
+      "loss_abs": 0.0,
+      "parameter_max_abs": 6.146728992462158e-08,
+      "parameter_rel_l2": 1.624226543162052e-08
+    }
+  },
+  "pair": "muon",
+  "profile": "cpu-contract",
+  "rule": {
+    "bounds": {
+      "loss_abs": [
+        1e-06,
+        0.001
+      ],
+      "parameter_max_abs": [
+        1e-06,
+        0.001
+      ],
+      "parameter_rel_l2": [
+        1e-06,
+        0.0001
+      ]
+    },
+    "multiplier": 4
+  },
+  "schema": 1,
+  "seed": 0,
+  "sources": {
+    "muon_w1": "blake2b:4cccf8fb1dd793809ad0861f08e6f3351609f2849eda65db4cb209958007ecb6",
+    "muon_w1_repeat": "blake2b:7e24eacc6c2e1f3e000569b665a5e643943285226b9d89aa494376574bac3ff9",
+    "muon_w1_reverse": "blake2b:0e36f729c2bc275df2f9974a6fb8a1ba58bb4e127ed941529cec6313c478a241"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "arms": {
+    "timing_dense110m": {
+      "device_memory_bytes": 23659151360,
+      "measured_seconds": 0.2761521360371262,
+      "measured_steps": 2,
+      "measured_tokens": 2048,
+      "passed": true,
+      "peak_allocated_bytes": 2283987968,
+      "peak_reserved_bytes": 2600468480,
+      "tokens_per_second": 7416.201914602119,
+      "warmup_steps": 1
+    },
+    "timing_dense42m": {
+      "device_memory_bytes": 23659151360,
+      "measured_seconds": 0.16470630397088826,
+      "measured_steps": 2,
+      "measured_tokens": 2048,
+      "passed": true,
+      "peak_allocated_bytes": 944038912,
+      "peak_reserved_bytes": 1054867456,
+      "tokens_per_second": 12434.253884793521,
+      "warmup_steps": 1
+    },
+    "timing_m67_hash": {
+      "device_memory_bytes": 23659151360,
+      "measured_seconds": 0.2724965849192813,
+      "measured_steps": 2,
+      "measured_tokens": 2048,
+      "passed": true,
+      "peak_allocated_bytes": 1158203392,
+      "peak_reserved_bytes": 1222639616,
+      "tokens_per_second": 7515.690519962504,
+      "warmup_steps": 1
+    }
+  },
+  "invalid_arms": {},
+  "pass": true,
+  "profile": "l4-smoke",
+  "seed": 0
+}
