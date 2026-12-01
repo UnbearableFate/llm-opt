@@ -53,6 +53,22 @@ def test_oversampled_sketch_approximates_top_singular_space_of_full_rank_stream(
     assert relative_residual(basis, scales.diag()) <= float(optimal) * 1.05
 
 
+def test_default_sketch_retains_rank_64_on_steep_fp32_ffn_spectrum():
+    scales = torch.arange(1, 513, dtype=torch.float32).pow(-2)
+    matrix = torch.zeros(512, 1376)
+    matrix[:, :512] = scales.diag()
+    sketch = StreamingSVD(512, 64, seed=11)
+    for chunk in matrix.split(64, dim=1):
+        sketch.update(chunk)
+    basis, values = sketch.factors()
+    assert basis.shape == (512, 64) and values.shape == (64,)
+    assert basis.dtype == values.dtype == matrix.dtype
+    torch.testing.assert_close(basis.mT @ basis, torch.eye(64))
+    optimal = float(torch.linalg.vector_norm(scales[64:]) / torch.linalg.vector_norm(scales))
+    assert relative_residual(basis, matrix) <= optimal * 1.25
+    assert sketch.persistent_bytes == 2 * 512 * (64 + 8) * 8
+
+
 def test_momentum_shadows_match_dense_history_transport_and_restore(tmp_path):
     rng = torch.Generator().manual_seed(10)
     ref = torch.randn(64, 80, generator=rng, dtype=torch.float64)

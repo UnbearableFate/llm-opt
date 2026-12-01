@@ -34,9 +34,10 @@ class StreamingSVD:
 
     Keep Y = Σ X(Xᵀ Ω) for a fixed Gaussian Ω. The Nyström approximation to X Xᵀ is
     Y (Ωᵀ Y)† Yᵀ. An SVD of the whitened Y gives left vectors and approximate singular
-    values. The sketch has bounded storage independent of trajectory length. This covariance
-    method resolves well-conditioned leading directions; weak modes can require FP64 or a
-    wider sketch. Right singular vectors would require access to the original columns.
+    values. The sketch has bounded storage independent of trajectory length. Both sketch
+    matrices and the factorization use FP64 because the covariance squares the singular
+    spectrum. ``dtype`` controls the returned factors. Right singular vectors would
+    require access to the original columns.
     """
 
     def __init__(
@@ -52,11 +53,12 @@ class StreamingSVD:
         if rows < 1 or rank < 1 or oversampling < 0:
             raise ValueError("rows and rank must be positive, oversampling nonnegative")
         if dtype not in (torch.float32, torch.float64):
-            raise ValueError("the sketch requires float32 or float64")
+            raise ValueError("choose float32 or float64 output factors")
         self.rank = min(rank, rows)
+        self._output_dtype = dtype
         width = min(rows, rank + oversampling)
         rng = torch.Generator(device=device).manual_seed(seed)
-        self._omega = torch.randn(rows, width, generator=rng, dtype=dtype, device=device)
+        self._omega = torch.randn(rows, width, generator=rng, dtype=torch.float64, device=device)
         self._sketch = torch.zeros_like(self._omega)
 
     @torch.no_grad()
@@ -76,23 +78,36 @@ class StreamingSVD:
         threshold = eigvals[-1] * (torch.finfo(gram.dtype).eps * gram.shape[0])
         keep = eigvals > threshold.clamp_min(0)
         if not keep.any():
-            return self._sketch.new_empty(self._sketch.shape[0], 0), eigvals.new_empty(0)
+            return (
+                self._sketch.new_empty(self._sketch.shape[0], 0, dtype=self._output_dtype),
+                eigvals.new_empty(0, dtype=self._output_dtype),
+            )
         whitened = (self._sketch @ eigvecs[:, keep]) * eigvals[keep].rsqrt()
         left, singular, _ = torch.linalg.svd(whitened, full_matrices=False)
-        basis = left[:, : self.rank].clone(memory_format=torch.contiguous_format)
-        return basis, singular[: self.rank].clone()
+        basis = left[:, : self.rank].to(
+            dtype=self._output_dtype,
+            memory_format=torch.contiguous_format,
+            copy=True,
+        )
+        return basis, singular[: self.rank].to(self._output_dtype, copy=True)
 
     @property
     def persistent_bytes(self) -> int:
         return _tensor_bytes(self._omega) + _tensor_bytes(self._sketch)
 
     def state_dict(self) -> dict[str, Any]:
-        return {"rank": self.rank, "omega": self._omega.clone(), "sketch": self._sketch.clone()}
+        return {
+            "rank": self.rank,
+            "output_dtype": self._output_dtype,
+            "omega": self._omega.clone(),
+            "sketch": self._sketch.clone(),
+        }
 
     @classmethod
     def from_state_dict(cls, state: dict[str, Any]) -> StreamingSVD:
         obj = cls.__new__(cls)
         obj.rank = state["rank"]
+        obj._output_dtype = state["output_dtype"]
         obj._omega = state["omega"].detach().clone()
         obj._sketch = state["sketch"].detach().clone()
         return obj
