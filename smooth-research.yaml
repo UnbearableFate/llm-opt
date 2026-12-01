@@ -50,8 +50,20 @@ usage:
 compute:
   coordinator: local
   default: local
-  repository: none
+  repository: github-private
   tests: local
   resources:
     local:
       kind: local
+    miyabi:
+      kind: remote
+      host: miyabi-g
+      connect: pi-env-mcp:miyabi-pbs
+      jobs: mcp:miyabi-pbs
+      workspace: /work/xg24i002/x10041/llm-opt
+      code: git
+      notes: >-
+        Miyabi-G GH200 (aarch64, 1 GPU per node, PBS; multi-GPU = multi-node). Job tools are the
+        pi-env-mcp server miyabi-g, prefix miyabi_pbs (mcp__miyabi-g__miyabi_pbs__*). Group xg24i002.
+        PBS templates for reference: /home/yu/workspace/bb-muon/ops/miyabi_*.pbs (module load nvidia/25.9
+        nv-hpcx/25.9). New code is tested locally first, then on Miyabi. Budget per node in docs/constraints.md.
