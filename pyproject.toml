@@ -8,7 +8,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "latticedb==0.15.0",
+    "latticedb==0.18.1",
     "pypdf>=6.21.4",
     "pyyaml>=6.0",
     "torch==2.12.1",

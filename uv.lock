@@ -3,8 +3,8 @@ revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux'",
     "python_full_version < '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
 ]
 supported-markers = [
@@ -306,15 +306,15 @@ wheels = [
 
 [[package]]
 name = "latticedb"
-version = "0.15.0"
+version = "0.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e9/73/705714e811095a67c6f053964ac55dbb76a7abd187c09a0ef9dfd0cc6432/latticedb-0.15.0.tar.gz", hash = "sha256:9f7d931e47417fece2d8597db94eb53a8516345c61e6cb0b552b8ca0720fccb4", size = 48096, upload-time = "2026-08-29T04:09:02.669Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d9/71/137fd2997e903cfa2fc0661a4f79db0ad5c3181177e72ac297c8e94cf430/latticedb-0.18.1.tar.gz", hash = "sha256:f16a9344a1b4212bdfa2a05c58751a0c95e206d381dc37e81c04dcb7ad8f41e1", size = 75286, upload-time = "2026-11-18T15:45:18.625Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9d/34/451a314c99740af73dd43ab8a22f04e54a7e62d2cfd9b100b077e1df6456/latticedb-0.15.0-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:fb8bda134ddf30881c453ea6a2089907be49aa0abef402b0dbb747ab4414500f", size = 3790731, upload-time = "2026-08-29T04:08:59.463Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/51/0484766d63bd8e363c20964811927cedc52b41ece2b6c31cbac5391c0faa/latticedb-0.15.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:75ef8687d743a98ddc33e0fa1772eb3e636fd1f62759051ac879bb68075e7af5", size = 3905961, upload-time = "2026-08-29T04:09:01.338Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/6e/539c958ca97d280720828b809f1c543202df557b44bab47554f10e720018/latticedb-0.18.1-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:3a151c4b47ab8cba4ae72227f16fec695fa1f5ad35df4ce96f870caf1d1698b1", size = 5266388, upload-time = "2026-11-18T15:45:12.157Z" },
+    { url = "https://files.pythonhosted.org/packages/10/55/1deb0f351ebba86158888b193dbc5d88ec0f112cdc1c96d29291ba544d1d/latticedb-0.18.1-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:97fb853fe9a8fe8552dfacdac1eb479847c8767fbf17e6b0526eda76fde138ec", size = 5466170, upload-time = "2026-11-18T15:45:13.731Z" },
 ]
 
 [[package]]
@@ -348,7 +348,7 @@ requires-dist = [
     { name = "datasketch" },
     { name = "emerging-optimizers", git = "https://github.com/NVIDIA-NeMo/Emerging-Optimizers?rev=78d0548380adb01fcb62455dff0586c5b7a4a32e" },
     { name = "huggingface-hub" },
-    { name = "latticedb", specifier = "==0.15.0" },
+    { name = "latticedb", specifier = "==0.18.1" },
     { name = "numpy" },
     { name = "pyarrow" },
     { name = "pypdf", specifier = ">=6.21.4" },
