@@ -1,0 +1,524 @@
+why: >-
+  docs/plan.md § 0 要求先完成 docs/start/H00 所述的公共 LLM 优化器研究框架，再推进 H01–H08 八个相互独立的物理启发方向。
+  按用户决定（2026-11-29）：H00 为根；每个方向 Hxx 按阶段拆为 P0（CPU 机制）→ P1（单卡 42M/M67）→ P2（110M/350M、
+  2–4 卡、3 种子）→ P3（350M/1.3B、最多 8 卡、3 种子的论文级确认）四个父子节点，Hxx-P0 挂在 H00 下，后一阶段只在前一阶段被支持后才开始。
+  预算按用户决定：H00 与各 Hxx 的 P0、P1 各 100 GPU·h，P2、P3 的预算之后再定。H01–H05 的 P3 判定沿用 P2 冻结的主要终点与门槛（用户确认）。每个节点的判定取对应计划文件中该阶段的 Go/No-Go 规则。
+  H00 的分布式底座按用户决定改为原生 torch.distributed（不用 HF Accelerate）。各计划中的竞争解释（LR、额外算力、随机扰动、
+  状态重置、TF32、陈旧度等）作为必须胜过的对照写进判定规则，不单列 competing 假设。文献查新（2026-11-29）显示八个方向的核心问题
+  均未被先前工作回答，但都有组件级近邻；用户选择按建议处理：H01、H07 收窄主张，H02、H03、H05、H06、H08 在相应阶段加入近邻方法
+  作为对照，H04 照原计划。模块组合（如 H02 P/J + H03）在单项通过后再作为新假设提出。
+hypotheses:
+  - key: h00
+    kind: main
+    title: 公共框架能承载八个模块且不改变基线语义（原生 torch.distributed；本机 L4 → Miyabi GH200）
+    statement: >-
+      按 H00 建设、但分布式底座改为原生 torch.distributed 的框架（HF 模型与 tokenizer + 固定数据流 + Runner 自管的训练循环、
+      梯度累积、DDP no_sync 与 LR 时钟 + DeviceMesh 组织的数据并行 + 矩阵优化器按层 owner 更新后广播 +
+      torch.distributed.checkpoint 保存 + Emerging-Optimizers 适配层 + RunSpec/RunLedger）能作为八个假设的共同底座：
+      支持 = 下列验收全部通过：(M0) 锁定 EO v0.5.0 与 muon-moe-routing 指定 commit，本机 x86/L4 与 Miyabi aarch64/GH200
+      两套依赖锁均可导入并训练，记录 HBM、驱动/CUDA/NCCL；(M1) Dense 42M + 固定 token 数据 + AdamW 跑通；
+      变长有效 token 的多 microbatch 累积（按全局有效 token 数 N 做 W×S/N 归一化）得到的梯度与单个全量 batch 一致；
+      宏步、拒绝步、影子 step 不推进 LR 时钟；"连续 100 步" 与 "50 步保存 + 恢复 50 步" 的下一批样本 ID、参数、
+      状态 dtype、计数一致（CPU 紧容差，GPU 容差由无方法重复运行校准），并输出完整证据包；
+      (M2) EO Muon/SOAP/Shampoo stock 与 adapter 逐步等价，参数唯一分组，common MoE 与 reference_reproduction
+      两个 recipe 分开且路由计数/裁剪通过核验；本机用 gloo 后端在 CPU 上做 2-rank 语义测试（参数更新、按层 owner 更新与广播、
+      跨 rank 一致决策、rank 私有状态的保存与恢复与单进程一致）；迁移时同一 commit 在 GH200 上复跑 100–200 稳定步得到吞吐与内存，
+      并在 2 节点 NCCL 上做单卡对 2-rank 相同全局 batch 的配对检查，在校准容差内。
+      受挑战 = 任一项无法满足而不改变基线算法语义（例如 EO 在 aarch64 不可用、恢复无法逐项一致、DDP 或按层 owner 改变更新），
+      此时记录阻塞项并由用户决定替代方案。
+    scope: >-
+      Dense 42M/110M 与 common MoE M67；单卡与完整参数 DDP（2 节点；4/8 节点在需要时验证），矩阵不分片；
+      启动兼容 torchrun 与 Miyabi PBS + mpirun；本机 1×NVIDIA L4 24GB 与 Miyabi-G GH200（每节点 1 卡）。
+      FSDP2、张量/专家并行、特殊加速核不在首期范围，代码按 DeviceMesh/DTensor 组织以便以后接入；
+      不使用 HF Accelerate、DeepSpeed、Megatron-LM；NeMo Automodel 仅作参考。
+    purpose: 判断共享底座是否可信到足以让 H01–H08 的比较只反映方法差异，并给出本机与 GH200 的实测吞吐用于后续预算。
+    source: docs/start/H00_physics_optimizer_framework_plan.md § 10. 从最低成本到论文实验的建设路线
+    parent:
+    cost: about 25 GPU·h（Miyabi GH200：R1–R5 参考前缀约 0.6B token、平台计时与 2 节点 DDP 配对；本机 L4 开发不计）
+
+  # ---------------- H01 MoE 双时钟 ----------------
+  - key: h01p0
+    kind: main
+    title: H01-P0 受控回归中漂移时钟的收益不能由有效步长解释
+    statement: >-
+      CPU 4 专家线性回归（R(t) 旋转角 {0, 0.002, 0.01}，噪声 {0, 0.1}，均匀/突发到达，20 种子 × 4,096 步），固定、仅样本、
+      仅漂移、双时钟四臂并补做条件均值梯度幅度固定的实验：支持 = 漂移为零时漂移项无稳定优势，漂移非零时双时钟在切换后累计
+      超额损失与最终 MSE 上优于仅样本时钟，并超过利用率幅度对照；受挑战 = 主要收益可由有效步长解释（停止双时钟机制主张）。
+      主张按查新收窄为“漂移时钟的增量及两时钟的因果分离”，不主张样本时钟本身新颖。
+    scope: CPU 合成 4 专家线性回归
+    purpose: 在无真实网络噪声时分离样本积累与环境漂移两个过程，决定是否值得在 M67 上做 P1。
+    source: docs/start/H01_moe_dual_clock.md § 4. 分阶段路线
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        样本时钟部分已有近邻：ExpertMuon-Compass (Vaidya et al., 2026, arXiv 2610.04140, §3.3/§4.4) 按更新-梯度对齐设专家步长、在块式数据切换下增益最大；
+        Excitation (Shaier, 2026, arXiv 2602.21798) 按利用率缩放更新；Adam-Rel (Ellis et al., NeurIPS 2024) 重置步数计数。
+        未见按上游输入激活漂移折扣旧动量、或将两个时钟因果分离并与利用率缩放对照的工作。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：go ahead，主张收窄为漂移时钟的增量与两时钟因果分离；P1/P2 加入 ExpertMuon-Compass 式对齐步长对照
+  - key: h01p1
+    kind: main
+    title: H01-P1 M67 上漂移信号预测旧动量失配并出现双时钟交互效应
+    statement: >-
+      M67 共同 20M-token AdamW checkpoint 后，固定文档 hash 路由的两个专家只在第 6 层应用新规则，4 个时钟臂 × 2 种到达顺序 ×
+      上游冻结/可训练共 16 个 10M 分叉（交互条件及负对照扩到 100M，最多 8 个），另加 ExpertMuon-Compass 式对齐步长对照：
+      支持 = 固定探针能预测恢复阶段旧动量的失配，双时钟出现预期交互效应（上游可训练且突发到达时收益最大、冻结时 D 只剩数值误差
+      且无收益），真实漂移优于打乱/常数漂移，并优于对齐步长对照，胜出配置在两个新种子复现；
+      受挑战 = 无交互效应或真实漂移不优于打乱漂移；仅在极长饥饿条件有效时收窄主张。
+    scope: common MoE M67（8 专家 top-2，受控文档 hash 路由），FineWeb-Edu/codeparrot，seq 1024，16,384 token/更新
+    purpose: 确认真实梯度中漂移时钟的机制信号，决定是否进入学习型路由的 P2。
+    source: docs/start/H01_moe_dual_clock.md § 4. 分阶段路线
+    parent: h01p0
+    cost: about 6 GPU·h（约 1.4B token；若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h01p2
+    kind: main
+    title: H01-P2 真实学习型路由下双时钟带来净训练收益
+    statement: >-
+      M195、学习型 top-2 router（负载辅助 0.01、z-loss 1e-3、不丢 token），全部专家，1B token；最佳 AdamW、仅样本时钟、双时钟
+      × 固定 50:50 文本/代码与对称切换两种数据条件 × 3 种子共 18 次，另在最有信号条件加 Excitation 类利用率调节与
+      ExpertMuon-Compass 式对齐步长基线：支持 = 3 个种子方向一致，平均收益超过预登记实用门槛（约 5% time-to-target，目标 NLL
+      由独立调参验证冻结），固定混合质量无可确认退化；区间过宽时加两个种子；受挑战 = 门槛不达标或被利用率/对齐基线复现。
+    scope: M195 MoE，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断双时钟在真实路由与数据变化下是否有值得扩大到 P3 的净收益。
+    source: docs/start/H01_moe_dual_clock.md § 4. 分阶段路线
+    parent: h01p1
+    cost: about 70 GPU·h（18 × 1B token + 基线与调参，未实测吞吐）
+  - key: h01p3
+    kind: main
+    title: H01-P3 双时钟收益在 M653/M1182 上保持（论文级确认）
+    statement: >-
+      M653：最强固定/利用率基线、仅样本时钟、双时钟各 3 种子 × 5B token（9 次）；M1182：最强基线与双时钟各 3 种子 × 20B token（6 次），
+      只迁移 M653 的最终配置、不重新穷举附加超参；主任务固定混合：支持 = 在 P2 冻结的主要终点与门槛下，两档模型的配对种子差值方向一致，
+      同 token 与同实际时间的 NLL 及文本/代码分量均无退化；若仅恢复更快而长期 time-to-target 无优势，结论限定为分布变化下的适应性；
+      受挑战 = 收益随规模消失或被最强基线复现。
+    scope: M653 与 M1182 MoE，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 在论文规模确认双时钟的净收益与迁移性。
+    source: docs/start/H01_moe_dual_clock.md § 4. 分阶段路线
+    parent: h01p2
+    cost: about 800 GPU·h（45B token @M653 + 120B token @M1182，未实测吞吐）
+
+  # ---------------- H02 刷新共振 ----------------
+  - key: h02p0
+    kind: main
+    title: H02-P0 参数振子中周期刷新使稳定系统组合放大
+    statement: >-
+      二维二次振子（κ ∈ {10,100,1000}，旋转 φ ∈ {10°,30°,60°}，K ∈ {2..64}，β ∈ {0..0.98}，步长为共同稳定上界的 0.25–0.95 倍），
+      增广状态 (θ, m) 的周期乘积谱半径与 20 种子轨迹：支持 = 多个相邻配置中固定系统稳定而周期组合放大，预测增长率与轨迹吻合，
+      且相同间隔多重集的不同排列有差异；受挑战 = 只有孤立数值异常或“学习率过大”。
+    scope: CPU 二维二次振子，无噪声与 0.01/0.1 梯度噪声
+    purpose: 确认周期刷新与动量耦合的不稳定频带在可解析系统中存在。
+    source: docs/start/H02_preconditioner_resonance.md § 4. 分阶段实验与 Go/No-Go
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        大体新颖，但 Khona et al. (NVIDIA, 2026, arXiv 2607.20548, §5.4.1–5.4.2, App. E) 已报告陈旧预条件器引起的振荡 "slingshot" spike，
+        并用含当前梯度的逐步 QR 修复；该文固定 β1=0.9/β2=0.95，未扫描刷新周期 × 动量，也未测打散间隔或渐进接入。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：go ahead，把 2607.20548 的陈旧机制列为竞争解释，P1 加入其逐步 QR 修复作为对照
+  - key: h02p1
+    kind: main
+    title: H02-P1 42M 中存在随动量移动的刷新频率指纹
+    statement: >-
+      42M 从头 100M token 后，β1 ∈ {0.8,0.9,0.95,0.98} × K ∈ {8,16,32,64} 各续训 20M，选两个候选频带对 F/P/J/S 各续训 100M，
+      并加入 2607.20548 的含当前梯度逐步 QR 修复作为陈旧机制对照：支持 = 峰位置随动量变化，年龄匹配的 P 与 J 之间存在可重复差异，
+      且该差异不被逐步 QR 修复消除，胜出配置在两个新种子复现；受挑战 = 无频率指纹（只有 F/J 差异、单调“越陈旧越差”或人造大 spike），
+      此时停止共振解释，即使普通限幅有效。
+    scope: Dense 42M（110M 仅复验胜出机制），FineWeb-Edu，seq 1024，16,384 token/更新，FP32 矩阵计算、禁用 TF32，分块边长 1024
+    purpose: 区分“周期共振”与一般的状态陈旧，尽早否定或确认这条路线。
+    source: docs/start/H02_preconditioner_resonance.md § 4. 分阶段实验与 Go/No-Go
+    parent: h02p0
+    cost: about 15 GPU·h（约 2.5B token，矩阵优化器 2–3 倍步时；若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h02p2
+    kind: main
+    title: H02-P2 打散或渐进刷新相对最强刷新/限幅基线有净收益
+    statement: >-
+      110M/350M 各 1B token：固定刷新、最强自适应刷新/限幅基线（先短跑比较调低 lr、同强度 clipping、Purifying Shampoo 式自适应刷新）、
+      J/S 中胜出者，各 3 配对种子共 18 次，另在 110M 文本/代码混合验证迁移；若发现来自 Shampoo，至少在 SOAP 验证一次：
+      支持 = 主指标超过校准后预登记门槛（约 5% time-to-target），种子方向一致，最终 NLL 无可确认退化；区间宽则补到 5 种子；
+      受挑战 = 门槛不达标；若机制不成立而平滑有效，结论收窄为稳定化。
+    scope: Dense 110M 与 350M，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断刷新调度干预是否有值得扩大到 P3 的净收益。
+    source: docs/start/H02_preconditioner_resonance.md § 4. 分阶段实验与 Go/No-Go
+    parent: h02p1
+    cost: about 120 GPU·h（18 × 1B token，Shampoo/SOAP 开销，含竞争基线短跑，未实测吞吐）
+  - key: h02p3
+    kind: main
+    title: H02-P3 刷新调度方案在 350M/1.3B 上保持收益（论文级确认）
+    statement: >-
+      350M × 5B token：最强原优化器、最终方法、Muon 参考各 3 种子（9 次）；1.3B × 20B token：最强目标基线与最终方法各 3 种子（6 次），
+      只迁移最终方案，公布完整事件列表，schedule seed 与初始化 seed 独立：支持 = 在 P2 冻结的主要终点与门槛下配对种子差值方向一致；
+      跨层错峰只减少系统等待时，系统收益与优化步数收益分开报告，只有墙钟改善而无机制指纹时不能声称共振被消除；
+      受挑战 = 收益随规模消失。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 在论文规模确认刷新调度干预的收益与机制。
+    source: docs/start/H02_preconditioner_resonance.md § 4. 分阶段实验与 Go/No-Go
+    parent: h02p2
+    cost: about 1,200 GPU·h（45B token @350M + 120B token @1.3B，含 Shampoo/SOAP 开销，未实测吞吐）
+
+  # ---------------- H03 谱簇 SOAP ----------------
+  - key: h03p0
+    kind: main
+    title: H03-P0 谱簇共享降低换基敏感性且不被正确输运/对齐解释
+    statement: >-
+      生成器 A（4×4/8×8 近简并谱、换基角 0–90°、组内二阶比例 1:1–1:16，50 种子）与生成器 B（在线二次型，主轴旋转与噪声扫描，
+      20 种子 × 4,096 步），比较普通对角状态、正确对角近似输运、基底对齐、谱簇共享与完整二阶参考：
+      支持 = 完整共享减少换基敏感性，且其在线优势不被正确输运/对齐完全解释；受挑战 = 仅修复遗漏输运即解决问题。
+    scope: CPU（FP64 核对公式）合成矩阵与在线二次型
+    purpose: 区分谱簇机制与基线输运缺陷。
+    source: docs/start/H03_degenerate_subspace_soap.md § 4. 分阶段实验
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        组件层面已有近邻：“The Loss Does Not See the Basis, but Adam Does” (arXiv 2608.05136, v2 §4/App. E.7) 在固定行组内池化 Adam 二阶分母以恢复旋转等变（非谱簇、非 SOAP）；
+        SS-eSOAP (Wang et al., 2026, arXiv 2608.29448, §3.2/App. B.2，PINN) 换基后按非对角质量选 γ 缩放 V；Gefen (2606.13894) 按块共享二阶矩。
+        未见在 SOAP 移动本征基中按谱间隙+迟滞成簇、并证明超出正确输运+对齐的收益。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：go ahead，P1 加入 SS-eSOAP 的 γ 缩放与固定行组池化作为对照
+  - key: h03p1
+    kind: main
+    title: H03-P1 真实训练中 B3 谱簇共享超过 B2 与近邻共享方案
+    statement: >-
+      42M 共同 checkpoint 后 B0 原 SOAP / B1 对角近似输运 / B2 B1 + 对齐 / B3 B2 + 谱簇共享各 10M 分叉，并加入 SS-eSOAP 式 γ 缩放
+      与固定行组池化两种对照；最强对照与候选扩到 100M 并在 110M 重复：支持 = 小谱间隙与组内异质性对应更新敏感性，B3 超过 B2
+      与两种近邻对照（而不只是超过 B0），FP32 下成立而非仅 TF32 下；受挑战 = B3 不优于 B2 或被近邻对照复现。
+    scope: Dense 42M 与 110M，FineWeb-Edu，seq 1024，每 16 步刷新，FP32/禁用 TF32
+    purpose: 判断谱簇状态在真实 LLM 训练中是否必要。
+    source: docs/start/H03_degenerate_subspace_soap.md § 4. 分阶段实验
+    parent: h03p0
+    cost: about 10 GPU·h（约 1.2B token，含 SOAP 开销；若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h03p2
+    kind: main
+    title: H03-P2 谱簇共享超过 B2 与全局收缩，且需要真实谱结构
+    statement: >-
+      350M、1B token、3 配对种子：B2、B3、同强度全局二阶矩收缩 × 纯文本/文本代码混合共 18 次；110M 比较相同簇大小的随机分组；
+      主比较的分解频率相同：支持 = 候选超过 B2 和全局收缩，改善与预测条件相符，真实分组优于随机分组；冻结门槛约 5% time-to-target
+      或预登记的同成本 NLL 改善（不得事后切换）；3 种子区间宽则扩到 5；受挑战 = 被全局收缩或随机分组解释。
+    scope: Dense 350M（随机分组对照 110M），seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 排除普通正则化解释，判断是否值得扩大到 P3。
+    source: docs/start/H03_degenerate_subspace_soap.md § 4. 分阶段实验
+    parent: h03p1
+    cost: about 150 GPU·h（18 × 1B token @350M 含 SOAP 开销 + 110M 随机分组，未实测吞吐）
+    doubt:
+      lack: feasibility
+      basis: >-
+        P2 粗估约 150 GPU·h，350M SOAP 吞吐尚未实测，粗估可能偏差 2–3 倍；P2 预算尚未给定。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：先在 Miyabi 实测 100–200 稳定步吞吐，再决定是否收窄（只保留纯文本 9 次，或主比较改在 110M）
+  - key: h03p3
+    kind: main
+    title: H03-P3 谱簇 SOAP 在 350M/1.3B 上保持收益（论文级确认）
+    statement: >-
+      350M × 5B token：最强 SOAP 基线、B3、Muon 参考各 3 种子（9 次）；1.3B × 20B token：最强 SOAP 与最终 B3 各 3 种子（6 次），
+      大模型使用小模型锁定的簇阈值与收缩规则，只允许同预算本族 lr 校准：支持 = 在 P2 冻结的主要终点下配对种子差值方向一致；
+      若主张减少刷新，以达到同质量所需 EVD 次数与总时间单独展示，若主张同成本质量提高则固定分解预算；受挑战 = 收益随规模消失。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 在论文规模确认谱簇状态的收益。
+    source: docs/start/H03_degenerate_subspace_soap.md § 4. 分阶段实验
+    parent: h03p2
+    cost: about 1,200 GPU·h（45B token @350M + 120B token @1.3B，含 SOAP 开销，未实测吞吐）
+
+  # ---------------- H04 非互易耦合 ----------------
+  - key: h04p0
+    kind: main
+    title: H04-P0 由探针估计的反对称耦合接近精确响应版并优于随机与动量
+    statement: >-
+      二次型（维度 2–128，条件数 10–1e4，跨块旋转角与噪声扫描，每格 20 实例，≤5,000 步），比较无耦合、随机 C、精确 H 学到的 C、
+      探针拟合的 C、调好的动量及匹配更新 RMS 对照：支持 = 估计版在多个条件数上接近精确响应版，并优于随机 C 与强动量对照，
+      优势不只在单一矩阵或极小步长；受挑战 = 响应估计误差消除优势，或旋转只增加更新范数而无净加速。
+    scope: CPU 合成二次型
+    purpose: 证明“学习到的旋转”在可控系统中确实有作用。
+    source: docs/start/H04_nonreciprocal_flow.md § 3. 实验配置与逐级计划
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        理论层面已有先例：Adaptive non-reversible SGLD (Krishnamurthy & Yin, 2020, arXiv 2009.12690, §II)；Lelièvre–Nier–Pavliotis (arXiv 1212.0876, §3.3)
+        给出二次型上最优反对称漂移；PSGD (arXiv 2402.04553) 用梯度响应探针拟合对称低秩预条件器。LLM 中探针拟合的跨模块低秩反对称耦合未见先例。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：go ahead，贡献限于 LLM 场景与成本收益
+  - key: h04p1
+    kind: main
+    title: H04-P1 42M 上学习 C 改善验证 loss 且探针开销可收回
+    statement: >-
+      42M、0.1B token，第 3、6 层 gate_proj–up_proj、r=2：基础 AdamW、同开销 C=0 探针版、随机 C、响应学习 C 四组（≤6 次短 pilot，
+      基线同预算）：支持 = 稳定运行，预测误差与拒绝率可解释，学习 C 优于 C=0 探针版与随机 C，在至少两个预留训练窗口改善验证 loss，
+      总时间未被探针吞掉；受挑战 = 只有改变数据顺序、路由目标或更大更新幅度才有效。
+    scope: Dense 42M，FineWeb-Edu，seq 1024，16,384 token/更新
+    purpose: 验证实现与最小 LM 信号，决定是否进入多种子与 MoE 的 P2。
+    source: docs/start/H04_nonreciprocal_flow.md § 3. 实验配置与逐级计划
+    parent: h04p0
+    cost: about 4 GPU·h（若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h04p2
+    kind: main
+    title: H04-P2 学习的非互易耦合在多种子下有净时间收益且对称修正不能解释
+    statement: >-
+      110M、1B token、3 配对种子：调好的 AdamW、调好的 Muon、最佳随机（固定/重采样 C）/动量结构对照、冻结配方新方法，
+      并加入同 D、R、探针预算的对称低秩预条件修正；另做等总 FFN 参数 4 专家 top-2 MoE 的 router–专家配对：
+      支持 = 3 种子净收益方向一致，区间支持改善，学习 C 优于随机/重采样 C、动量与对称修正，约 5% 净时间改善达到工程门槛；
+      受挑战 = 外加控制总成本高于节省、需要近乎精确 Hessian，或对称修正/随机 C 同样有效（则只支持“额外曲率信息有效”）。
+    scope: Dense 110M 与等参 4 专家 MoE，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断非互易作用是否必要且有值得扩大到 P3 的净收益。
+    source: docs/start/H04_nonreciprocal_flow.md § 3. 实验配置与逐级计划
+    parent: h04p1
+    cost: about 80 GPU·h（约 25 次 1B token 运行含探针，未实测吞吐）
+  - key: h04p3
+    kind: main
+    title: H04-P3 非互易耦合在 350M/1.3B 上保持净收益（确认性规模实验）
+    statement: >-
+      只选 P2 中证据较强的一个架构；350M × 5B token，1.3B × 10B token（收益持续才延长到 20B）；新方法、最强现代优化器、最强机制对照各 3 种子，
+      中模型完成消融、大模型只确认迁移：支持 = 在 P2 冻结的终点与约 5% 净时间工程门槛下配对种子方向一致；
+      受挑战 = 规模扩大后只有随机 C 同样有效，或外加控制总成本高于节省。
+    scope: Dense（或等参 MoE）350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 确认非互易耦合的收益随规模保持。
+    source: docs/start/H04_nonreciprocal_flow.md § 3. 实验配置与逐级计划
+    parent: h04p2
+    cost: about 750 GPU·h（45B token @350M + 90B token @1.3B；延长到 20B 时约 1,350，未实测吞吐）
+
+  # ---------------- H05 Mpemba ----------------
+  - key: h05p0
+    kind: main
+    title: H05-P0 估计的慢模态可被脉冲降低并带来后续加速，负例中正确拒绝
+    statement: >-
+      二次型（2–128 维，条件数 10–1e4，β1 ∈ {0,0.9,0.99}，加入 Adam 二阶状态与噪声），已知最优点/精确控制与仅轨迹估计两组，
+      对照无干预、动量清零、同范数随机脉冲、短时 LR 回升、Anderson，含三个负例：支持 = 估计版在多个条件数上重复降低预定模态振幅，
+      恢复同一基础迭代后更快达到误差目标，并在噪声重激发与不可控负例中拒绝；受挑战 = 仅精确已知模式有效、估计不稳定或准备成本超过节省。
+    scope: CPU 合成二次型
+    purpose: 确认慢模态在可控系统中可识别、可控并带来净收益。
+    source: docs/start/H05_mpemba_state_control.md § 3. P0：CPU 机制、识别与失败样例
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        大体新颖。Liu & Hu (2025, arXiv 2507.04206) 在 valley-river 模型中用平台期 LR 抵消最慢模，其局限一节明说 Adam/动量不在分析内、在线识别慢模困难；
+        动量重置仅作稳定化手段（SPAM 2501.06842、Stable-SPAM 2502.17055）；Augmented Koopman (Huang et al., NeurIPS 2026，仅读摘要) 对参数+优化器状态拟合 Koopman 用于外推而非控制。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：go ahead，P2 加入 Koopman 式外推作为近邻对照
+  - key: h05p1
+    kind: main
+    title: H05-P1 42M 预选 checkpoint 上定向脉冲的预测与后续收益一致
+    statement: >-
+      42M 0.1B token 基础轨迹，约 40%/60%/80% 进度三个 checkpoint（一个校准、两个确认），每个确认点 500 步分叉：基础训练、动量清零、
+      LR 回升、随机脉冲、定向脉冲五组，准备预算 ≤64 次 backward 等价：支持 = 在两个未用于校准的 checkpoint 上，预测的模态变化方向与
+      随后 100–500 步收益一致，且定向脉冲优于随机脉冲与动量清零（并报告相对 LR 回升）；受挑战 = 需要事后挑触发时刻、反复试脉冲再挑最好结果，
+      或估计误差不允许可靠动作。
+    scope: Dense 42M，FineWeb-Edu，seq 1024，16,384 token/更新，第 3、6 层 FFN 一阶动量
+    purpose: 判断真实 LLM 中慢模态是否可识别且可控，先验证可识别性，不投入长训练。
+    source: docs/start/H05_mpemba_state_control.md § 4. P1：1 张 GH200，预先选定 checkpoint 的分叉实验
+    parent: h05p0
+    cost: about 2 GPU·h（若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h05p2
+    kind: main
+    title: H05-P2 定向状态控制在完整成本下有净时间收益
+    statement: >-
+      110M、1B token、3 种子：基础优化器、最佳重启/LR 回升、定向脉冲三组，关键诊断补随机方向、Anderson/谱加速与 Koopman 式外推短分叉；
+      先静态 FineWeb-Edu，再固定文本→代码比例切换；脉冲间隔 ≥1,000 步、最多 3 次，校准 ≤6 个候选后冻结：支持 = 按全部成本计算仍有
+      约 5% 以上净时间改善，逐种子差值方向一致；受挑战 = 普通 Anderson/重启/Koopman 外推解释全部收益，或只有短分叉有效（结论限于局部控制）。
+    scope: Dense 110M，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断局部控制能否变成完整训练的净收益，决定是否扩大到 P3。
+    source: docs/start/H05_mpemba_state_control.md § 5. P2 与 P3：从局部现象到论文规模
+    parent: h05p1
+    cost: about 50 GPU·h（约 18B token + 短分叉，未实测吞吐）
+  - key: h05p3
+    kind: main
+    title: H05-P3 定向状态控制在 350M/1.3B 上保持净收益（论文级确认）
+    statement: >-
+      350M × 5B token × 3 种子，1.3B × 10B token × 3 种子（收益不衰减才延长到 20B）；定向控制、最强基础优化器、最强机制近邻三组，
+      脉冲频率与准备预算不随规模增加；基础优化器若换为 Muon 须重新确认状态定义与识别：支持 = 四段证据（可重复识别 → 定向改变模态 →
+      回到同一优化器后仍加速 → 完整计时净收益）在两档均成立，按 P2 冻结门槛配对种子方向一致；受挑战 = 普通 Anderson/重启解释全部收益，
+      或只能做两个种子（仅作规模补充）。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 确认 Mpemba 式状态控制的净收益随规模保持。
+    source: docs/start/H05_mpemba_state_control.md § 5. P2 与 P3：从局部现象到论文规模
+    parent: h05p2
+    cost: about 750 GPU·h（45B token @350M + 90B token @1.3B，未实测吞吐）
+
+  # ---------------- H06 反绝热 ----------------
+  - key: h06p0
+    kind: main
+    title: H06-P0 低秩反绝热控制在噪声下降低追踪误差且收益随切换速度变化
+    statement: >-
+      32 维二次型 L_A/L_B（κ ∈ {10,100,1000}，旋转角 0/π/4，切换宽度 {8,32,128} 步，噪声 {0,0.01,0.1}，5 种子），比较快/慢基础更新、
+      精确控制、rank 4/8 控制、对角控制与同梯度调用预算的额外普通更新：支持 = 低秩控制在中等噪声下仍降低追踪误差积分，改变切换速度系统地改变收益，
+      匹配调用后仍有优势；受挑战 = 只有精确全逆有效或匹配调用次数后优势消失。修正公式即经典 Hessian 预测-校正步，不主张公式新颖。
+    scope: CPU 合成二次型
+    purpose: 确认控制确实抵消切换滞后。
+    source: docs/start/H06_counterdiabatic_training.md § 4. 分阶段实验与运行数量
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        作为 LLM 方法新颖，但修正公式 δ∝−Δλ·H⁻¹(g_B−g_A) 即经典 Hessian 预测-校正的隐函数预测步（SHARP, arXiv 2504.05798 所述方案）；
+        Maity et al. (ICLR 2023, arXiv 2205.13575，仅读摘要) 已把预测-校正用于渐变分布偏移（小规模）。未见在 LLM 域切换中使用。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：go ahead，不主张公式新颖，P2 把 Maity et al./SHARP 式预测-校正作为对照
+  - key: h06p1
+    kind: main
+    title: H06-P1 42M 快切换加控制优于快切换与等成本对照
+    statement: >-
+      42M 以 λ=0.2 训练 100M 共享 checkpoint，5 臂 × 50M token：慢切换、快切换、快切换＋低秩控制、快切换＋同额外计算普通更新、
+      快切换＋随机控制方向：支持 = 控制组优于快切换、额外更新与随机方向，并在等时间比较中接近或超过慢切换；受挑战 = 不满足（先诊断方向与成本，不放大）。
+    scope: Dense 42M，FineWeb-Edu(A)/codeparrot-clean(B) 各半 batch，seq 1024，16,384 token/更新
+    purpose: 验证最小语言模型中的切换滞后补偿。
+    source: docs/start/H06_counterdiabatic_training.md § 4. 分阶段实验与运行数量
+    parent: h06p0
+    cost: about 4 GPU·h（约 0.45B 主 token，约 2 倍开销；若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h06p2
+    kind: main
+    title: H06-P2 双向迁移下控制有一致净收益且优于预测-校正基线
+    statement: >-
+      110M 每种子独立共享起点，慢切换/快切换/快切换＋控制/最强等成本基线 × 文本→代码与代码→文本 × 3 配对种子共 24 次 × 200M token，
+      加入调好的低成本预测-校正基线（Maity et al./SHARP 式）：支持 = 两个方向均有一致收益，实际时间至少改善 5% 且终态混合 NLL 不劣于基线
+      0.01 nat/token，控制成本不吞掉收益，旧域退化未被平均指标掩盖，并优于预测-校正基线；受挑战 = 只在一种速度/领域有效（收窄）或被预测-校正复现。
+    scope: Dense 110M，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断机制在方向与种子上是否可重复、是否值得扩大到 P3。
+    source: docs/start/H06_counterdiabatic_training.md § 4. 分阶段实验与运行数量
+    parent: h06p1
+    cost: about 40 GPU·h（3 × 1B 起点 + 4.8B 主 token × 约 2 倍开销 + 消融，未实测吞吐）
+  - key: h06p3
+    kind: main
+    title: H06-P3 反绝热控制在 350M/1.3B 阶段迁移中保持收益（同行评审级验证）
+    statement: >-
+      350M：方法、慢切换、快切换、最强等成本基线 4 臂 × 1B 接续 token × 3 种子（12 次）；1.3B：方法与最强基线 2 臂 × 3B × 3 种子（6 次）；
+      每种子从对应起点分叉，新建起点 3B/5B token/种子计入公共成本：支持 = 实际时间至少改善 5% 且终态混合 NLL 不劣于基线 0.01 nat/token，
+      配对种子方向一致；主张限于阶段迁移/持续预训练；受挑战 = 收益随规模消失或被等成本基线复现。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 在论文规模确认切换滞后补偿的收益。
+    source: docs/start/H06_counterdiabatic_training.md § 4. 分阶段实验与运行数量
+    parent: h06p2
+    cost: about 350 GPU·h（含起点 9B @350M、15B @1.3B 与 30B 主 token，约 2 倍控制开销，未实测吞吐）
+
+  # ---------------- H07 Mori–Zwanzig ----------------
+  - key: h07p0
+    kind: main
+    title: H07-P0 可解析系统中短记忆模型准确并能预测微扰响应
+    statement: >-
+      27 个可解析记忆动力学设置 × 10 初态种子，对照无记忆、线性外推、岭回归记忆、解析记忆：支持 = 有时间尺度分离时短记忆准确，
+      并能预测独立微扰后的响应；受挑战 = 只在原轨迹重放有效，或所需历史随隐藏系统规模膨胀。
+      主张按查新收窄为“显式 Mori–Zwanzig 记忆项相对 Markov 预测（DMD/线性外推）的增益”。
+    scope: CPU 可解析记忆动力学
+    purpose: 确认带记忆的低维闭合在受控系统中成立。
+    source: docs/start/H07_mori_zwanzig_training.md § 4. 分阶段实验与运行数量
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        部分被先占：预测未来权重并插入真实训练已有 NiNo (Knyazev et al., ICLR 2025, arXiv 2409.04434，仅读摘要)、Predictive Differential Training
+        (Wang et al., ICLR 2026，DMD + 一致性掩码，ViT ≤632M；细节来自第三方摘要)、Augmented Koopman (NeurIPS 2026，视觉)、Leap+Verify (arXiv 2602.19580，
+        GPT-2 124M/Qwen 1.5B，仅稳定段接受线性外推)。计划对 PrePO (2605.06755) 的描述有偏差：它是 RLVR 同批 rollout 内外推，不是预训练跳步。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：narrow，主张限于显式 MZ 记忆项相对 Markov DMD/线性外推的增益；P2 加入 NiNo/PDT/Leap+Verify 式对照
+  - key: h07p1
+    kind: main
+    title: H07-P1 42M 上低维投影保留进展且记忆模型优于同成本无记忆模型
+    statement: >-
+      42M 200M token 普通训练，50M/100M/150M 三个 checkpoint，因果固定基底：全更新、rank 8/16 oracle 投影各 128 真步分支，
+      加四个 64 真步扰动分支：支持 = oracle 保留至少 90% 的可辨认验证改进，且带记忆模型在独立分支的 5 步误差比同成本无记忆模型
+      （含 h=1 Markov 与随机特征对照）至少低 20%；受挑战 = 任一门槛失败（先换坐标或停止，不上线跳步）。
+    scope: Dense 42M，FineWeb-Edu，seq 1024，16,384 token/更新
+    purpose: 确认投影与记忆预测，作为在线宏步的前提。
+    source: docs/start/H07_mori_zwanzig_training.md § 4. 分阶段实验与运行数量
+    parent: h07p0
+    cost: about 2 GPU·h（约 0.23B 主 token；若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h07p2
+    kind: main
+    title: H07-P2 在线宏步按真实梯度调用计有净 time-to-target 收益
+    statement: >-
+      110M 每种子共享起点，底座、线性外推、PrePO-style 移植版、同参数量短历史对照、MZ 记忆模型，并加入 NiNo/PDT/Leap+Verify 式预测对照，
+      × 500M token × 3 配对种子；外部代码语料方法与最强基线 2 臂 × 200M × 3 种子：支持 = 包含建模/校正成本的 time-to-target 至少改善 5%，
+      最终 NLL 不劣于最强基线 0.01 nat/token，回退率可接受；受挑战 = 预测位移反复被真实校正抵消、时间增益仅来自少评估/少保存、
+      状态维度逼近全维或跨分支误差爆炸。
+    scope: Dense 110M，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断宏步能否在端到端时间上获益并超过已有权重预测方法。
+    source: docs/start/H07_mori_zwanzig_training.md § 4. 分阶段实验与运行数量
+    parent: h07p1
+    cost: about 40 GPU·h（3 × 1B 起点 + 约 10B 主 token，未实测吞吐）
+  - key: h07p3
+    kind: main
+    title: H07-P3 MZ 宏步在 350M/1.3B 完整训练中保持收益
+    statement: >-
+      350M 从零到 7B token：方法、底座、最强外推基线各 3 种子（9 次）；1.3B 从零到 20B token：方法与最强基线各 3 种子（6 次）：
+      支持 = 包含建模/校正成本的 time-to-target 至少改善 5%，最终 NLL 不劣于最强基线 0.01 nat/token，配对种子方向一致；
+      受挑战 = 状态维度逼近全维、正交化/校正吞掉收益或跨分支误差爆炸。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 确认宏步在完整训练与更大规模上的净收益。
+    source: docs/start/H07_mori_zwanzig_training.md § 4. 分阶段实验与运行数量
+    parent: h07p2
+    cost: about 850 GPU·h（63B token @350M + 120B token @1.3B，未实测吞吐）
+
+  # ---------------- H08 信息预算 ----------------
+  - key: h08p0
+    kind: main
+    title: H08-P0 受控闭环中压缩历史的失效边界可外推预测
+    statement: >-
+      线性隐藏状态单元（a ∈ {0.98,1.02}，观测率 p 扫描）与 d=64–512 旋转二次闭环，分别做 A 间歇草图与 B 完整梯度仅压缩历史
+      （rank 比例 1/16–1/2，刷新 8/32/128），对照完整动量、无动量、固定秩、随机分配与简单残差阈值：支持（工程层 B）= 在未拟合的
+      漂移速度/维度上边界指标仍能预测失效；相变层 A 另需预先选定的有限尺寸标度形式在留出预测误差上胜过平滑 logistic/样条，
+      否则只保留 B；受挑战 = 边界随窗口任意移动或无法外推。
+    scope: CPU 合成线性系统与二次闭环
+    purpose: 区分可观测性阈值与普通压缩失效，分开相变主张与工程主张。
+    source: docs/start/H08_information_budget_transition.md § 3. P0：先区分可观测性阈值与普通压缩失效
+    parent: h00
+    cost: about 0 GPU·h（CPU）
+    doubt:
+      lack: novelty
+      basis: >-
+        部分被先占：MLorc (Shen et al., arXiv 2506.01897v3, §3.2.1) 即完整当前梯度+低秩压缩动量（固定 rank，无失效分析）；AdaRankGrad (ICLR 2025,
+        arXiv 2410.17881, §3.3) 按解释方差阈值逐层定 rank，基本等于“简单残差阈值”基线；AdaPM (2510.09103)、MoARa (2609.15037)、Tiwari (ICML 2026) 静态预算分配。
+        未见对跟踪失效的预测与硬字节预算下的在线风险分配。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：go ahead，P1 把 AdaRankGrad 阈值、AdaPM 与均匀分配作为对照，MLorc 作为压缩基底参照
+  - key: h08p1
+    kind: main
+    title: H08-P1 42M 上风险预测优于当前残差且自适应分配胜过简单规则
+    statement: >-
+      42M，第 2/5/8 层 FFN down-projection，两个独立种子 0.1B 前缀（一校准一留出），离线 rank 8–64 影子状态；在线完整动量参考、固定 rank 16、
+      自适应风险分配、简单残差阈值（AdaRankGrad 式）、AdaPM 式静态分配、均匀分配，从相同 checkpoint 各分叉 2,048 步并在两个留出 checkpoint 复验，
+      匹配持久状态硬字节上限，以 MLorc 式压缩为参照：支持 = 风险预测在留出轨迹优于“只看当前残差”，自适应分配稳定胜过固定 rank、
+      AdaRankGrad 式阈值、AdaPM 式与均匀分配中最强者；受挑战 = 只预测了层大小/梯度范数，或简单规则达到同样效果。
+    scope: Dense 42M，FineWeb-Edu，seq 1024，16,384 token/更新
+    purpose: 证明失效指标在真实 LM 中有用，决定是否升级边界驱动控制器。
+    source: docs/start/H08_information_budget_transition.md § 4. P1：在 42M LM 上证明指标真的有用
+    parent: h08p0
+    cost: about 5 GPU·h（约 0.7B token + 影子 rank 状态；若在本机 L4 完成则不计入 Miyabi 预算）
+  - key: h08p2
+    kind: main
+    title: H08-P2 预算分配在固定状态字节下有可评审的质量或资源收益
+    statement: >-
+      P2-A 110M × 1B token × 3 种子：完整参考、最佳固定 rank、简单阈值、自适应风险分配，再筛 8-bit AdamW、GaLore、APOLLO、AdaPM 的竞争预算点；
+      P2-B 350M × 2B token × 3 种子：新方法、最强固定压缩、最强简单自适应，常规文本与受控文本/代码漂移分批：支持 = NLL 容差 0.01 nat/token 内
+      状态字节节省至少 20%，或同质量 time-to-target 改善至少 5%，两个环境中的收益范围说清楚；受挑战 = 简单阈值达到同样效果，
+      或控制与重分配抵消内存/时间收益。
+    scope: Dense 110M 与 350M，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 把机制证据变成可评审的资源结果，判断是否扩大到 P3。
+    source: docs/start/H08_information_budget_transition.md § 5. P2 与 P3：将机制证据变成可评审的资源结果
+    parent: h08p1
+    cost: about 190 GPU·h（P2-A 约 15B token + P2-B 约 36B token，未实测吞吐）
+    doubt:
+      lack: feasibility
+      basis: >-
+        P2 粗估约 190 GPU·h，为各 P2 中最高；350M 吞吐尚未实测，粗估可能偏差 2–3 倍；P2 预算尚未给定。
+      options: >-
+        已决定（用户 2026-11-29，按建议）：先在 Miyabi 实测吞吐，再决定是否收窄（P2-B 只做一个环境，或改为 110M）
+  - key: h08p3
+    kind: main
+    title: H08-P3 预算分配在 350M/1.3B 上给出质量—字节—内存—时间收益
+    statement: >-
+      350M × 5B token 与 1.3B × 10B token，每档新方法、最强压缩竞争者、最强简单分配策略 × 3 种子，完整 AdamW 作为质量锚点；
+      大模型只验证已选预算：支持 = NLL 容差 0.01 nat/token 内状态字节节省至少 20% 或同质量 time-to-target 改善至少 5%，
+      并给出质量、状态字节、总内存、时间四项结果；受挑战 = 简单阈值达到同样效果或控制与重分配抵消收益。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 确认信息预算分配的资源收益随规模保持。
+    source: docs/start/H08_information_budget_transition.md § 5. P2 与 P3：将机制证据变成可评审的资源结果
+    parent: h08p2
+    cost: about 750 GPU·h（45B token @350M + 90B token @1.3B，未实测吞吐）
+questions: []

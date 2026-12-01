@@ -14,13 +14,13 @@ models:
   - codex:gpt-6-astra@high
   scientist:
   - claude:claude-opus-5-5@xhigh
-  - codex:gpt-6-astra@high
+  - codex:gpt-6.2-astra@high
   researcher:
   - claude:claude-sonnet-5-5@xhigh
-  - codex:gpt-6-astra@medium
+  - codex:gpt-6.2-sol@xhigh
   reviewer:
   - codex:gpt-6.2-astra@high
-  - claude:claude-opus-5-5@medium
+  - claude:claude-opus-5-5@high
   advisor:
   - codex:gpt-6-astra@max
   - claude:claude-fable-5-2@max
@@ -39,7 +39,7 @@ agents:
   heartbeat_minutes: 5
   page_minutes: 15
   deadlines:
-    default: 240
+    default: 20
 limits:
   envelope_lines:
   - 0.8
