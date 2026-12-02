@@ -118,6 +118,24 @@ arm in E, decided when E is designed.
   Inductor's C++ builds; the S-blend test's atol was below its own FP32 read-back resolution. Revision 2 (job script
   uses /usr/bin/gcc, g++; test atol adds the read-back resolution; gate needs the exact expected counts) passed
   RV-0063 and was sealed at d498c0f; T-0048 re-dispatched from gpu_tests. The fix is merged into T-0051 as well.
+- 2026-12-02 · E-0017 gate passed at d498c0f (ATT-0372-1: 17 passed, 1 skipped, 165 deselected). Revision 3 (manifest
+  lists concrete arm names; result manifests importable by rl: arm split/config as declared, repo-relative artifacts
+  with blake2b digests, 2c5a77e) passed RV-0066; T-0048 re-dispatched at 2c5a77e. Same manifest writer merged into
+  T-0051 (64f0867, import test; E-0019 CUDA test passed on the L4 in 24 s) and the E-0019 brief drafted with a queue
+  section for the Miyabi backlog (smoke on debug-g, prefix/rows on debug-g or short-g by measured walltime, rows
+  queued afterok behind the prefix; 50f0f63).
+- 2026-12-02 06:15 UTC · **Paused by the user (via the coordinator): finish submitted jobs, submit nothing new.**
+  State at the pause:
+  - T-0048 / E-0017@3 (researcher-T-0048): two jobs queued on debug-g, left to finish: 4361647 `lr_3e-4`
+    (ATT-0381-1, 20 min, est. start 19:22 JST) and 4361649 `timing_F_K8` (ATT-0382-1, 10 min, est. start 15:41 JST),
+    output `/work/xg24i002/x10041/llm-opt/runs/e0017-2c5a77e1e16b/`. Not submitted: the rest of round 1 (`lr_3e-3`,
+    `lr_3e-2`), `timing_F_K64`, `timing_every`, `timing_qr_full_K16`, later LR rounds, `summarize`.
+  - T-0051 / E-0019@1 (draft, not sealed, held by me), branch sr/T-0051 at 50f0f63: code, tests, manifest and brief
+    ready; missing the matrix LR (`gh200_prefix.yaml`, 0.003 placeholder) and the GPU-hour cap and walltimes, all
+    from E-0017's summary.
+  - Next on resume: researcher fetches/imports the two finished arms, checks they import as evidence, submits the
+    remaining E-0017 arms (debug-g), runs `summarize`; I accept T-0048, merge into T-0051, set LR, cap and walltimes,
+    `rl experiment set E-0019`, `rl task test T-0051`, design review, dispatch. Stages E, F follow (plan § 4).
 
 ## 6. Known limits of the design
 
