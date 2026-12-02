@@ -73,6 +73,18 @@ arm in E, decided when E is designed.
   from B, with the same sign in both bands or in ≥ 4 of 6 windows. C3: the same P − J difference under QR repair keeps
   its sign and at least half its size. C4: both new seeds give the same sign beyond their own J − J′.
 
+## 5a. Open items (log)
+
+- 2026-12-02 · Data. Locked v1 `text.train` has 25.0M tokens (T-0003 report), so one 200M lineage (100M prefix +
+  100M fork) would repeat it 8 times, and overfitting would confound dev NLL and the loss dynamics. RQ-0004 asks the user
+  for a v2 build from the same FineWeb-Edu file with a 0.5B train quota (dev/test/probe identical to v1). Stages B–F wait
+  on the answer; the prep task (T-0045) does not.
+- Stage B sketch (finalised after the T-0045 smoke shows the update RMS): one shared LR for the Shampoo and AdamW parts
+  (the spectral-scaled Shampoo update has O(1) element RMS, as in 2607.20548's RMS matching), three values a factor 3
+  apart chosen from the measured update RMS, 20M tokens from scratch each, F K = 10, β1 0.9, same warmup as the prefix;
+  extend by one value if the best is at an edge; at most 8 runs. Pick the lowest dev NLL; within 0.01, the smaller LR.
+  GH200 timing of F K = 8, F K = 64, `every`, `qr_full`, 20 + 200 steps each, to re-derive C–F costs.
+
 ## 6. Known limits of the design
 
 - The QR control removes basis staleness and also shrinks the refresh jumps. A P/J difference that vanishes under QR
