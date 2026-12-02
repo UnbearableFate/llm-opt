@@ -22,6 +22,6 @@ after:
   - {test_eval: "h06_p1_evidence test-eval --runs OUT (local L4; only if every dev condition holds; once)", split: test}
   - {decide: "h06_p1_evidence decide --runs OUT (adds the test direction; writes decision.json)"}
 metrics: [V_end at 3051 (dev) per arm, ctrl V_end at slow's wall time (dev), V_end at 3051 (test, after a dev pass)]
-outputs: [OUT/<arm>/{eval,metrics}.jsonl, OUT/<arm>/result.json, OUT/<arm>/checkpoints/step-003051, OUT/decision_dev.json, OUT/test_eval.json, OUT/decision.json]
+outputs: ["OUT/<arm>/eval.jsonl", "OUT/<arm>/metrics.jsonl", "OUT/<arm>/result.json", "OUT/<arm>/checkpoints/step-003051", OUT/decision_dev.json, OUT/test_eval.json, OUT/decision.json]
 stop_when: "an arm fails or the driver summary refuses the pairing: stop and report; no reruns of a finished arm"
 budget: {gpus: 1, wall_hours: 1.0, main_tokens: 250M, trials: 1 per arm, gpu_hours: "≤1.5 GH200·h (smoke + formal + one retry margin); local L4 for smoke and test check"}
