@@ -76,8 +76,8 @@ ssh miyabi-g "cd $SRC && qsub -q regular-g -W group_list=xg24i002 -l walltime=00
 The job ends with `smoke-check` (as in § 2) and `estimate` on its own output; it exits non-zero if the check
 fails or the estimate is over budget. Read `$M/smoke_gh200/{smoke_check,estimate}.json`, `job.txt` (GH200, arm
 start/end) and `data_verify.txt` (`ok`), and record the trial attempt with both. `estimate` scales each smoke
-cost by its formal count: setup once per arm, ordinary steps × 3051, event steps (refresh or ramp end) × 12 on
-w = 0.1 arms, evaluations × 12, checkpoints × 2, plus the job prelude; `walltime` is 1.5 × that, rounded up to
+cost by its formal count: setup once per arm, ordinary steps × 3051, on w = 0.1 arms the refresh-grid steps × 11
+and the ramp-end step × 1 (priced separately), evaluations × 12, checkpoints × 2, plus the job prelude; `walltime` is 1.5 × that, rounded up to
 5 min. If `within_budget` is false (over 1 h), stop and report.
 
 ## 5. Formal job

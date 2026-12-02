@@ -175,6 +175,36 @@ def test_formal_event_and_eval_counts():
     assert E.eval_steps(ctrl) == [0, *range(305, 3051, 305), 3051] and len(E.eval_steps(ctrl)) == 12
     smoke = E.arm_spec("ctrl", FROZEN, smoke=True)
     assert len(smoke.refresh_steps()) == 2 and len(E.eval_steps(smoke)) == 3
+    assert [len(x) for x in E.event_classes(ctrl)] == [11, 1]  # priced apart (RV-0062#F2)
+    assert [len(x) for x in E.event_classes(smoke)] == [2, 1]
+    assert E.event_classes(E.arm_spec("slow", FROZEN)) == (set(), set())
+
+
+def test_estimate_prices_refreshes_and_the_ramp_end_apart(tmp_path):
+    """Synthetic smoke: ordinary step 0.2 s, refresh-grid step +3 s, ramp-end step +0.5 s. The formal ctrl
+    estimate must carry 11 x 3 + 1 x 0.5, not 12 x the pooled mean (2 x 3 + 0.5) / 3."""
+    runs = tmp_path / "runs"
+    for arm in E.ARMS:
+        spec = E.arm_spec(arm, FROZEN, smoke=True)
+        grid, end = E.event_classes(spec)
+        wall, rows, ev = 4.0, [], [{"step": 0, "wall_seconds": 4.0, "times_s": {"eval": 1.0}}]
+        for t in range(1, spec.steps + 1):
+            extra = 3.0 if t in grid else 0.5 if t in end else 0.0
+            times = {"main": 0.2 + extra, "eval": 0.0, "checkpoint": 0.0}
+            wall += times["main"]
+            if t in E.eval_steps(spec):
+                times["eval"] = 1.0
+                wall += 1.0
+                ev.append({"step": t, "wall_seconds": wall, "times_s": {"eval": 1.0}})
+            rows.append({"step": t, "wall_seconds": wall, "times_s": times})
+        (runs / arm).mkdir(parents=True)
+        (runs / arm / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        (runs / arm / "eval.jsonl").write_text("".join(json.dumps(r) + "\n" for r in ev))
+    est = E.walltime_estimate(runs, frozen_file(tmp_path))
+    ctrl = est["arms"]["ctrl"]
+    assert (ctrl["grid_s"], ctrl["ramp_end_s"]) == (pytest.approx(3.0), pytest.approx(0.5))
+    assert ctrl["estimate_s"] == pytest.approx(3.0 + 3051 * 0.2 + 11 * 3.0 + 0.5 + 12 * 1.0)
+    assert est["arms"]["slow"]["estimate_s"] == pytest.approx(3.0 + 3051 * 0.2 + 12 * 1.0)
 
 
 def test_prelude_from_job_txt(tmp_path):
@@ -308,9 +338,9 @@ def test_end_to_end_on_tiny_runs(tiny, tmp_path, monkeypatch):
     for arm in E.ARMS:
         last = read_jsonl(runs / arm / "metrics.jsonl")[-1]
         assert est["arms"][arm]["estimate_s"] == pytest.approx(last["wall_seconds"], rel=1e-9)
-    assert (
-        est["arms"]["ctrl"]["events"] == 3 and est["arms"]["slow"]["events"] == 0
-    )  # {9, 13} + ramp end
+    ctrl = est["arms"]["ctrl"]
+    assert (ctrl["grid_steps"], ctrl["ramp_end_steps"]) == (2, 1)  # {9, 13} and the ramp end
+    assert (est["arms"]["slow"]["grid_steps"], est["arms"]["slow"]["ramp_end_steps"]) == (0, 0)
     assert est["prelude_s"] == E.PRELUDE_S and est["within_budget"]
     assert est["walltime_s"] % 300 == 0 and est["walltime_s"] >= 1.5 * est["estimate_s"]
     bad = tmp_path / "bad"

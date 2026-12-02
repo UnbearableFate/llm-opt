@@ -77,7 +77,8 @@ seconds, main-update seconds per step and evaluation seconds, read beside the eq
   this frozen.json, the driver's pairing summary, refreshes exactly on the grid, block moved only on ramp steps,
   extra units = ctrl units > 0); the formal job re-checks the GH200 smoke and refuses to start otherwise.
   `walltime_estimate` sizes the formal walltime from the GH200 smoke by event counts (setup once per arm,
-  3051 steps, 12 event steps on w = 0.1 arms, 12 evaluations, 2 checkpoints), × 1.5; over 1 h stops the task.
+  3051 steps; on w = 0.1 arms 11 refresh-grid steps and 1 ramp-end step, each priced from its own smoke steps;
+  12 evaluations, 2 checkpoints), × 1.5; over 1 h stops the task.
 
 ## Limits
 

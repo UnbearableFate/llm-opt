@@ -368,6 +368,15 @@ def event_steps(spec: ForkSpec) -> set[int]:
     return spec.refresh_steps() | {spec.ramp_end()}
 
 
+def event_classes(spec: ForkSpec) -> tuple[set[int], set[int]]:
+    """The two kinds of event step, priced separately: the refresh-grid steps that serve the ramp, and the
+    ramp end when it is not one of them (snapshot only); both empty on slow."""
+    if spec.width != 0.1:
+        return set(), set()
+    grid = spec.refresh_steps()
+    return grid, {spec.ramp_end()} - grid
+
+
 def smoke_check(runs: Path, frozen_path: Path | None = None) -> dict:
     """Checks of the five smoke arms in RUNS (RV-0061#F1): each completed its smoke config derived from the
     same frozen.json; the driver summary accepts the pairing (one complete run per arm, identical samples and
@@ -441,12 +450,19 @@ def _prelude_seconds(runs: Path) -> float:
     return (arm - first).total_seconds()
 
 
+def _mean_extra(walls: dict[int, float], steps: set[int], step_s: float) -> float:
+    extra = [walls[t] - step_s for t in steps]
+    return sum(extra) / len(extra) if extra else 0.0
+
+
 def walltime_estimate(runs: Path, frozen_path: Path | None = None) -> dict:
-    """Formal job time from the GH200 smoke (RV-0061#F2): per arm, setup once, the mean ordinary step times
-    the formal step count, the mean extra cost of an event step times the formal event count (11 refreshes +
-    the ramp end on w = 0.1 arms, not a 3051/96 scaling), the mean evaluation times the formal evaluation
-    count (12), the mean checkpoint times the formal checkpoint count; plus the job prelude. With the formal
-    counts equal to the smoke's, this reproduces each smoke arm's wall time exactly."""
+    """Formal job time from the GH200 smoke (RV-0061#F2, RV-0062#F2): per arm, setup once; the mean ordinary
+    step times the formal step count; on w = 0.1 arms the mean extra cost of a refresh-grid step (refresh,
+    extra updates or snapshot) times the formal grid count (11) and the mean extra cost of the ramp-end step
+    (snapshot only) times its count (1), priced separately (pooling them would price 8 refreshes and 4
+    snapshots); the mean evaluation times the formal evaluation count (12); the mean checkpoint times the
+    formal checkpoint count; plus the job prelude. With formal counts equal to the smoke's this reproduces
+    each smoke arm's wall time exactly."""
     frozen = load_frozen(frozen_path or runs / "frozen.json")
     arms = {}
     for arm in ARMS:
@@ -456,28 +472,31 @@ def walltime_estimate(runs: Path, frozen_path: Path | None = None) -> dict:
         if [e["step"] for e in evals] != eval_steps(smoke) or len(rows) != smoke.steps:
             raise ValueError(f"{arm}: the smoke run is incomplete")
         walls = step_walls(rows, evals[0]["wall_seconds"])
-        events = event_steps(smoke)
-        ordinary = [w for t, w in walls.items() if t not in events]
+        grid, end = event_classes(smoke)
+        ordinary = [w for t, w in walls.items() if t not in grid | end]
         step_s = sum(ordinary) / len(ordinary)
-        extra = [w - step_s for t, w in walls.items() if t in events]
-        event_s = sum(extra) / len(extra) if extra else 0.0
+
+        grid_s, end_s = (_mean_extra(walls, steps, step_s) for steps in (grid, end))
+        f_grid, f_end = (len(x) for x in event_classes(formal))
         eval_s = sum(e["times_s"]["eval"] for e in evals) / len(evals)
         ckpts = [r["times_s"]["checkpoint"] for r in rows if r["times_s"].get("checkpoint")]
         ckpt_s = sum(ckpts) / len(ckpts) if ckpts else 0.0
         setup_s = evals[0]["wall_seconds"] - evals[0]["times_s"]["eval"]
-        n_events = len(event_steps(formal))
         total = (
             setup_s
             + formal.steps * step_s
-            + n_events * event_s
+            + f_grid * grid_s
+            + f_end * end_s
             + len(eval_steps(formal)) * eval_s
             + len(formal.checkpoint_steps) * ckpt_s
         )
         arms[arm] = {
             "setup_s": setup_s,
             "step_s": step_s,
-            "event_s": event_s,
-            "events": n_events,
+            "grid_s": grid_s,
+            "grid_steps": f_grid,
+            "ramp_end_s": end_s,
+            "ramp_end_steps": f_end,
             "evals": len(eval_steps(formal)),
             "eval_s": eval_s,
             "checkpoint_s": ckpt_s,
