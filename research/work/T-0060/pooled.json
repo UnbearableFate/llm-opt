@@ -1,0 +1,360 @@
+{
+  "task": "T-0060",
+  "experiment": "E-0023@1",
+  "design": "DOC-0101@2",
+  "sealed_commit": "5f57509373f601e84aad021e0b964332c37c04b9",
+  "sealed_manifest": {
+    "path": "src/physopt/configs/n9_k_screen/arms.yaml",
+    "digest": "blake2b:e36a097d4ae56f303932267ce2cbb7d07336f0f06318860a27a153579f9fd03c"
+  },
+  "environment": {
+    "python_executable": "/home/yu/workspace/llm-opt/.venv/bin/python",
+    "python_version": "3.13.14",
+    "uv_lock_git_blob": "0c24bf4b58d2450bf34577ade601156858c67384",
+    "package_versions": {
+      "NumPy": "2.5.5",
+      "SciPy": "1.18.1",
+      "PyYAML": "6.0.4"
+    },
+    "cpu": "AMD EPYC 9354P 32-Core Processor",
+    "architecture": "x86_64",
+    "threads": {
+      "OMP_NUM_THREADS": 1,
+      "OPENBLAS_NUM_THREADS": 1,
+      "MKL_NUM_THREADS": 1
+    },
+    "gpu_count": 0,
+    "pythonpath": "/home/yu/workspace/llm-opt-worktrees/T-0060/src"
+  },
+  "execution": {
+    "start_utc": "2026-12-02T12:09:34Z",
+    "end_utc": "2026-12-02T12:12:05Z",
+    "sequence_wall_seconds": 151.0,
+    "run_wall_seconds": 147.23,
+    "cpu_seconds": 146.46,
+    "failed_attempts": 0,
+    "trial_attempts": 0,
+    "gpu_hours": 0,
+    "training_tokens": 0,
+    "usage_record": "U-0053",
+    "trajectories": 56,
+    "finite_observations": 1848
+  },
+  "runs": [
+    {
+      "result": "RES-0380",
+      "attempt": "ATT-0409-1",
+      "arm": "committee",
+      "seed": 61301,
+      "metrics": {
+        "ordered_settings": 3,
+        "disordered_settings": 0,
+        "unresolved_settings": 4
+      },
+      "runtime": {
+        "wall_seconds": 65.79,
+        "user_seconds": 65.36,
+        "system_seconds": 0.1,
+        "start_utc": "2026-12-02T12:09:35Z",
+        "end_utc": "2026-12-02T12:10:40Z",
+        "cpu_seconds": 65.46
+      },
+      "result_manifest": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/committee-61301.result.json",
+        "digest": "blake2b:a3573e72d684ac6702a5c6d0c8362f40290bc44f3991e0b47143007869ba32be"
+      },
+      "screen": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/committee-61301/screen.json",
+        "digest": "blake2b:54ba51a29e171cd0e392b3f3e3fde80602fb1277c8728a7decfaa5ae8ef634b7"
+      },
+      "trajectory_count": 14,
+      "start_labels": [
+        {
+          "eta": 0.025,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.0625,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.125,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.25,
+          "near_symmetric": "unresolved",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.5,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        },
+        {
+          "eta": 1.0,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        },
+        {
+          "eta": 2.0,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        }
+      ]
+    },
+    {
+      "result": "RES-0381",
+      "attempt": "ATT-0410-1",
+      "arm": "committee",
+      "seed": 61302,
+      "metrics": {
+        "ordered_settings": 3,
+        "disordered_settings": 0,
+        "unresolved_settings": 4
+      },
+      "runtime": {
+        "wall_seconds": 66.03,
+        "user_seconds": 65.78,
+        "system_seconds": 0.08,
+        "start_utc": "2026-12-02T12:10:42Z",
+        "end_utc": "2026-12-02T12:11:48Z",
+        "cpu_seconds": 65.86
+      },
+      "result_manifest": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/committee-61302.result.json",
+        "digest": "blake2b:7e4025aa7581b0878344458d72b7badb6f55a6b17c61a09184f5826cc9b0443c"
+      },
+      "screen": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/committee-61302/screen.json",
+        "digest": "blake2b:a39b8632ce235158ecf364d0c918eebe78ada446ed12d23c94618a062700ab47"
+      },
+      "trajectory_count": 14,
+      "start_labels": [
+        {
+          "eta": 0.025,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.0625,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.125,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.25,
+          "near_symmetric": "unresolved",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.5,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        },
+        {
+          "eta": 1.0,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        },
+        {
+          "eta": 2.0,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        }
+      ]
+    },
+    {
+      "result": "RES-0382",
+      "attempt": "ATT-0411-1",
+      "arm": "mixture",
+      "seed": 61301,
+      "metrics": {
+        "ordered_settings": 5,
+        "disordered_settings": 0,
+        "unresolved_settings": 2
+      },
+      "runtime": {
+        "wall_seconds": 7.79,
+        "user_seconds": 7.54,
+        "system_seconds": 0.07,
+        "start_utc": "2026-12-02T12:11:49Z",
+        "end_utc": "2026-12-02T12:11:56Z",
+        "cpu_seconds": 7.61
+      },
+      "result_manifest": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/mixture-61301.result.json",
+        "digest": "blake2b:4f615fa75b05d8b6583e54491aafc7c663c85bf1de5d1ba9ba65d7b6c07b2b6f"
+      },
+      "screen": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/mixture-61301/screen.json",
+        "digest": "blake2b:32bed395fdbeab2978a652625ae2621924ce314fed190c64c1b63224eb176d69"
+      },
+      "trajectory_count": 14,
+      "start_labels": [
+        {
+          "eta": 0.025,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.1,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.4,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.8,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 1.25,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 1.6,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        },
+        {
+          "eta": 1.85,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        }
+      ]
+    },
+    {
+      "result": "RES-0383",
+      "attempt": "ATT-0412-1",
+      "arm": "mixture",
+      "seed": 61302,
+      "metrics": {
+        "ordered_settings": 5,
+        "disordered_settings": 0,
+        "unresolved_settings": 2
+      },
+      "runtime": {
+        "wall_seconds": 7.62,
+        "user_seconds": 7.45,
+        "system_seconds": 0.08,
+        "start_utc": "2026-12-02T12:11:57Z",
+        "end_utc": "2026-12-02T12:12:05Z",
+        "cpu_seconds": 7.53
+      },
+      "result_manifest": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/mixture-61302.result.json",
+        "digest": "blake2b:c358932444d24b60cd91e723984ac0c77a76484b31ee6bfb4ab77bbfe7f73b8f"
+      },
+      "screen": {
+        "path": "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/mixture-61302/screen.json",
+        "digest": "blake2b:b2421ae7b9e3f6a1cddc20ed13ddc182f46264aeac11f14d0f4c42c870a19543"
+      },
+      "trajectory_count": 14,
+      "start_labels": [
+        {
+          "eta": 0.025,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.1,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.4,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 0.8,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 1.25,
+          "near_symmetric": "ordered",
+          "specialized": "ordered"
+        },
+        {
+          "eta": 1.6,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        },
+        {
+          "eta": 1.85,
+          "near_symmetric": "unresolved",
+          "specialized": "unresolved"
+        }
+      ]
+    }
+  ],
+  "pool_argv": [
+    "/home/yu/workspace/llm-opt/.venv/bin/python",
+    "-m",
+    "physopt.experiments.n9_k_screen",
+    "pool",
+    "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/committee-61301/screen.json",
+    "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/committee-61302/screen.json",
+    "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/mixture-61301/screen.json",
+    "/home/yu/workspace/llm-opt-runs/T-0060-E-0023.N2hVAjLj/mixture-61302/screen.json"
+  ],
+  "pooled": {
+    "committee": {
+      "etas": [
+        0.025,
+        0.0625,
+        0.125,
+        0.25,
+        0.5,
+        1.0,
+        2.0
+      ],
+      "labels": [
+        "ordered",
+        "ordered",
+        "ordered",
+        "unresolved",
+        "unresolved",
+        "unresolved",
+        "unresolved"
+      ],
+      "bracket": null
+    },
+    "mixture": {
+      "etas": [
+        0.025,
+        0.1,
+        0.4,
+        0.8,
+        1.25,
+        1.6,
+        1.85
+      ],
+      "labels": [
+        "ordered",
+        "ordered",
+        "ordered",
+        "ordered",
+        "ordered",
+        "unresolved",
+        "unresolved"
+      ],
+      "bracket": null
+    }
+  },
+  "sealed_code_review": "RV-0077"
+}
