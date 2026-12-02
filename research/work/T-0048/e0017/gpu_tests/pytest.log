@@ -1,0 +1,1796 @@
+F.........s..FFFFF                                                       [100%]
+=================================== FAILURES ===================================
+_________ test_s_blend_equals_the_hand_computation_for_j_1_to_5[cuda] __________
+
+device = 'cuda'
+
+    @pytest.mark.parametrize("device", DEVICES)
+    def test_s_blend_equals_the_hand_computation_for_j_1_to_5(device):
+        shape, bs, lr, K, q = (6, 10), 8, 0.1, 8, 4
+        grid = block_grid(shape, bs)  # (6 x 8), (6 x 2)
+        p = H.make_params([shape], device=device)
+        opt = ScheduledShampoo(p, **H.cfg(arm="S", K=K, q=q, lr=lr, weight_decay=0.0, block_size=bs))
+        old = new = None
+        for t in range(14):
+            H.feed(p, t, [shape])
+            before = p[0].detach().clone()
+            opt.step()
+            applied = (before - p[0].detach()) / lr  # the scaled direction d that was applied
+            st = opt.state[p[0]]
+            if t == K:  # the event step: a blend starts, the stored ones are the new ones
+                old = [(a.clone(), b.clone()) for a, b in zip(st["PL_old"], st["PR_old"])]
+                new = [(a.clone(), b.clone()) for a, b in zip(st["PL"], st["PR"])]
+                assert st["blend_j"] == 1
+            if t < K:
+                continue
+            j = t - K + 1
+            for i, (r0, r1, c0, c1) in enumerate(grid):
+                m = st["exp_avg"][r0:r1, c0:c1]
+                d_new = (new[i][0] @ m) @ new[i][1]
+                d_old = (old[i][0] @ m) @ old[i][1]
+                alpha = min(1.0, j / q)
+                want = d_new if alpha >= 1 else (1 - alpha) * d_old + alpha * d_new
+                want = want * (m.shape[0] * m.shape[1]) ** 0.25  # spectral scale, p_root_inv = 4
+>               torch.testing.assert_close(applied[r0:r1, c0:c1], want, rtol=2e-5, atol=2e-6)
+E               AssertionError: Tensor-likes are not close!
+E               
+E               Mismatched elements: 1 / 48 (2.1%)
+E               Greatest absolute difference: 2.3618340492248535e-06 at index (0, 7) (up to 2e-06 allowed)
+E               Greatest relative difference: 0.00013703503645956516 at index (0, 7) (up to 2e-05 allowed)
+
+tests/methods/h02_refresh/test_h02_blend_repair.py:46: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:convert_frame.py:278 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:output_graph.py:2691 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2257 
+DEBUG    torch.__trace:autograd_cache.py:1015 
+DEBUG    torch.__trace:compile_fx.py:2592 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2623 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph_capture.py:423 
+DEBUG    torch.__trace:graph_capture.py:441 
+DEBUG    torch.__trace:graph_compile.py:392 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2415 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2441 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1304 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1355 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1393 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph.py:2689 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:async_compile.py:124 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2257 
+DEBUG    torch.__trace:compile_fx.py:1138 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:guards.py:4405 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:1888 
+DEBUG    torch.__trace:utils.py:2218
+__ test_resume_in_the_middle_equals_the_continuous_run_bitwise[cuda-s_blend] ___
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x4000f35f9160>
+closure = None
+
+    @torch.no_grad()
+    def step(self, closure: Callable[[], float] | None = None) -> None:
+        if closure is not None:
+            raise ValueError("closure is not supported")
+        t0 = time.perf_counter()
+        if self.guard_nonfinite:
+            self._gate()
+        rank = self.env.rank
+        stash: list[tuple[torch.nn.Parameter, torch.Tensor]] = []
+        for _name, p, owner in self._matrix:
+            if owner != rank and p.grad is not None:
+                stash.append((p, p.grad))
+                p.grad = None
+        failure: Exception | None = None
+        try:
+            for part in self.parts:
+>               part.opt.step()
+
+src/physopt/optim/composite.py:194: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/optim/optimizer.py:535: in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/methods/h02_refresh/shampoo.py:592: in step
+    self._step()
+src/physopt/methods/h02_refresh/shampoo.py:629: in _step
+    self._momentum_and_factors(w)
+src/physopt/methods/h02_refresh/shampoo.py:655: in _momentum_and_factors
+    ema_update(st["exp_avg"], grad, w.group["momentum"])
+src/physopt/methods/h02_refresh/shampoo.py:249: in ema_update
+    _EMA_UPDATE(exp_avg, grad, momentum=momentum)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_dynamo/eval_frame.py:1062: in compile_wrapper
+    raise e.remove_dynamo_frames() from None  # see TORCHDYNAMO_VERBOSE=1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1069: in _compile_fx_inner
+    raise InductorError(e, currentframe()).with_traceback(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1049: in _compile_fx_inner
+    mb_compiled_graph = fx_codegen_and_compile(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1836: in fx_codegen_and_compile
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1597: in codegen_and_compile
+    compiled_module = graph.compile_to_module()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2613: in compile_to_module
+    return self._compile_to_module()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2623: in _compile_to_module
+    mod = self._compile_to_module_lines(wrapper_code)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2698: in _compile_to_module_lines
+    mod = PyCodeCache.load_by_key_path(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3976: in load_by_key_path
+    mod = _reload_python_module(key, path, set_sys_modules=in_toplevel)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/runtime/compile_tasks.py:35: in _reload_python_module
+    exec(code, mod.__dict__, mod.__dict__)
+../../runs/e0017-531c52ae69e8/tmp/ATT-0368-1/inductor/cb/ccbqnpc33xnkbmj7zodzt3mft2w3gj7hd4l722lax62d4u7fyafw.py:33: in <module>
+    cpp_fused_copy__lerp_0 = async_compile.cpp_pybinding(['const float*', 'const float*', 'float*', 'const int64_t', 'const int64_t'], r'''
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/async_compile.py:535: in cpp_pybinding
+    get_result = CppPythonBindingsCodeCache.load_pybinding_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3433: in load_pybinding_async
+    get_result = cls.load_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3165: in load_async
+    main_build_option.precompiled_header = _precompile_header(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:2989: in _precompile_header
+    preprocessor.build()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:2439: in build
+    run_compile_cmd(build_cmd, cwd=_build_tmp_dir)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:688: in run_compile_cmd
+    _run_compile_cmd(cmd_line, cwd)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cmd_line = '/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e...csrc/api/include    -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmp55j4wbg6/header.i'
+cwd = '/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmp55j4wbg6/header_CxxBuild'
+
+    def _run_compile_cmd(cmd_line: str, cwd: str) -> None:
+        cmd = shlex.split(cmd_line)
+        try:
+            subprocess.run(
+                cmd, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except subprocess.CalledProcessError as e:
+            output = e.stdout.decode(*SUBPROCESS_DECODE_ARGS)
+            openmp_problem = "'omp.h' file not found" in output or "libomp" in output
+            if openmp_problem and sys.platform == "darwin":
+                instruction = (
+                    "\n\nOpenMP support not found. Please try one of the following solutions:\n"
+                    "(1) Set the `CXX` environment variable to a compiler other than Apple clang++/g++ "
+                    "that has builtin OpenMP support;\n"
+                    "(2) install OpenMP via conda: `conda install llvm-openmp`;\n"
+                    "(3) install libomp via brew: `brew install libomp`;\n"
+                    "(4) manually setup OpenMP and set the `OMP_PREFIX` environment variable to point to a path"
+                    " with `include/omp.h` under it."
+                )
+                output += instruction
+>           raise exc.CppCompileError(cmd, output) from e
+E           torch._inductor.exc.InductorError: CppCompileError: C++ compile error
+E           
+E           Command:
+E           /work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmp55j4wbg6/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmp55j4wbg6/header.i
+E           
+E           Output:
+E           nvc++-Error-Unknown switch: -fno-trapping-math
+E           nvc++-Error-Unknown switch: -funsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -fno-math-errno
+E           nvc++-Error-Unknown switch: -fno-unsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -ffp-contract=off
+E           nvc++-Error-Unknown switch: -Wno-unknown-pragmas
+E           
+E           
+E           Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:683: InductorError
+
+The above exception was the direct cause of the following exception:
+
+case = 's_blend', device = 'cuda'
+tmp_path = PosixPath('/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest/test_resume_in_the_middle_equa0')
+
+    @pytest.mark.parametrize("case", list(CASES))
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "cpu",
+            pytest.param(
+                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA")
+            ),
+        ],
+    )
+    def test_resume_in_the_middle_equals_the_continuous_run_bitwise(case, device, tmp_path):
+        spec = _spec(case, device)
+        overrides, total, stop, what = CASES[case]
+>       cont = _run(tmp_path, spec)
+               ^^^^^^^^^^^^^^^^^^^^
+
+tests/methods/h02_refresh/test_h02_resume.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/methods/h02_refresh/test_h02_resume.py:44: in _run
+    out = run_training(spec, DistEnv(), root=root, ledger=RunLedger(root / "ledger.jsonl"), **kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/physopt/experiments/driver.py:422: in run_training
+    result = runner.train_step()
+             ^^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:451: in train_step
+    return self._train_step()
+           ^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:607: in _train_step
+    self.optimizer.step()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/optim/composite.py:200: in step
+    self._sync(failure)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x4000f35f9160>
+failure = InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64...o this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')
+
+    def _sync(self, failure: Exception | None) -> None:
+        """Share the outcome of the local update, then broadcast every matrix from its owner (spec
+        order). The outcome is shared *before* the first broadcast: a rank whose update raised must
+        not leave the others waiting in a collective, so every rank raises. Everything from the
+        end of the local update to the last broadcast is booked as ``communication``: that includes
+        the wait for the slowest owner, which is what the step pays for the imbalance."""
+        self._last_comm = 0.0
+        cuda = self.env.device.type == "cuda"
+        if self.env.is_distributed:
+            if cuda:
+                torch.cuda.synchronize(
+                    self.env.device
+                )  # local kernels end here (not communication)
+            t0 = time.perf_counter()
+        failed = self.env.any_flag(failure is not None)
+        if failed:
+>           raise OptimizerStepError(
+                "optimizer update failed on at least one rank (this rank: "
+                f"{'failed: ' + repr(failure) if failure is not None else 'ok'}); parameters and "
+                "optimizer state may be partially written: restart from the last complete "
+                "checkpoint"
+            ) from failure
+E           physopt.optim.composite.OptimizerStepError: optimizer update failed on at least one rank (this rank: failed: InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmp55j4wbg6/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmp55j4wbg6/header.i\n\nOutput:\nnvc++-Error-Unknown switch: -fno-trapping-math\nnvc++-Error-Unknown switch: -funsafe-math-optimizations\nnvc++-Error-Unknown switch: -fno-math-errno\nnvc++-Error-Unknown switch: -fno-unsafe-math-optimizations\nnvc++-Error-Unknown switch: -ffp-contract=off\nnvc++-Error-Unknown switch: -Wno-unknown-pragmas\n\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')); parameters and optimizer state may be partially written: restart from the last complete checkpoint
+
+src/physopt/optim/composite.py:220: OptimizerStepError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:guards.py:5192 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:structured.py:28 
+DEBUG    torch.__trace:convert_frame.py:278 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:output_graph.py:2691 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2257 
+DEBUG    torch.__trace:autograd_cache.py:1015 
+DEBUG    torch.__trace:compile_fx.py:2592 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2623 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph_capture.py:423 
+DEBUG    torch.__trace:graph_capture.py:441 
+DEBUG    torch.__trace:graph_compile.py:392 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2415 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2441 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1304 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1355 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1393 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph.py:2689 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:convert_frame.py:1992 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:1888 
+DEBUG    torch.__trace:utils.py:2218
+__ test_resume_in_the_middle_equals_the_continuous_run_bitwise[cuda-p_window] __
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x40033981b4d0>
+closure = None
+
+    @torch.no_grad()
+    def step(self, closure: Callable[[], float] | None = None) -> None:
+        if closure is not None:
+            raise ValueError("closure is not supported")
+        t0 = time.perf_counter()
+        if self.guard_nonfinite:
+            self._gate()
+        rank = self.env.rank
+        stash: list[tuple[torch.nn.Parameter, torch.Tensor]] = []
+        for _name, p, owner in self._matrix:
+            if owner != rank and p.grad is not None:
+                stash.append((p, p.grad))
+                p.grad = None
+        failure: Exception | None = None
+        try:
+            for part in self.parts:
+>               part.opt.step()
+
+src/physopt/optim/composite.py:194: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/optim/optimizer.py:535: in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/methods/h02_refresh/shampoo.py:592: in step
+    self._step()
+src/physopt/methods/h02_refresh/shampoo.py:629: in _step
+    self._momentum_and_factors(w)
+src/physopt/methods/h02_refresh/shampoo.py:655: in _momentum_and_factors
+    ema_update(st["exp_avg"], grad, w.group["momentum"])
+src/physopt/methods/h02_refresh/shampoo.py:249: in ema_update
+    _EMA_UPDATE(exp_avg, grad, momentum=momentum)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_dynamo/eval_frame.py:1062: in compile_wrapper
+    raise e.remove_dynamo_frames() from None  # see TORCHDYNAMO_VERBOSE=1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1069: in _compile_fx_inner
+    raise InductorError(e, currentframe()).with_traceback(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1049: in _compile_fx_inner
+    mb_compiled_graph = fx_codegen_and_compile(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1836: in fx_codegen_and_compile
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1597: in codegen_and_compile
+    compiled_module = graph.compile_to_module()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2613: in compile_to_module
+    return self._compile_to_module()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2623: in _compile_to_module
+    mod = self._compile_to_module_lines(wrapper_code)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2698: in _compile_to_module_lines
+    mod = PyCodeCache.load_by_key_path(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3976: in load_by_key_path
+    mod = _reload_python_module(key, path, set_sys_modules=in_toplevel)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/runtime/compile_tasks.py:35: in _reload_python_module
+    exec(code, mod.__dict__, mod.__dict__)
+../../runs/e0017-531c52ae69e8/tmp/ATT-0368-1/inductor/rs/crsmitodhe2gd3x5zkxuixleuubqekegwtnr3nrgxbyi3kvgk62q.py:33: in <module>
+    cpp_fused_copy__lerp_0 = async_compile.cpp_pybinding(['const float*', 'const float*', 'float*', 'const int64_t', 'const int64_t'], r'''
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/async_compile.py:535: in cpp_pybinding
+    get_result = CppPythonBindingsCodeCache.load_pybinding_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3433: in load_pybinding_async
+    get_result = cls.load_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3165: in load_async
+    main_build_option.precompiled_header = _precompile_header(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:2989: in _precompile_header
+    preprocessor.build()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:2439: in build
+    run_compile_cmd(build_cmd, cwd=_build_tmp_dir)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:688: in run_compile_cmd
+    _run_compile_cmd(cmd_line, cwd)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cmd_line = '/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e...csrc/api/include    -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpgefdn5v8/header.i'
+cwd = '/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpgefdn5v8/header_CxxBuild'
+
+    def _run_compile_cmd(cmd_line: str, cwd: str) -> None:
+        cmd = shlex.split(cmd_line)
+        try:
+            subprocess.run(
+                cmd, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except subprocess.CalledProcessError as e:
+            output = e.stdout.decode(*SUBPROCESS_DECODE_ARGS)
+            openmp_problem = "'omp.h' file not found" in output or "libomp" in output
+            if openmp_problem and sys.platform == "darwin":
+                instruction = (
+                    "\n\nOpenMP support not found. Please try one of the following solutions:\n"
+                    "(1) Set the `CXX` environment variable to a compiler other than Apple clang++/g++ "
+                    "that has builtin OpenMP support;\n"
+                    "(2) install OpenMP via conda: `conda install llvm-openmp`;\n"
+                    "(3) install libomp via brew: `brew install libomp`;\n"
+                    "(4) manually setup OpenMP and set the `OMP_PREFIX` environment variable to point to a path"
+                    " with `include/omp.h` under it."
+                )
+                output += instruction
+>           raise exc.CppCompileError(cmd, output) from e
+E           torch._inductor.exc.InductorError: CppCompileError: C++ compile error
+E           
+E           Command:
+E           /work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpgefdn5v8/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpgefdn5v8/header.i
+E           
+E           Output:
+E           nvc++-Error-Unknown switch: -fno-trapping-math
+E           nvc++-Error-Unknown switch: -funsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -fno-math-errno
+E           nvc++-Error-Unknown switch: -fno-unsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -ffp-contract=off
+E           nvc++-Error-Unknown switch: -Wno-unknown-pragmas
+E           
+E           
+E           Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:683: InductorError
+
+The above exception was the direct cause of the following exception:
+
+case = 'p_window', device = 'cuda'
+tmp_path = PosixPath('/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest/test_resume_in_the_middle_equa1')
+
+    @pytest.mark.parametrize("case", list(CASES))
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "cpu",
+            pytest.param(
+                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA")
+            ),
+        ],
+    )
+    def test_resume_in_the_middle_equals_the_continuous_run_bitwise(case, device, tmp_path):
+        spec = _spec(case, device)
+        overrides, total, stop, what = CASES[case]
+>       cont = _run(tmp_path, spec)
+               ^^^^^^^^^^^^^^^^^^^^
+
+tests/methods/h02_refresh/test_h02_resume.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/methods/h02_refresh/test_h02_resume.py:44: in _run
+    out = run_training(spec, DistEnv(), root=root, ledger=RunLedger(root / "ledger.jsonl"), **kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/physopt/experiments/driver.py:422: in run_training
+    result = runner.train_step()
+             ^^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:451: in train_step
+    return self._train_step()
+           ^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:607: in _train_step
+    self.optimizer.step()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/optim/composite.py:200: in step
+    self._sync(failure)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x40033981b4d0>
+failure = InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64...o this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')
+
+    def _sync(self, failure: Exception | None) -> None:
+        """Share the outcome of the local update, then broadcast every matrix from its owner (spec
+        order). The outcome is shared *before* the first broadcast: a rank whose update raised must
+        not leave the others waiting in a collective, so every rank raises. Everything from the
+        end of the local update to the last broadcast is booked as ``communication``: that includes
+        the wait for the slowest owner, which is what the step pays for the imbalance."""
+        self._last_comm = 0.0
+        cuda = self.env.device.type == "cuda"
+        if self.env.is_distributed:
+            if cuda:
+                torch.cuda.synchronize(
+                    self.env.device
+                )  # local kernels end here (not communication)
+            t0 = time.perf_counter()
+        failed = self.env.any_flag(failure is not None)
+        if failed:
+>           raise OptimizerStepError(
+                "optimizer update failed on at least one rank (this rank: "
+                f"{'failed: ' + repr(failure) if failure is not None else 'ok'}); parameters and "
+                "optimizer state may be partially written: restart from the last complete "
+                "checkpoint"
+            ) from failure
+E           physopt.optim.composite.OptimizerStepError: optimizer update failed on at least one rank (this rank: failed: InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpgefdn5v8/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpgefdn5v8/header.i\n\nOutput:\nnvc++-Error-Unknown switch: -fno-trapping-math\nnvc++-Error-Unknown switch: -funsafe-math-optimizations\nnvc++-Error-Unknown switch: -fno-math-errno\nnvc++-Error-Unknown switch: -fno-unsafe-math-optimizations\nnvc++-Error-Unknown switch: -ffp-contract=off\nnvc++-Error-Unknown switch: -Wno-unknown-pragmas\n\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')); parameters and optimizer state may be partially written: restart from the last complete checkpoint
+
+src/physopt/optim/composite.py:220: OptimizerStepError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:guards.py:5192 
+DEBUG    torch.__trace:convert_frame.py:278 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:output_graph.py:2691 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2257 
+DEBUG    torch.__trace:autograd_cache.py:1015 
+DEBUG    torch.__trace:compile_fx.py:2592 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2623 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph_capture.py:423 
+DEBUG    torch.__trace:graph_capture.py:441 
+DEBUG    torch.__trace:graph_compile.py:392 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2415 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2441 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1304 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1355 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1393 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph.py:2689 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:convert_frame.py:1992 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:1888 
+DEBUG    torch.__trace:utils.py:2218
+__ test_resume_in_the_middle_equals_the_continuous_run_bitwise[cuda-j_window] __
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x400339949f90>
+closure = None
+
+    @torch.no_grad()
+    def step(self, closure: Callable[[], float] | None = None) -> None:
+        if closure is not None:
+            raise ValueError("closure is not supported")
+        t0 = time.perf_counter()
+        if self.guard_nonfinite:
+            self._gate()
+        rank = self.env.rank
+        stash: list[tuple[torch.nn.Parameter, torch.Tensor]] = []
+        for _name, p, owner in self._matrix:
+            if owner != rank and p.grad is not None:
+                stash.append((p, p.grad))
+                p.grad = None
+        failure: Exception | None = None
+        try:
+            for part in self.parts:
+>               part.opt.step()
+
+src/physopt/optim/composite.py:194: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/optim/optimizer.py:535: in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/methods/h02_refresh/shampoo.py:592: in step
+    self._step()
+src/physopt/methods/h02_refresh/shampoo.py:629: in _step
+    self._momentum_and_factors(w)
+src/physopt/methods/h02_refresh/shampoo.py:655: in _momentum_and_factors
+    ema_update(st["exp_avg"], grad, w.group["momentum"])
+src/physopt/methods/h02_refresh/shampoo.py:249: in ema_update
+    _EMA_UPDATE(exp_avg, grad, momentum=momentum)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_dynamo/eval_frame.py:1062: in compile_wrapper
+    raise e.remove_dynamo_frames() from None  # see TORCHDYNAMO_VERBOSE=1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1069: in _compile_fx_inner
+    raise InductorError(e, currentframe()).with_traceback(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1049: in _compile_fx_inner
+    mb_compiled_graph = fx_codegen_and_compile(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1836: in fx_codegen_and_compile
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1597: in codegen_and_compile
+    compiled_module = graph.compile_to_module()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2613: in compile_to_module
+    return self._compile_to_module()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2623: in _compile_to_module
+    mod = self._compile_to_module_lines(wrapper_code)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2698: in _compile_to_module_lines
+    mod = PyCodeCache.load_by_key_path(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3976: in load_by_key_path
+    mod = _reload_python_module(key, path, set_sys_modules=in_toplevel)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/runtime/compile_tasks.py:35: in _reload_python_module
+    exec(code, mod.__dict__, mod.__dict__)
+../../runs/e0017-531c52ae69e8/tmp/ATT-0368-1/inductor/wx/cwx3kzsoo3kgoxhprkcfxshzk2prekvafpdgw7dh7bgjvvndlkyt.py:33: in <module>
+    cpp_fused_copy__lerp_0 = async_compile.cpp_pybinding(['const float*', 'const float*', 'float*', 'const int64_t', 'const int64_t'], r'''
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/async_compile.py:535: in cpp_pybinding
+    get_result = CppPythonBindingsCodeCache.load_pybinding_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3433: in load_pybinding_async
+    get_result = cls.load_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3165: in load_async
+    main_build_option.precompiled_header = _precompile_header(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:2989: in _precompile_header
+    preprocessor.build()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:2439: in build
+    run_compile_cmd(build_cmd, cwd=_build_tmp_dir)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:688: in run_compile_cmd
+    _run_compile_cmd(cmd_line, cwd)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cmd_line = '/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e...csrc/api/include    -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpc1ynrz2c/header.i'
+cwd = '/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpc1ynrz2c/header_CxxBuild'
+
+    def _run_compile_cmd(cmd_line: str, cwd: str) -> None:
+        cmd = shlex.split(cmd_line)
+        try:
+            subprocess.run(
+                cmd, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except subprocess.CalledProcessError as e:
+            output = e.stdout.decode(*SUBPROCESS_DECODE_ARGS)
+            openmp_problem = "'omp.h' file not found" in output or "libomp" in output
+            if openmp_problem and sys.platform == "darwin":
+                instruction = (
+                    "\n\nOpenMP support not found. Please try one of the following solutions:\n"
+                    "(1) Set the `CXX` environment variable to a compiler other than Apple clang++/g++ "
+                    "that has builtin OpenMP support;\n"
+                    "(2) install OpenMP via conda: `conda install llvm-openmp`;\n"
+                    "(3) install libomp via brew: `brew install libomp`;\n"
+                    "(4) manually setup OpenMP and set the `OMP_PREFIX` environment variable to point to a path"
+                    " with `include/omp.h` under it."
+                )
+                output += instruction
+>           raise exc.CppCompileError(cmd, output) from e
+E           torch._inductor.exc.InductorError: CppCompileError: C++ compile error
+E           
+E           Command:
+E           /work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpc1ynrz2c/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpc1ynrz2c/header.i
+E           
+E           Output:
+E           nvc++-Error-Unknown switch: -fno-trapping-math
+E           nvc++-Error-Unknown switch: -funsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -fno-math-errno
+E           nvc++-Error-Unknown switch: -fno-unsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -ffp-contract=off
+E           nvc++-Error-Unknown switch: -Wno-unknown-pragmas
+E           
+E           
+E           Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:683: InductorError
+
+The above exception was the direct cause of the following exception:
+
+case = 'j_window', device = 'cuda'
+tmp_path = PosixPath('/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest/test_resume_in_the_middle_equa2')
+
+    @pytest.mark.parametrize("case", list(CASES))
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "cpu",
+            pytest.param(
+                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA")
+            ),
+        ],
+    )
+    def test_resume_in_the_middle_equals_the_continuous_run_bitwise(case, device, tmp_path):
+        spec = _spec(case, device)
+        overrides, total, stop, what = CASES[case]
+>       cont = _run(tmp_path, spec)
+               ^^^^^^^^^^^^^^^^^^^^
+
+tests/methods/h02_refresh/test_h02_resume.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/methods/h02_refresh/test_h02_resume.py:44: in _run
+    out = run_training(spec, DistEnv(), root=root, ledger=RunLedger(root / "ledger.jsonl"), **kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/physopt/experiments/driver.py:422: in run_training
+    result = runner.train_step()
+             ^^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:451: in train_step
+    return self._train_step()
+           ^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:607: in _train_step
+    self.optimizer.step()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/optim/composite.py:200: in step
+    self._sync(failure)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x400339949f90>
+failure = InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64...o this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')
+
+    def _sync(self, failure: Exception | None) -> None:
+        """Share the outcome of the local update, then broadcast every matrix from its owner (spec
+        order). The outcome is shared *before* the first broadcast: a rank whose update raised must
+        not leave the others waiting in a collective, so every rank raises. Everything from the
+        end of the local update to the last broadcast is booked as ``communication``: that includes
+        the wait for the slowest owner, which is what the step pays for the imbalance."""
+        self._last_comm = 0.0
+        cuda = self.env.device.type == "cuda"
+        if self.env.is_distributed:
+            if cuda:
+                torch.cuda.synchronize(
+                    self.env.device
+                )  # local kernels end here (not communication)
+            t0 = time.perf_counter()
+        failed = self.env.any_flag(failure is not None)
+        if failed:
+>           raise OptimizerStepError(
+                "optimizer update failed on at least one rank (this rank: "
+                f"{'failed: ' + repr(failure) if failure is not None else 'ok'}); parameters and "
+                "optimizer state may be partially written: restart from the last complete "
+                "checkpoint"
+            ) from failure
+E           physopt.optim.composite.OptimizerStepError: optimizer update failed on at least one rank (this rank: failed: InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpc1ynrz2c/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpc1ynrz2c/header.i\n\nOutput:\nnvc++-Error-Unknown switch: -fno-trapping-math\nnvc++-Error-Unknown switch: -funsafe-math-optimizations\nnvc++-Error-Unknown switch: -fno-math-errno\nnvc++-Error-Unknown switch: -fno-unsafe-math-optimizations\nnvc++-Error-Unknown switch: -ffp-contract=off\nnvc++-Error-Unknown switch: -Wno-unknown-pragmas\n\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')); parameters and optimizer state may be partially written: restart from the last complete checkpoint
+
+src/physopt/optim/composite.py:220: OptimizerStepError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:guards.py:5192 
+DEBUG    torch.__trace:convert_frame.py:278 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:output_graph.py:2691 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2257 
+DEBUG    torch.__trace:autograd_cache.py:1015 
+DEBUG    torch.__trace:compile_fx.py:2592 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2623 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph_capture.py:423 
+DEBUG    torch.__trace:graph_capture.py:441 
+DEBUG    torch.__trace:graph_compile.py:392 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2415 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2441 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1304 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1355 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1393 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph.py:2689 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:convert_frame.py:1992 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:1888 
+DEBUG    torch.__trace:utils.py:2218
+__ test_resume_in_the_middle_equals_the_continuous_run_bitwise[cuda-qr_full] ___
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x40033992a650>
+closure = None
+
+    @torch.no_grad()
+    def step(self, closure: Callable[[], float] | None = None) -> None:
+        if closure is not None:
+            raise ValueError("closure is not supported")
+        t0 = time.perf_counter()
+        if self.guard_nonfinite:
+            self._gate()
+        rank = self.env.rank
+        stash: list[tuple[torch.nn.Parameter, torch.Tensor]] = []
+        for _name, p, owner in self._matrix:
+            if owner != rank and p.grad is not None:
+                stash.append((p, p.grad))
+                p.grad = None
+        failure: Exception | None = None
+        try:
+            for part in self.parts:
+>               part.opt.step()
+
+src/physopt/optim/composite.py:194: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/optim/optimizer.py:535: in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/methods/h02_refresh/shampoo.py:592: in step
+    self._step()
+src/physopt/methods/h02_refresh/shampoo.py:629: in _step
+    self._momentum_and_factors(w)
+src/physopt/methods/h02_refresh/shampoo.py:655: in _momentum_and_factors
+    ema_update(st["exp_avg"], grad, w.group["momentum"])
+src/physopt/methods/h02_refresh/shampoo.py:249: in ema_update
+    _EMA_UPDATE(exp_avg, grad, momentum=momentum)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_dynamo/eval_frame.py:1062: in compile_wrapper
+    raise e.remove_dynamo_frames() from None  # see TORCHDYNAMO_VERBOSE=1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1069: in _compile_fx_inner
+    raise InductorError(e, currentframe()).with_traceback(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1049: in _compile_fx_inner
+    mb_compiled_graph = fx_codegen_and_compile(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1836: in fx_codegen_and_compile
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1597: in codegen_and_compile
+    compiled_module = graph.compile_to_module()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2613: in compile_to_module
+    return self._compile_to_module()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2623: in _compile_to_module
+    mod = self._compile_to_module_lines(wrapper_code)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2698: in _compile_to_module_lines
+    mod = PyCodeCache.load_by_key_path(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3976: in load_by_key_path
+    mod = _reload_python_module(key, path, set_sys_modules=in_toplevel)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/runtime/compile_tasks.py:35: in _reload_python_module
+    exec(code, mod.__dict__, mod.__dict__)
+../../runs/e0017-531c52ae69e8/tmp/ATT-0368-1/inductor/ed/cedfq43s3hn3yzn4kvnxtgv2aw67x3h2nvkkokzhuh4mdekx4q23.py:33: in <module>
+    cpp_fused_copy__lerp_0 = async_compile.cpp_pybinding(['const float*', 'const float*', 'float*', 'const int64_t', 'const int64_t'], r'''
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/async_compile.py:535: in cpp_pybinding
+    get_result = CppPythonBindingsCodeCache.load_pybinding_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3433: in load_pybinding_async
+    get_result = cls.load_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3165: in load_async
+    main_build_option.precompiled_header = _precompile_header(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:2989: in _precompile_header
+    preprocessor.build()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:2439: in build
+    run_compile_cmd(build_cmd, cwd=_build_tmp_dir)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:688: in run_compile_cmd
+    _run_compile_cmd(cmd_line, cwd)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cmd_line = '/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e...csrc/api/include    -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpzuxsj0cf/header.i'
+cwd = '/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpzuxsj0cf/header_CxxBuild'
+
+    def _run_compile_cmd(cmd_line: str, cwd: str) -> None:
+        cmd = shlex.split(cmd_line)
+        try:
+            subprocess.run(
+                cmd, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except subprocess.CalledProcessError as e:
+            output = e.stdout.decode(*SUBPROCESS_DECODE_ARGS)
+            openmp_problem = "'omp.h' file not found" in output or "libomp" in output
+            if openmp_problem and sys.platform == "darwin":
+                instruction = (
+                    "\n\nOpenMP support not found. Please try one of the following solutions:\n"
+                    "(1) Set the `CXX` environment variable to a compiler other than Apple clang++/g++ "
+                    "that has builtin OpenMP support;\n"
+                    "(2) install OpenMP via conda: `conda install llvm-openmp`;\n"
+                    "(3) install libomp via brew: `brew install libomp`;\n"
+                    "(4) manually setup OpenMP and set the `OMP_PREFIX` environment variable to point to a path"
+                    " with `include/omp.h` under it."
+                )
+                output += instruction
+>           raise exc.CppCompileError(cmd, output) from e
+E           torch._inductor.exc.InductorError: CppCompileError: C++ compile error
+E           
+E           Command:
+E           /work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpzuxsj0cf/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpzuxsj0cf/header.i
+E           
+E           Output:
+E           nvc++-Error-Unknown switch: -fno-trapping-math
+E           nvc++-Error-Unknown switch: -funsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -fno-math-errno
+E           nvc++-Error-Unknown switch: -fno-unsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -ffp-contract=off
+E           nvc++-Error-Unknown switch: -Wno-unknown-pragmas
+E           
+E           
+E           Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:683: InductorError
+
+The above exception was the direct cause of the following exception:
+
+case = 'qr_full', device = 'cuda'
+tmp_path = PosixPath('/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest/test_resume_in_the_middle_equa3')
+
+    @pytest.mark.parametrize("case", list(CASES))
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "cpu",
+            pytest.param(
+                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA")
+            ),
+        ],
+    )
+    def test_resume_in_the_middle_equals_the_continuous_run_bitwise(case, device, tmp_path):
+        spec = _spec(case, device)
+        overrides, total, stop, what = CASES[case]
+>       cont = _run(tmp_path, spec)
+               ^^^^^^^^^^^^^^^^^^^^
+
+tests/methods/h02_refresh/test_h02_resume.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/methods/h02_refresh/test_h02_resume.py:44: in _run
+    out = run_training(spec, DistEnv(), root=root, ledger=RunLedger(root / "ledger.jsonl"), **kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/physopt/experiments/driver.py:422: in run_training
+    result = runner.train_step()
+             ^^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:451: in train_step
+    return self._train_step()
+           ^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:607: in _train_step
+    self.optimizer.step()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/optim/composite.py:200: in step
+    self._sync(failure)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x40033992a650>
+failure = InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64...o this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')
+
+    def _sync(self, failure: Exception | None) -> None:
+        """Share the outcome of the local update, then broadcast every matrix from its owner (spec
+        order). The outcome is shared *before* the first broadcast: a rank whose update raised must
+        not leave the others waiting in a collective, so every rank raises. Everything from the
+        end of the local update to the last broadcast is booked as ``communication``: that includes
+        the wait for the slowest owner, which is what the step pays for the imbalance."""
+        self._last_comm = 0.0
+        cuda = self.env.device.type == "cuda"
+        if self.env.is_distributed:
+            if cuda:
+                torch.cuda.synchronize(
+                    self.env.device
+                )  # local kernels end here (not communication)
+            t0 = time.perf_counter()
+        failed = self.env.any_flag(failure is not None)
+        if failed:
+>           raise OptimizerStepError(
+                "optimizer update failed on at least one rank (this rank: "
+                f"{'failed: ' + repr(failure) if failure is not None else 'ok'}); parameters and "
+                "optimizer state may be partially written: restart from the last complete "
+                "checkpoint"
+            ) from failure
+E           physopt.optim.composite.OptimizerStepError: optimizer update failed on at least one rank (this rank: failed: InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpzuxsj0cf/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpzuxsj0cf/header.i\n\nOutput:\nnvc++-Error-Unknown switch: -fno-trapping-math\nnvc++-Error-Unknown switch: -funsafe-math-optimizations\nnvc++-Error-Unknown switch: -fno-math-errno\nnvc++-Error-Unknown switch: -fno-unsafe-math-optimizations\nnvc++-Error-Unknown switch: -ffp-contract=off\nnvc++-Error-Unknown switch: -Wno-unknown-pragmas\n\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')); parameters and optimizer state may be partially written: restart from the last complete checkpoint
+
+src/physopt/optim/composite.py:220: OptimizerStepError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:guards.py:5192 
+DEBUG    torch.__trace:convert_frame.py:278 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:output_graph.py:2691 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2257 
+DEBUG    torch.__trace:autograd_cache.py:1015 
+DEBUG    torch.__trace:compile_fx.py:2592 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2623 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph_capture.py:423 
+DEBUG    torch.__trace:graph_capture.py:441 
+DEBUG    torch.__trace:graph_compile.py:392 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2415 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2441 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1304 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1355 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1393 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph.py:2689 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:convert_frame.py:1992 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:1888 
+DEBUG    torch.__trace:utils.py:2218
+__ test_resume_in_the_middle_equals_the_continuous_run_bitwise[cuda-qr_basis] __
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x400339bc15b0>
+closure = None
+
+    @torch.no_grad()
+    def step(self, closure: Callable[[], float] | None = None) -> None:
+        if closure is not None:
+            raise ValueError("closure is not supported")
+        t0 = time.perf_counter()
+        if self.guard_nonfinite:
+            self._gate()
+        rank = self.env.rank
+        stash: list[tuple[torch.nn.Parameter, torch.Tensor]] = []
+        for _name, p, owner in self._matrix:
+            if owner != rank and p.grad is not None:
+                stash.append((p, p.grad))
+                p.grad = None
+        failure: Exception | None = None
+        try:
+            for part in self.parts:
+>               part.opt.step()
+
+src/physopt/optim/composite.py:194: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/optim/optimizer.py:535: in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/methods/h02_refresh/shampoo.py:592: in step
+    self._step()
+src/physopt/methods/h02_refresh/shampoo.py:629: in _step
+    self._momentum_and_factors(w)
+src/physopt/methods/h02_refresh/shampoo.py:655: in _momentum_and_factors
+    ema_update(st["exp_avg"], grad, w.group["momentum"])
+src/physopt/methods/h02_refresh/shampoo.py:249: in ema_update
+    _EMA_UPDATE(exp_avg, grad, momentum=momentum)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_dynamo/eval_frame.py:1062: in compile_wrapper
+    raise e.remove_dynamo_frames() from None  # see TORCHDYNAMO_VERBOSE=1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1069: in _compile_fx_inner
+    raise InductorError(e, currentframe()).with_traceback(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1049: in _compile_fx_inner
+    mb_compiled_graph = fx_codegen_and_compile(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1836: in fx_codegen_and_compile
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/compile_fx.py:1597: in codegen_and_compile
+    compiled_module = graph.compile_to_module()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2613: in compile_to_module
+    return self._compile_to_module()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2623: in _compile_to_module
+    mod = self._compile_to_module_lines(wrapper_code)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/graph.py:2698: in _compile_to_module_lines
+    mod = PyCodeCache.load_by_key_path(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3976: in load_by_key_path
+    mod = _reload_python_module(key, path, set_sys_modules=in_toplevel)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/runtime/compile_tasks.py:35: in _reload_python_module
+    exec(code, mod.__dict__, mod.__dict__)
+../../runs/e0017-531c52ae69e8/tmp/ATT-0368-1/inductor/4t/c4tffgs2ggh3wj2lg4msiuwc2pfauq2eskxkernj7apdmyflp2lx.py:33: in <module>
+    cpp_fused_copy__lerp_0 = async_compile.cpp_pybinding(['const float*', 'const float*', 'float*', 'const int64_t', 'const int64_t'], r'''
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/async_compile.py:535: in cpp_pybinding
+    get_result = CppPythonBindingsCodeCache.load_pybinding_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3433: in load_pybinding_async
+    get_result = cls.load_async(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:3165: in load_async
+    main_build_option.precompiled_header = _precompile_header(
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/codecache.py:2989: in _precompile_header
+    preprocessor.build()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:2439: in build
+    run_compile_cmd(build_cmd, cwd=_build_tmp_dir)
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:688: in run_compile_cmd
+    _run_compile_cmd(cmd_line, cwd)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cmd_line = '/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e...csrc/api/include    -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpov2dxbtx/header.i'
+cwd = '/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpov2dxbtx/header_CxxBuild'
+
+    def _run_compile_cmd(cmd_line: str, cwd: str) -> None:
+        cmd = shlex.split(cmd_line)
+        try:
+            subprocess.run(
+                cmd, cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except subprocess.CalledProcessError as e:
+            output = e.stdout.decode(*SUBPROCESS_DECODE_ARGS)
+            openmp_problem = "'omp.h' file not found" in output or "libomp" in output
+            if openmp_problem and sys.platform == "darwin":
+                instruction = (
+                    "\n\nOpenMP support not found. Please try one of the following solutions:\n"
+                    "(1) Set the `CXX` environment variable to a compiler other than Apple clang++/g++ "
+                    "that has builtin OpenMP support;\n"
+                    "(2) install OpenMP via conda: `conda install llvm-openmp`;\n"
+                    "(3) install libomp via brew: `brew install libomp`;\n"
+                    "(4) manually setup OpenMP and set the `OMP_PREFIX` environment variable to point to a path"
+                    " with `include/omp.h` under it."
+                )
+                output += instruction
+>           raise exc.CppCompileError(cmd, output) from e
+E           torch._inductor.exc.InductorError: CppCompileError: C++ compile error
+E           
+E           Command:
+E           /work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpov2dxbtx/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpov2dxbtx/header.i
+E           
+E           Output:
+E           nvc++-Error-Unknown switch: -fno-trapping-math
+E           nvc++-Error-Unknown switch: -funsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -fno-math-errno
+E           nvc++-Error-Unknown switch: -fno-unsafe-math-optimizations
+E           nvc++-Error-Unknown switch: -ffp-contract=off
+E           nvc++-Error-Unknown switch: -Wno-unknown-pragmas
+E           
+E           
+E           Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/_inductor/cpp_builder.py:683: InductorError
+
+The above exception was the direct cause of the following exception:
+
+case = 'qr_basis', device = 'cuda'
+tmp_path = PosixPath('/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest/test_resume_in_the_middle_equa4')
+
+    @pytest.mark.parametrize("case", list(CASES))
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "cpu",
+            pytest.param(
+                "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA")
+            ),
+        ],
+    )
+    def test_resume_in_the_middle_equals_the_continuous_run_bitwise(case, device, tmp_path):
+        spec = _spec(case, device)
+        overrides, total, stop, what = CASES[case]
+>       cont = _run(tmp_path, spec)
+               ^^^^^^^^^^^^^^^^^^^^
+
+tests/methods/h02_refresh/test_h02_resume.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/methods/h02_refresh/test_h02_resume.py:44: in _run
+    out = run_training(spec, DistEnv(), root=root, ledger=RunLedger(root / "ledger.jsonl"), **kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/physopt/experiments/driver.py:422: in run_training
+    result = runner.train_step()
+             ^^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:451: in train_step
+    return self._train_step()
+           ^^^^^^^^^^^^^^^^^^
+src/physopt/runtime/runner.py:607: in _train_step
+    self.optimizer.step()
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+src/physopt/optim/composite.py:200: in step
+    self._sync(failure)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <physopt.optim.composite.CompositeOptimizer object at 0x400339bc15b0>
+failure = InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64...o this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')
+
+    def _sync(self, failure: Exception | None) -> None:
+        """Share the outcome of the local update, then broadcast every matrix from its owner (spec
+        order). The outcome is shared *before* the first broadcast: a rank whose update raised must
+        not leave the others waiting in a collective, so every rank raises. Everything from the
+        end of the local update to the last broadcast is booked as ``communication``: that includes
+        the wait for the slowest owner, which is what the step pays for the imbalance."""
+        self._last_comm = 0.0
+        cuda = self.env.device.type == "cuda"
+        if self.env.is_distributed:
+            if cuda:
+                torch.cuda.synchronize(
+                    self.env.device
+                )  # local kernels end here (not communication)
+            t0 = time.perf_counter()
+        failed = self.env.any_flag(failure is not None)
+        if failed:
+>           raise OptimizerStepError(
+                "optimizer update failed on at least one rank (this rank: "
+                f"{'failed: ' + repr(failure) if failure is not None else 'ok'}); parameters and "
+                "optimizer state may be partially written: restart from the last complete "
+                "checkpoint"
+            ) from failure
+E           physopt.optim.composite.OptimizerStepError: optimizer update failed on at least one rank (this rank: failed: InductorError('CppCompileError: C++ compile error\n\nCommand:\n/work/opt/local/aarch64/cores/nvidia/25.9/Linux_aarch64/25.9/compilers/bin/nvc++ /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpov2dxbtx/header.hpp -D TORCH_INDUCTOR_CPP_WRAPPER -D STANDALONE_TORCH_HEADER -D TORCH_INDUCTOR_PRECOMPILE_HEADERS -D C10_USING_CUSTOM_GENERATED_MACROS -D CPU_CAPABILITY_NEON -D AT_BUILD_ARM_VEC256_WITH_SLEEF -O3 -DNDEBUG -fno-trapping-math -funsafe-math-optimizations -ffinite-math-only -fno-signed-zeros -fno-math-errno -fno-finite-math-only -fno-unsafe-math-optimizations -ffp-contract=off -march=native -fPIC -Wall -std=c++20 -Wno-unused-variable -Wno-unknown-pragmas -fopenmp -I/home/x10041/.local/share/uv/python/cpython-3.13.13-linux-aarch64-gnu/include/python3.13 -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include -I/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -E -P -o /work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/tmp/ATT-0368-1/tmpov2dxbtx/header.i\n\nOutput:\nnvc++-Error-Unknown switch: -fno-trapping-math\nnvc++-Error-Unknown switch: -funsafe-math-optimizations\nnvc++-Error-Unknown switch: -fno-math-errno\nnvc++-Error-Unknown switch: -fno-unsafe-math-optimizations\nnvc++-Error-Unknown switch: -ffp-contract=off\nnvc++-Error-Unknown switch: -Wno-unknown-pragmas\n\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you\'re reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"\n')); parameters and optimizer state may be partially written: restart from the last complete checkpoint
+
+src/physopt/optim/composite.py:220: OptimizerStepError
+------------------------------ Captured log call -------------------------------
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:guards.py:5192 
+DEBUG    torch.__trace:convert_frame.py:278 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:meta_utils.py:276 
+DEBUG    torch.__trace:meta_utils.py:514 
+DEBUG    torch.__trace:meta_utils.py:2215 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:5534 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:symbolic_shapes.py:7811 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:output_graph.py:2691 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2257 
+DEBUG    torch.__trace:autograd_cache.py:1015 
+DEBUG    torch.__trace:compile_fx.py:2592 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2623 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph_capture.py:423 
+DEBUG    torch.__trace:graph_capture.py:441 
+DEBUG    torch.__trace:graph_compile.py:392 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2415 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:2441 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1304 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1355 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:compile_fx.py:1393 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:graph.py:2689 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:convert_frame.py:1992 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:2218 
+DEBUG    torch.__trace:utils.py:1888 
+DEBUG    torch.__trace:utils.py:2218
+=============================== warnings summary ===============================
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/jit/_script.py:365: 14 warnings
+  /work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/methods/h02_refresh/test_h02_equivalence.py:52: FP64 parameters are covered on CPU (the L4 case is FP32, as in T-0005)
+6 failed, 11 passed, 1 skipped, 165 deselected, 14 warnings in 26.95s
