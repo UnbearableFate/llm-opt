@@ -85,6 +85,16 @@ arm in E, decided when E is designed.
   extend by one value if the best is at an edge; at most 8 runs. Pick the lowest dev NLL; within 0.01, the smaller LR.
   GH200 timing of F K = 8, F K = 64, `every`, `qr_full`, 20 + 200 steps each, to re-derive C–F costs.
 
+- 2026-12-02 · Stage A done: T-0045 accepted and merged (0db9ac3; merge check passed: h02_refresh + optim suites).
+  `shampoo_refresh` equals EO Shampoo bit for bit at K = 1 (one block). L4 smoke: an event costs 0.36–0.42 s; a QR
+  repair step costs about as much as an event (0.41 s), so `qr_*` arms run at the speed of `every` (~22k vs 41–46k
+  tokens/s on the L4).
+- 2026-12-02 · Stage B designed: E-0017 / T-0048 at f120492 (driver `experiments/h02_p1/calib.py`, manifest
+  `configs/h02_p1/calib/arms.yaml`): `gpu_tests` on GH200 first; LR ladder 1e-4…1e-1 in half decades, round 1
+  3e-4/3e-3/3e-2, then neighbours of the best until bracketed (≤ 8 runs); AdamW part fixed at 1e-3; choice = smallest
+  LR within 0.01 nats of the best dev NLL at 20M; timing of F K=8, F K=64, every, qr_full K=16. Runs on v1 (20M < one
+  epoch), so it does not wait on RQ-0004. Design review RV-0052 requested.
+
 ## 6. Known limits of the design
 
 - The QR control removes basis staleness and also shrinks the refresh jumps. A P/J difference that vanishes under QR
