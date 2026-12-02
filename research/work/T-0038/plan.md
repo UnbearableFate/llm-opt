@@ -1,0 +1,82 @@
+# T-0038 · Test plan for H-0007 (H02-P1): a momentum-dependent refresh-frequency fingerprint in Dense 42M
+
+Owner: scientist-H1.2.1. Source: docs/start/H02_preconditioner_resonance.md § 2–5 (P1 in § 4). Parent verdict:
+D-0005 (H02-P0 supported, with the limit that P vs J alone does not isolate periodicity). Revision 1, written before any
+P1 number exists.
+
+## 1. Decision rule (as stated in H-0007; used as it is)
+
+- **Supported** = all four: (C1) the instability peak position in K moves with β1; (C2) age-matched P and J differ
+  repeatably; (C3) that P/J difference is not removed by the 2607.20548 per-step QR repair that includes the current
+  gradient; (C4) the winning configuration reproduces on two new seeds.
+- **Challenged** = no frequency fingerprint: only F/J differences, monotone "staler is worse", or an artificial large
+  spike. The resonance explanation then stops, even if ordinary limiting/clipping helps.
+- Otherwise inconclusive.
+
+The numeric operationalisation of C1–C4 (thresholds, metric, windows) is written into each experiment's manifest before
+that experiment's numbers exist; § 5 gives the intended form.
+
+## 2. Fixed recipe (every arm)
+
+- Model Dense 42M (8 × 512 / 1376, tied, SwiGLU, RoPE, RMSNorm; 41,689,600 params), data v1 FineWeb-Edu `text.train`,
+  dev split for evaluation, seq 1024, 16 sequences = 16,384 target tokens per update. FP32 params with BF16 autocast;
+  optimizer arithmetic FP32 with TF32 off (matmul precision `highest`); deterministic kernels.
+- Matrix parameters: **Shampoo with a refresh scheduler** (new research optimizer, § 3), math equal to EO v0.5.0
+  `Shampoo`: EMA momentum β1, Kronecker factors L, R updated every step with bias-corrected `shampoo_beta` 0.95,
+  ε 1e-8, `p_root_inv` 4, spectral scale from the current factor traces (this is the fixed grafting rule), decoupled wd
+  0.1. Blocks: max edge 1024 (1376 → 1024 + 352). Other parameters: AdamW (0.9, 0.95), wd 0.1. Global clip 1.0.
+- LR: 2 % linear warmup over the 100M prefix horizon, then constant (min_lr_ratio = 1) through the prefix and every
+  fork. P1 is a mechanism scan in the stable segment (source § 3); no cooldown.
+- Why Shampoo, not SOAP: Shampoo applies the preconditioner to an explicit momentum, d = P m (the P0 system), and the
+  source restricts S to Shampoo. SOAP confirmation is a P2 requirement (source § 4 P2), not P1.
+
+## 3. Engineering (prep task, local only)
+
+ScheduledShampoo (registered research optimizer) with: event schedules F / P / J / S (source § 2 table; δ = K/4;
+1024-step windows; schedule seed independent of init seed); stored preconditioners replaced only at events (eigh of the
+current factors, which include the current gradient; K = 1 equals stock EO Shampoo); S blends d = (1−α)P_old m + α P_new m,
+α = min(1, j/4); QR-repair mode after 2607.20548 Alg. 2 (each step, after the factor update with the current gradient:
+Q ← QR(L Q) warm-started, eigenvalue estimate diag(QᵀLQ)), with a switch for basis-only repair (eigenvalues held until the
+next event); diagnostics (per-block age, events, R_t at events from the same m, update RMS, eigh/QR time, failures);
+fork helpers that change β1 and the schedule at a fork; checkpoint/resume of all of it. Tests, L4 smoke and L4 timing.
+
+Measured trial (RUN-0348, L4, synthetic SPD): one full refresh of all 42M blocks costs 0.37 s batched eigh (0.83 s
+looped); one batched QR repair of all blocks 0.36 s. On L4 a QR-repair arm therefore roughly doubles step time.
+
+## 4. Stages and gates (cheapest first)
+
+| stage | what | tokens | where | gate / decision it feeds |
+|---|---|---|---|---|
+| A | prep task: optimizer, schedules, diagnostics, fork helpers; unit/contract tests; L4 smoke + timing | ~5M | L4 | code fit to run |
+| B | calibration experiment: GH200 smoke + throughput per mode; LR screen from scratch (matrix LR 3 magnitudes in [1e-4, 1e-1], ≤ 8 short runs, β1 0.9, F K = 10); paired-noise probe | ≤ 150M | Miyabi | prefix LR; GH200 cost per stage; noise level for τ |
+| C+D | prefix 100M from scratch (seed 0, β1 0.9, F with K_p = 10, a value outside the grid, SOAP's reference frequency) → 16 F forks β1 ∈ {0.8, 0.9, 0.95, 0.98} × K ∈ {8, 16, 32, 64}, 20M each (1,221 steps), same batches; per β1 one K = 1 (refresh every step) reference fork; one replicate row on a shifted data stream for the noise threshold | 100M + ~500M | Miyabi | **C1**. No fingerprint (all rows monotone within τ, or spike-only) → challenged, stop. Else pick two bands |
+| E | two bands × {F, P, J, J′ (2nd schedule seed), S} + {P, J} with QR repair, 6 full windows (6,144 steps ≈ 100.7M) each | ~1.4B | Miyabi | **C2**, **C3**; winner |
+| F | winner (P and J at the winning band) on two new seeds: new 100M prefix each + forks | ~0.6B | Miyabi | **C4** → verdict |
+| (G) | 110M re-check of the winning mechanism only if C1–C4 hold; a separate step, not part of the gate | — | — | — |
+
+Total ≈ 2.6B tokens, consistent with the node estimate (≈ 15 GPU·h on GH200, envelope 15 GPU·h; node cap 100 GPU·h).
+GH200 Dense42M AdamW runs at 290k tokens/s (E-0014); Shampoo with refreshes is to be measured in B and the estimates of
+C–F re-derived from it before each is sealed. Formal runs on Miyabi from sealed commits only; local L4 for tests and
+smoke (constraints 2026-12-02). Pbal (balanced-dwell periodic [K−δ, K+δ, K+δ, K−δ], D-0005 limit) is an optional extra
+arm in E, decided when E is designed.
+
+## 5. Intended form of the criteria (finalised in each manifest before numbers)
+
+- Primary quantity per fork: excess loss over the K = 1 reference at the same β1, ΔL(β, K) = mean training loss over
+  the fork's second half (same batches in every fork, so paired) minus the reference's. Secondary: dev NLL at fork end,
+  spike count, grad-norm power at the refresh frequency, phase-folded loss by age, R_t.
+- Noise threshold τ from the replicate row (paired differences between the two data streams).
+- C1: a row β has a fingerprint peak at K* if ΔL(β, K*) exceeds ΔL at every larger K by more than τ and exceeds the next
+  shorter K (K = 1 reference for K* = 8) by more than τ; C1 holds if ≥ 2 rows have peaks, their K* differ, and K* is
+  monotone in β1. A peak that disappears when the ±50 steps around the largest single spike are removed is spike-only.
+- C2: |P − J| on the primary quantity over complete windows exceeds the J − J′ schedule-seed difference by a factor set
+  from B, with the same sign in both bands or in ≥ 4 of 6 windows. C3: the same P − J difference under QR repair keeps
+  its sign and at least half its size. C4: both new seeds give the same sign beyond their own J − J′.
+
+## 6. Known limits of the design
+
+- The QR control removes basis staleness and also shrinks the refresh jumps. A P/J difference that vanishes under QR
+  is not specific to staleness; it says the known fix removes the effect, which is enough to stop the resonance claim
+  (H-0007's rule). The basis-only variant keeps scale jumps at the events and doubles as the source's
+  "basis change vs scale-only change" ablation.
+- One seed per sweep cell (source § 4: diagnostic budget, not independent validation).
