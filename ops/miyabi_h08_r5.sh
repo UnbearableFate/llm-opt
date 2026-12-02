@@ -37,6 +37,8 @@ import glob, hashlib, json, os, platform, sys
 
 import torch
 
+from physopt.optim.h08_windows import load_observer
+
 rd, arm, seed, config, data_version = sys.argv[1:6]
 runs = sorted(glob.glob(os.path.join(rd, "runs", "2*")))
 assert len(runs) == 1, runs
@@ -44,6 +46,16 @@ run = runs[0]
 man = json.load(open(os.path.join(run, "manifest.json")))
 rows = [r for r in map(json.loads, open(os.path.join(run, "metrics.jsonl"))) if "loss" in r]
 cost = json.load(open(os.path.join(run, "cost.json")))
+tokens = cost["tokens"]
+exit_reason = man.get("exit_reason") or (man.get("result") or {}).get("exit_reason")
+successful_steps = tokens["successful_steps"]
+committed_main_tokens = tokens["committed_main_tokens"]
+if (exit_reason, successful_steps, committed_main_tokens) != ("steps_reached", 6103, 99991552):
+    sys.exit(f"incomplete {arm}: exit={exit_reason}, steps={successful_steps}, tokens={committed_main_tokens}")
+
+steps = load_observer([run]).steps
+if (len(steps), steps[0], steps[-1]) != (6103, 0, 6102):
+    sys.exit(f"incomplete {arm}: {len(steps)} observer rows span updates {steps[0]}..{steps[-1]}")
 
 
 def digest(p):
@@ -58,7 +70,6 @@ small = [os.path.join(run, n) for n in ("manifest.json", "metrics.jsonl", "cost.
 small += sorted(glob.glob(os.path.join(run, "observer", "*")))
 arts = [{"uri": "miyabi:" + p, "digest": digest(p)} for p in small if os.path.exists(p)]
 arts += [{"uri": "miyabi:" + p} for p in sorted(glob.glob(os.path.join(run, "checkpoints", "*")))]
-tokens = cost.get("tokens", {})
 out = {
     "status": "complete",
     "commit": os.popen("git rev-parse HEAD").read().strip(),
@@ -67,9 +78,12 @@ out = {
     "split": "text.train",
     "config": {"config": config, "data": data_version},
     "metrics": {
-        "exit_reason": man.get("exit_reason") or (man.get("result") or {}).get("exit_reason"),
-        "successful_steps": tokens.get("successful_steps"),
-        "committed_main_tokens": tokens.get("committed_main_tokens"),
+        "exit_reason": exit_reason,
+        "successful_steps": successful_steps,
+        "committed_main_tokens": committed_main_tokens,
+        "observer_updates": len(steps),
+        "observer_first_update": int(steps[0]),
+        "observer_last_update": int(steps[-1]),
         "final_logged_step": rows[-1].get("step") if rows else None,
         "final_loss": rows[-1].get("loss") if rows else None,
         "gpu_seconds": cost.get("gpu_seconds"),
