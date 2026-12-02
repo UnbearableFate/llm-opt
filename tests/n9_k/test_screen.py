@@ -80,6 +80,19 @@ def test_switching_teachers_between_windows_cannot_supply_ordered_endpoint():
     assert screen.classify_late_probes([aligned] * 8, [aligned] * 8)["label"] == "ordered"
 
 
+def test_partial_teacher_exchange_detects_common_assignment_drift():
+    toy = screen.Committee(16, 16)
+    weights = np.eye(16)
+    aligned = screen.Simulation(toy, seed=0, weights=weights).observe()
+    weights[:4] = np.roll(weights[:4], 1, axis=0)
+    exchanged = screen.Simulation(toy, seed=0, weights=weights).observe()
+    result = screen.classify_late_probes([aligned] * 8, [aligned] * 2 + [exchanged] * 6)
+    assert result["early"]["common_gain"] == pytest.approx(0.9375)
+    assert result["late"]["common_gain"] == pytest.approx(0.75)
+    assert result["early"]["persistent"] - result["late"]["persistent"] == pytest.approx(0.0625)
+    assert result["label"] == "unresolved"
+
+
 def test_short_registered_grid_and_pool(tmp_path, monkeypatch, capsys):
     manifest = yaml.safe_load(screen.MANIFEST.read_text())
     for arm in manifest["arms"]:

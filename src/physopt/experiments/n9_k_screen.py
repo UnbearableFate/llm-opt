@@ -41,7 +41,7 @@ def window(observations, common_assignment):
 
 def label_windows(early, late, size):
     """Conservative candidate screen. Ambiguous or drifting windows remain unresolved."""
-    for name in ("persistent", "instantaneous"):
+    for name in ("persistent", "instantaneous", "common_gain"):
         if abs(late[name] - early[name]) > 0.075:
             return "unresolved"
     if min(early["rms_norm"], late["rms_norm"]) <= 0:
