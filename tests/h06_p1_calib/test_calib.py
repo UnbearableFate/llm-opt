@@ -54,6 +54,8 @@ def test_choose_control_lowest_with_grid_order_ties():
     assert C.choose_control(v) == "tune_c0.1_a1"
     with pytest.raises(ValueError):
         C.choose_control({"tune_c0.1_a1": 1.0})
+    with pytest.raises(ValueError):  # a crashed branch (no eval at the stop) must not win or silently lose
+        C.choose_control({**v, "tune_c0.1_a0.25": math.nan})
 
 
 def test_cap_active_fraction_needs_every_ramp_step():

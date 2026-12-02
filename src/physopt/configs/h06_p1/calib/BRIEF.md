@@ -10,6 +10,7 @@ time), check `nvidia-smi --query-gpu=memory.free,utilization.gpu --format=csv` a
 not start while another job is queued ahead of you. Note in the delivery if the card was shared during a stage.
 
 ```bash
+set -euo pipefail                 # stop at the first failed stage (manifest stop_when)
 export OUT=/home/yu/workspace/llm-opt-runs/T-0052/calib
 export TMPDIR=/home/yu/workspace/llm-opt-runs/tmp/T-0052 TORCHINDUCTOR_CACHE_DIR=/home/yu/workspace/llm-opt-runs/tmp/T-0052/inductor
 export CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2      # PHYSOPT_DATA_ROOT: default /home/yu/workspace/llm-opt-data
@@ -23,7 +24,7 @@ $C arm slow --out "$OUT"; $C arm fastpert --out "$OUT"
 $C choose margin --out "$OUT"
 for a in tune_c0.1_a0.25 tune_c0.1_a1 tune_c1_a0.25 tune_c1_a1; do $C arm $a --out "$OUT"; done
 $C choose control --out "$OUT"          # if it prints "next": run tune_cap1, then choose control again
-$C arm tune_cap1 --out "$OUT"; $C choose control --out "$OUT"     # only when asked
+# only when asked:  $C arm tune_cap1 --out "$OUT"; $C choose control --out "$OUT"
 $C freeze --out "$OUT"
 ```
 

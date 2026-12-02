@@ -79,8 +79,8 @@ def margin(n_hat: float) -> float:
 
 def choose_control(tune_v_end: dict[str, float]) -> str:
     """Lowest V_end at TUNE_STOP among the four grid branches (ties: grid order)."""
-    if set(tune_v_end) != set(TUNE_GRID):
-        raise ValueError("need all four tuning branches")
+    if set(tune_v_end) != set(TUNE_GRID) or not all(math.isfinite(v) for v in tune_v_end.values()):
+        raise ValueError("need a finite V_end at the tuning stop for all four branches")
     return min(TUNE_GRID, key=lambda k: (tune_v_end[k], list(TUNE_GRID).index(k)))
 
 
@@ -231,6 +231,8 @@ def choose(stage: str, out: Path) -> dict:
             cap = {"cap": CAP_DEFAULT}
         elif (out / "tune_cap1" / "eval.jsonl").exists():
             v_cap1 = evals(out / "tune_cap1").get(TUNE_STOP, math.nan)
+            if not math.isfinite(v_cap1):
+                raise ValueError("tune_cap1 has no finite V_end at the tuning stop")
             cap = {"tune_cap1_V_end": v_cap1, "cap": CAP_ALT if v_cap1 < tune[pick] else CAP_DEFAULT}
         else:
             return {**value, "next": "run arm tune_cap1, then choose control again"}
