@@ -1,5 +1,20 @@
 # T-0040 handoff (H-0036, H06-P1)
 
+## E-0021 design trials at `0887ae7`
+
+Under D-0070 and DOC-0106, RES-0414 completed the L4 random-control fork in
+100 seconds. RES-0418 completed all five GH200 forks in PBS job 4367774
+(203 seconds). Replaying both checkers against the accepted freeze reproduced
+all six L4 checks and all thirteen GH200 checks, including 24 derivative-call
+units each for ctrl and extra. The estimator reproduced the 40-minute formal
+reservation. Together with the smoke, that reservation accounts for 2,603 s
+of the 5,400 s GH200 budget.
+
+Independent review RV-0097 examines the revised gates and the earlier
+findings RV-0061#F1 and RV-0062#F1. On a passing review, redispatch the five
+formal forks in one Miyabi job via the shared Pi-Env connection. The final
+test split is gated on the frozen dev rule.
+
 ## E-0020 accepted on 2026-12-02
 
 T-0052 merged at `7aefd00ad5da`. Its 32 semantic tests passed at the
