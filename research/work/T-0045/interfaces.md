@@ -1,0 +1,129 @@
+# T-0045 interfaces: refresh-scheduled Shampoo (`shampoo_refresh`), schedules, diagnostics, fork helpers
+
+Mandate: `research/work/T-0038/prep-brief.md` (DOC-0073@1). Branch `sr/T-0045`. Code: `src/physopt/methods/h02_refresh/`,
+configs `src/physopt/configs/h02_p1/`, tests `tests/methods/h02_refresh/`. Nothing here ran on Miyabi.
+
+## 1. What was added, and what was changed outside the package
+
+| path | what |
+|---|---|
+| `methods/h02_refresh/schedules.py` | `ScheduleSpec`, `EventSchedule`: the event schedules F, P, J, S, Pbal, every (pure functions of the step; no torch) |
+| `methods/h02_refresh/shampoo.py` | `ScheduledShampoo` (the optimizer), `config_keys`, `RefreshError`, `block_grid`, counters |
+| `methods/h02_refresh/diagnostics.py` | `attach_diagnostics`, `find_optimizer`, `ProbeBatch`, `install_probe` |
+| `methods/h02_refresh/forks.py` | `ArmSettings`, `ForkSetup`, `fork_arm`, `grid_arms`, `run_h02_forks`, `checkpoint_arm` (on top of `experiments/p1_forks.run_fork_grid`, which is unchanged) |
+| `methods/h02_refresh/smoke.py` | the L4 smoke/timing harness (`python -m physopt.methods.h02_refresh.smoke --mode F_K8 ...`) |
+| `optim/registry.py` | entry `shampoo_refresh` (kind `matrix`, origin "physopt research, math after EO v0.5.0 Shampoo, Apache-2.0"); `check_config` / `normalise_config` / `construct` dispatch lazily to the package |
+| `optim/eo_adapter.py` | the only file that imports `emerging_optimizers`: it now also exposes `shampoo_scale_factor(L, R, p_root_inv, mode, eps=)` (EO's `get_shampoo_scale_factor`, not KL-corrected) and re-exports `orthogonal_iteration` |
+| `optim/build.py` | after construction, an optimizer that has `attach_names` gets `{id(param): (name, role)}` (used for per-role summaries) |
+| `optim/composite.py` | `CompositeOptimizer.pop_reports()` and `.cost_counters()` (sub-optimizers that have them) |
+| `runtime/runner.py` | after `optimizer.step()`, an optimizer with `pop_reports` has its report emitted as the event `optimizer_report` (`successful_steps`, `reports={name: report}`); not in shadow steps. This is the only change to the Runner. |
+
+`pyproject.toml`, `uv.lock`, Emerging-Optimizers and `experiments/p1_forks.py` are untouched.
+
+## 2. The optimizer
+
+Registered name `shampoo_refresh`, `RunSpec` `optimizer.name: shampoo_refresh`, `optimizer.matrix: {...}`.
+**Every constructor key is explicit; a missing, unknown or invalid key is refused** (`registry.check_config`, `OptimizerConfigError`,
+`RunSpecError` at load). Keys, in order: `lr, momentum, shampoo_beta, eps, weight_decay, p_root_inv, scale_mode, block_size, arm, K,
+delta, window, q, schedule_seed, repair`. The recipe values are in `configs/h02_p1/optim_shampoo_refresh.yaml`
+(momentum 0.9, shampoo_beta 0.95, eps 1e-8, weight_decay 0.1, p_root_inv 4, scale_mode spectral, block_size 1024, `lr: 0.01` is a placeholder).
+
+* Math = EO v0.5.0 `Shampoo`: EMA momentum `m`, factors `L`, `R` updated at every step with the bias-corrected `shampoo_beta`
+  (`eps I` once at step 0), Tikhonov root inverse from eigenpairs `P = Q f(lam) Q^T`, EO's spectral scale factor (from the *current* factors),
+  decoupled weight decay, `p <- p - lr d`. FP32 everywhere, matmul precision `highest` (TF32 off, restored afterwards).
+* **Blocks**: each matrix is split into chunks of at most `block_size` along both dimensions (1376 -> 1024 + 352); every block has its own
+  `L, R, P`. Dense42M has 56 matrix parameters and 80 blocks (`test_h02_registry.py`). Events are synchronous over all blocks and layers.
+* **Events (`arm`, `K`)**: `P` is replaced only at the schedule's events, by eigh of the current `L`, `R`; between events the stored `P` is used.
+  `every` = event at every step (K must be 1) = stock Shampoo. Step 0 of a run (or of a fork) is always an event.
+  Gaps inside each window of `window` (W = 1024) steps, `d = delta` (`None` means `K/4`, which must be an integer for P, J, Pbal):
+  `F` all gaps K (events at multiples of K; W plays no role); `P` the pattern `[K-d, K+d]` repeated `W/(2K)` times; `J` an independent random permutation of
+  P's gap multiset in every window, a pure function of `(schedule_seed, window index)` (`default_rng(SeedSequence([seed, w]))`); `Pbal` the pattern
+  `[K-d, K+d, K+d, K-d]` repeated `W/(4K)` times; `S` F's event positions plus the blend `d = (1-a) P_old m + a P_new m`, `a = min(1, j/q)`, `j = 1` on the event step.
+  For P, J, Pbal the pattern length (2K, 2K, 4K) must divide W. Arms that do not read `delta`, `window`, `q` ignore them. Details: `schedules.py` docstring.
+* **Repair (`repair`)**: `none`, `qr_full` (one warm-started `Q <- QR(L Q).Q` step per non-event step, `lam <- diag(Q^T L Q)`, `P` rebuilt from the new
+  `Q, lam`), `qr_basis` (same basis update, but `lam` stays that of the last event). `S` does not combine with a repair (refused).
+* **Failure**: a failed eigh/QR or a non-finite value raises `RefreshError(message, step=, stage=, param=)` *before any parameter of the step is
+  written*. The eigh fallback to FP64 (EO behaviour) is counted (`eigh_fallbacks`).
+* **State** (checkpointed, owner-private like the other matrix state): per parameter `step, sched_step, last_event, n_events, blend_j,
+  exp_avg` and lists per block `L, R, QL, QR, lamL, lamR, PL, PR` (+ `PL_old, PR_old` while blending). The configuration `momentum, arm, K,
+  delta, window, q, schedule_seed, repair, lr, ...` is in the **param groups**, which a checkpoint stores and `load_state_dict` restores: a
+  checkpoint resumes with the schedule and `momentum` it was saved with.
+* Class attributes: `batched_linalg = True` (same-shaped blocks with n >= 33 go through one batched eigh/QR on CUDA; smaller ones and CPU are per matrix,
+  because cusolver's batched Jacobi for n <= 32 differs from the single solver), `compile_momentum = True` (see section 6).
+
+### Equivalence with EO's stock `Shampoo`
+
+`arm=every, repair=none`, one block (`block_size >= both dimensions`) equals `emerging_optimizers.shampoo.Shampoo` **bit for bit** (parameters, `exp_avg`, `L`, `R`)
+over 20 steps: CPU FP32, CPU FP64 parameters with FP32 optimizer arithmetic, CUDA FP32 (`tests/methods/h02_refresh/test_h02_equivalence.py`); and through the
+composite optimizer on a micro Dense model (`test_h02_registry.py`). Per block, the optimizer equals independent stock optimizers holding each block.
+The first version was off by one ulp in `exp_avg` on CPU: EO's `_scalar_update` is `torch.compile`d and the compiled `lerp_` differs from the eager one on CPU by 1 ulp
+(on the L4 compiled and eager agree). The momentum update is therefore a module-level compiled function with the same expression
+(`shampoo.ema_update`); a test shows eager and compiled differ by < 1e-6 and that the comparison is not vacuous (K=2 and a different beta1 are detected).
+
+## 3. Run a prefix
+
+The prefix is an ordinary driver run of the h02_p1 recipe:
+
+```
+uv run physopt run --config src/physopt/configs/h02_p1/l4_dense42m_shampoo_refresh.yaml \
+    --set optimizer.matrix.lr=<value> --set protocol.steps=<n> [--set protocol.checkpoint_every=<k>] [--stop-after-steps <m>] \
+    --runs-root <dir> --ledger <dir>/ledger.jsonl
+```
+(`gh200_dense42m_shampoo_refresh.yaml` is the GH200 shape, microbatch 16; `cpu_tiny_shampoo_refresh.yaml` is the CPU test model.) The recipe: Dense42M, fixed-token
+text train v1, sequence 1024, 16 sequences/update, FP32 parameters + bf16 autocast, deterministic, AdamW (0.9, 0.95) wd 0.1 for non-matrix parameters, global clip 1.0,
+warmup 2 % of 100M tokens then **constant** LR (`min_lr_ratio: 1.0`, so the LR does not move across forks). The placeholders are marked in the YAML:
+`optimizer.matrix.lr`, the AdamW `lr`, `resources.*`.
+
+## 4. Run a fork grid
+
+```python
+from physopt.methods.h02_refresh.forks import grid_arms, run_h02_forks, ArmSettings, fork_arm
+from physopt.methods.h02_refresh.diagnostics import ProbeBatch
+
+arms = grid_arms(betas=[0.9, 0.99], ks=[4, 16, 64], steps=1000, arm="F", timing=False, update_rms=True)  # ref_b0.9, F_b0.9_K4, ...
+report = run_h02_forks([ckpt_a, ckpt_a], arms, root="runs/forks", fork_seeds=[None, 7])    # second row = replicate row
+```
+* `grid_arms(betas, ks, steps, arm="F", schedule_seed=0, repair="none", reference=True, **setup_options)`: for every `beta1` the `every` reference
+  (`ref_b<beta1>`, K = 1, first) and one arm per K (`<arm>_b<beta1>_K<K>`). `setup_options` -> `ForkSetup`: `timing, update_rms, r_t, report_every,
+  probe, probe_every, cursor_offsets`. A single arm: `fork_arm(name, ArmSettings(arm, K, schedule_seed=0, delta=None, window=1024, q=4, repair="none", beta1=None), steps, match=None, **setup_options)`.
+* `run_h02_forks(checkpoints, arms, root=, fork_seeds=None, ledger=, env=)` = `run_fork_grid` with one `ForkPair` per checkpoint (>= 2 arms).
+* What the setup does (`ForkSetup.__call__`, `ForkArm(setup=...)`): sets `beta1` and installs the schedule at the fork's step 0, **keeps `m`, the factors and the
+  stored preconditioners** (events at step 0 then rebuild `P` from the current factors), switches the diagnostics on, registers `track_work("h02_refresh", counters)` and
+  `track_work("h02_arm", ...)`, writes `h02_arm.json` + the `h02_arm_installed` event (effective config, the parent's config, cursor offset, fork seed).
+  The same record is in the fork's `cost.json` / manifest under `work.extra.h02_arm`, and `checkpoint_arm(final_checkpoint)` reads the arm a checkpoint carries.
+* A fork's checkpoint **resumes as the fork** (no setup needed) and can be forked again (`test_h02_forks.py`).
+* **Replicate rows**: what the existing code supports is a cursor offset: `cursor_offsets={fork_seed: n}` advances the data cursor by `n` global batches after loading,
+  identically for every arm of that row (a replicate row = same checkpoint again with another `fork_seed`). A different data seed is *not* possible for a resumed run
+  (the source fingerprint contains the seed). `ForkPair.seed` reseeds only the RNGs; the data order does not depend on them.
+* The loss probe (`ProbeBatch.from_spec(spec, vocab)`: first 16 sequences of the dev split; `ForkSetup(..., probe=pb, probe_every=k)`) emits `h02_probe` events
+  (`t_next`, `age_prev`, `loss`) after the backward pass every `k` steps; for forks and custom loops, not for `run_training`.
+
+## 5. Cost counters and diagnostics
+
+* `optimizer.cost_counters()` (cumulative; also `CompositeOptimizer.cost_counters()` -> `{name: counters}`): `steps, event_steps, repair_steps, eigh_matrices, qr_matrices,
+  eigh_fallbacks, factor_seconds, eigh_seconds` (events: eigh + root-inverse rebuild), `qr_seconds` (repair steps: QR, eigenvalue estimate, rebuild), `apply_seconds`
+  (the seconds need `timing=True`: CUDA events, one synchronisation per step), `old_p_bytes`, `old_p_bytes_peak` (preconditioners held for the S blend), and `state_bytes()`.
+* `attach_diagnostics(runner_or_optimizer, timing=False, update_rms=False, r_t=True, report_every=1)`. Per step a report `{step, sched_step, event, age, n_events, arm,
+  repair, alpha, old_p_bytes, times?, update_rms?, r_t?}` is emitted as the Runner event `optimizer_report` (events always; other steps every `report_every`).
+  `update_rms`: RMS of the applied update per role group (attention / mlp / other). `r_t` (at events, when an old preconditioner exists): per block
+  `R_t = ||(P_new - P_old) m|| / ||P_old m||` of the direction, summarised as median / max over blocks, per parameter and per role group.
+* The schedule objects answer "what was the age": `EventSchedule(ScheduleSpec(...)).is_event(t) / last_event(t) / age(t) / events(n) / ages(n) / window_stats(w)`.
+
+## 6. Things to know
+
+* The first event of a run/fork never blends (no old preconditioner); `S` with `q = 1` is `F`.
+* `S` holds the old preconditioners only while it blends (`old_p_bytes`, `old_p_bytes_peak`); every event stores the eigenbasis `Q` and eigenvalues `lam` per block next to `P` (the `qr_*` repairs start from them).
+* TF32 is off for the optimizer's matmuls; the model keeps its own precision policy.
+* Heavy checkpoint-producing runs belong under `/home/yu/workspace/llm-opt-runs`; the tests use `tmp_path`.
+
+## 7. Not covered
+
+TODO_NOT_COVERED
+
+## 8. Tests
+
+TODO_TESTS
+
+## 9. L4 smoke and timing
+
+`research/work/T-0045/smoke-l4/summary.json`, `REPORT.md` (commit, command, environment, numbers).
