@@ -180,21 +180,36 @@ def decide(
 
 
 # ---- io --------------------------------------------------------------------------------------------------------
+def training_clock(rows: list[dict]) -> list[dict]:
+    """Eval rows on the training clock: wall_seconds minus the wall time at the end of the step-0 evaluation,
+    so process setup (model build, checkpoint load, the first evaluation) is not counted. Every arm runs in its
+    own process and the first one on the node may start colder (RV-0060#F1)."""
+    rows = sorted(rows, key=lambda r: r["step"])
+    if rows[0]["step"] != 0:
+        raise ValueError("the run has no step-0 evaluation")
+    start = rows[0]["wall_seconds"]
+    return [{**r, "wall_seconds": r["wall_seconds"] - start} for r in rows]
+
+
 def collect(runs: Path) -> dict:
-    """Dev values from the five run directories RUNS/<arm>."""
-    evals = {arm: read_jsonl(runs / arm / "eval.jsonl") for arm in ARMS}
+    """Dev values from the five run directories RUNS/<arm>; wall times on the training clock."""
+    raw = {arm: read_jsonl(runs / arm / "eval.jsonl") for arm in ARMS}
+    evals = {arm: training_clock(rows) for arm, rows in raw.items()}
     final = {}
     for arm, rows in evals.items():
-        last = max(rows, key=lambda r: r["step"])
-        if last["step"] != FINAL_STEP:
+        if rows[-1]["step"] != FINAL_STEP:
             raise ValueError(f"{arm} did not reach step {FINAL_STEP}")
-        final[arm] = float(last["V_end"])
-    slow_wall = float(max(evals["slow"], key=lambda r: r["step"])["wall_seconds"])
+        final[arm] = float(rows[-1]["V_end"])
+    slow_wall = float(evals["slow"][-1]["wall_seconds"])
     return {
         "final": final,
         "slow_wall": slow_wall,
-        "ctrl_wall": float(max(evals["ctrl"], key=lambda r: r["step"])["wall_seconds"]),
+        "ctrl_wall": float(evals["ctrl"][-1]["wall_seconds"]),
         "ctrl_at_slow_wall": value_at_wall(evals["ctrl"], slow_wall),
+        "setup_seconds": {
+            arm: float(min(rows, key=lambda r: r["step"])["wall_seconds"])
+            for arm, rows in raw.items()
+        },
     }
 
 
@@ -205,8 +220,17 @@ CONTROL_TIMES = ("h", "ggn", "solve", "displacement")
 def diagnostics(runs: Path) -> dict:
     """Secondary readings for the verdict's diagnosis (never set the status): ramp-window evals; for ctrl and
     rand on the steps with a nonzero Delta lambda the cap-active share, mean cos(delta, -g) and mean |delta|
-    relative to the EMA of the base block displacement; ctrl's control-time share of its wall time."""
-    out = {"ramp_evals": {}, "control": {}}
+    relative to the EMA of the base block displacement; ctrl's control-time share of its wall time; per arm the
+    main-update seconds per step and the evaluation seconds (to read beside the equal-time gap)."""
+    out = {"ramp_evals": {}, "control": {}, "timing": {}}
+    for arm in ARMS:
+        result = json.loads((runs / arm / "result.json").read_text())
+        out["timing"][arm] = {
+            "main_s_per_step": result["times_s"]["main"] / result["steps"],
+            "eval_s": result["times_s"]["eval"],
+            "checkpoint_s": result["times_s"].get("checkpoint", 0.0),
+            "wall_s": result["wall_seconds"],
+        }
     for arm in ARMS:
         rows = {r["step"]: r for r in read_jsonl(runs / arm / "eval.jsonl")}
         out["ramp_evals"][arm] = {step: rows[step]["V_end"] for step in RAMP_EVALS if step in rows}
@@ -305,13 +329,22 @@ def test_eval_run(checkpoint: Path) -> dict:
 def run_test_eval(runs: Path, frozen_path: Path | None = None) -> dict | None:
     """Open the final test split once, and only when every dev condition passed (a dev failure already
     decides the verdict, so the split stays closed)."""
-    path = runs / "test_eval.json"
-    if path.exists():
-        raise ValueError(f"{path} exists: the final test split is evaluated once")
+    path, started = runs / "test_eval.json", runs / "test_eval.started"
+    if path.exists() or started.exists():
+        raise ValueError(
+            f"{path} or {started} exists: the final test split is opened once (a started marker "
+            "without results means an interrupted opening: report it, do not retry)"
+        )
     dev = run_decide(runs, frozen_path)
     if dev["status"] is not None:
         return None
-    result = {arm: test_eval_run(final_checkpoint(runs / arm)) for arm in ARMS}
+    checkpoints = {
+        arm: final_checkpoint(runs / arm) for arm in ARMS
+    }  # all present before the marker
+    # the marker is written before any access, so an interrupted opening is not repeated silently
+    with started.open("x") as marker:
+        marker.write(json.dumps({"arms": list(ARMS)}) + "\n")
+    result = {arm: test_eval_run(checkpoint) for arm, checkpoint in checkpoints.items()}
     path.write_text(json.dumps(result, indent=1, allow_nan=False))
     return result
 

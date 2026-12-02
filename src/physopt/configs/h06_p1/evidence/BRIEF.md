@@ -94,7 +94,9 @@ $E test-eval --runs $OUT/formal       # local L4 (ask the coordinator); opens th
 $E decide --runs $OUT/formal          # if test_eval.json exists: writes decision.json with the final status
 ```
 
-`test-eval` refuses a second run (test_eval.json exists). Do not open the test split any other way.
+`test-eval` refuses a second run (test_eval.json or test_eval.started exists). If it stops after writing
+test_eval.started without test_eval.json, do not retry: report it to the scientist with the
+`final_test_access` events. Do not open the test split any other way.
 
 ## Report
 

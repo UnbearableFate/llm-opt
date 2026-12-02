@@ -2,6 +2,7 @@
 
 import json
 import math
+import shutil
 from dataclasses import replace
 
 import numpy as np
@@ -90,6 +91,13 @@ def test_written_configs_load_back_to_the_specs(tmp_path):
 def evals(values, walls, steps=None):
     steps = steps or [0, 1525, E.FINAL_STEP]
     return [{"step": s, "V_end": v, "wall_seconds": w} for s, v, w in zip(steps, values, walls)]
+
+
+def test_training_clock_starts_after_the_step0_evaluation():
+    rows = E.training_clock(evals([4.0, 3.0, 2.0], [12.0, 110.0, 210.0])[::-1])
+    assert [r["wall_seconds"] for r in rows] == [0.0, 98.0, 198.0] and rows[0]["step"] == 0
+    with pytest.raises(ValueError):
+        E.training_clock(evals([3.0, 2.0], [110.0, 210.0], [1525, E.FINAL_STEP]))
 
 
 def test_value_at_wall_interpolates_and_holds_after_finish():
@@ -262,6 +270,14 @@ def test_end_to_end_on_tiny_runs(tiny, tmp_path, monkeypatch):
     diag = out["diagnostics"]["control"]
     assert diag["ctrl"]["ramp_steps"] == diag["rand"]["ramp_steps"] > 0
     assert 0 < diag["ctrl"]["control_time_share"] < 1
+    assert set(out["diagnostics"]["timing"]) == set(E.ARMS)
+    # equal time on the training clock: from the end of each arm's step-0 evaluation
+    slow = read_jsonl(runs / "slow" / "eval.jsonl")
+    assert out["setup_seconds"]["slow"] == slow[0]["wall_seconds"] > 0
+    assert out["slow_wall"] == pytest.approx(slow[-1]["wall_seconds"] - slow[0]["wall_seconds"])
+    ctrl = E.training_clock(read_jsonl(runs / "ctrl" / "eval.jsonl"))
+    assert ctrl[0]["wall_seconds"] == 0
+    assert out["ctrl_at_slow_wall"] == E.value_at_wall(ctrl, out["slow_wall"])
     # a run with another configuration is refused
     monkeypatch.setattr(
         E, "arm_spec", lambda arm, frozen, smoke=False: replace(tiny_spec(arm), lr=1e-3)
@@ -273,9 +289,24 @@ def test_end_to_end_on_tiny_runs(tiny, tmp_path, monkeypatch):
     # the test split stays closed after a dev failure
     monkeypatch.setattr(E, "run_decide", lambda runs, frozen: {"status": "challenged"})
     assert E.run_test_eval(runs, frozen) is None and not (runs / "test_eval.json").exists()
-    assert not (tmp_path / "events.jsonl").exists()
-    # after a dev pass it is read once, through the driver's evaluator (test files = dev files here)
+    assert not (tmp_path / "events.jsonl").exists() and not (runs / "test_eval.started").exists()
+    # an interrupted opening leaves its marker and is not repeated (RV-0060#F2)
     monkeypatch.setattr(E, "run_decide", lambda runs, frozen: {"status": None})
+    crashed = tmp_path / "crashed"
+    shutil.copytree(runs, crashed)
+    real_eval = E.test_eval_run
+
+    def crash(checkpoint):
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(E, "test_eval_run", crash)
+    with pytest.raises(RuntimeError):
+        E.run_test_eval(crashed, frozen)
+    assert (crashed / "test_eval.started").exists() and not (crashed / "test_eval.json").exists()
+    monkeypatch.setattr(E, "test_eval_run", real_eval)
+    with pytest.raises(ValueError):
+        E.run_test_eval(crashed, frozen)
+    # after a dev pass it is read once, through the driver's evaluator (test files = dev files here)
     result = E.run_test_eval(runs, frozen)
     for arm in E.ARMS:
         last = read_jsonl(runs / arm / "eval.jsonl")[-1]

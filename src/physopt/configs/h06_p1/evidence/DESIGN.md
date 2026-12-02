@@ -39,11 +39,13 @@ checks it, and that extra's units equal ctrl's).
 V_end = 0.2·V_A + 0.8·V_B at step 3051 (H06 doc § 5). m = frozen margin.
 
 1. ctrl better than X ⇔ V_end(ctrl) ≤ V_end(X) − m, for X = fast, extra, rand (dev).
-2. Equal time with slow: W = slow's elapsed wall time at its step-3051 evaluation; V_ctrl(W) = ctrl's V_end
-   linear in elapsed wall time between its bracketing evaluations (its final value if it finished within W).
-   Condition: V_ctrl(W) ≤ V_end(slow) + m (dev).
+2. Equal time with slow, on the training clock (wall time since the end of the arm's step-0 evaluation, so
+   process setup is not counted): W = slow's training-clock time at its step-3051 evaluation; V_ctrl(W) =
+   ctrl's V_end linear in its training-clock time between the bracketing evaluations (its final value if it
+   finished within W). Condition: V_ctrl(W) ≤ V_end(slow) + m (dev).
 3. If 1–2 all hold: the final test split, opened once on the local L4 from the five step-3051 checkpoints
    through the driver's own evaluator (`test-eval`), must give V_test(ctrl) < V_test(X) for X = fast, extra, rand.
+   A marker written before the first access makes an interrupted opening refuse a second one.
 
 **supported** ⇔ 1, 2 and 3 hold. **challenged** otherwise; a dev failure decides without opening the test
 split. The verdict names the failed conditions and reads the diagnostics (below); a challenge is diagnosed, not
@@ -51,15 +53,18 @@ scaled up (H-0036).
 
 Secondary (never set the status): the driver summary (time to V_target, excess-loss area, F_A, overhead,
 units), the ramp-window evaluations at 1525 and 1830, and for ctrl and rand on the ramp steps the cap-active
-share, mean cos(δ, −g) and mean |δ|/EMA; ctrl's control-time share of its wall time.
+share, mean cos(δ, −g) and mean |δ|/EMA; ctrl's control-time share of its wall time; per arm the setup
+seconds, main-update seconds per step and evaluation seconds, read beside the equal-time gap.
 
 ## Choices and their reasons
 
 - **One node, sequential arms** (the draft had one node per arm): the equal-time condition compares wall times,
   so slow and ctrl run on the same GPU in the same job. Each arm is its own process; order puts extra after ctrl
   (it reads ctrl's records).
-- **Wall time includes the evaluations and the step-1344 checkpoint**: every arm does the same 11 evaluations
-  and checkpoint, so they add the same cost; control overhead is what differs.
+- **Training clock includes the evaluations and the step-1344 checkpoint, not process setup**: every arm does
+  the same 10 later evaluations and checkpoint, so they add the same cost and control overhead is what differs.
+  Setup (model build, R4 load, step-0 evaluation) is excluded because slow runs first and may start colder
+  (RV-0060#F1); the job also hashes all train/dev files before slow, which warms the page cache.
 - **R4 from the L4, forks on GH200**: the comparisons are among forks of one parent on one platform. The L4
   calibration chose LR, m and V_target as loss values; the GH200 forks may differ from the L4 ones in rounding,
   which is why m includes a measured noise floor and the comparisons are within this job.
