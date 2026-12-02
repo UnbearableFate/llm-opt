@@ -1,0 +1,70 @@
+# Shared P1 reference prefix R1 (docs/plans/p1-shared-runs.md; owner scientist-H1.8.1, user H07-P1 T-0041).
+# One arm, one seed, run once at the sealed commit on the local L4. Config and checks: T-0034 BRIEF.
+experiment: R1 shared prefix (Dense42M AdamW, 200M tokens, seed s0)
+platform: local L4 (x86_64), single GPU; replays of these checkpoints must use the same platform
+data:  # v2 (RQ-0004 option A, T-0049 f88df8f, fingerprint 59c327ffc4cf); local root /home/yu/workspace/llm-opt-data
+  manifest: src/physopt/configs/data/v2.json
+  split: text.train
+  verify: uv run --frozen physopt data verify --manifest src/physopt/configs/data/v2.json
+arms:
+  - name: r1
+    seeds: [0]
+    split: text.train
+    config:  # the run registers and its result reports exactly this mapping
+      config: src/physopt/configs/p1_prefix/r1.yaml
+      set: [protocol.log_every=1, runtime.track_update_norm=true]
+    command: >-
+      CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2
+      uv run --frozen physopt run --config src/physopt/configs/p1_prefix/r1.yaml
+      --set protocol.log_every=1 --set runtime.track_update_norm=true
+      --runs-root "$RUNS" --ledger "$RUNS/ledger.jsonl"
+    # Logging-only overrides (passed with --set, not written into r1.yaml) for H07's per-step integrity log (loss, lr, grad norm,
+    # update norm every step). Trial ATT-0349-1: 24 steps with vs without them gave identical checkpoints
+    # (compare-states --require-equal, 310 tensors, optimizer, schedule, clock, RNG, cursor). The checkpoint
+    # RunSpec carries these two values, so replays take the RunSpec from the checkpoint manifest (T-0034 BRIEF).
+    # Sample ids are not in the driver's step log; they follow from the seeded order and the cursor (replay).
+    env:
+      RUNS: /home/yu/workspace/llm-opt-runs/p1-shared/R1
+      TMPDIR: /home/yu/workspace/llm-opt-runs/tmp/T-0039-r1
+      TORCHINDUCTOR_CACHE_DIR: /home/yu/workspace/llm-opt-runs/tmp/T-0039-r1/inductor
+test_arms:
+  - name: prefix_tests
+    command: >-
+      env -u PYTEST_ADDOPTS OMP_NUM_THREADS=2 TMPDIR=/home/yu/workspace/llm-opt-runs/tmp/T-0039-r1
+      TORCHINDUCTOR_CACHE_DIR=/home/yu/workspace/llm-opt-runs/tmp/T-0039-r1/inductor
+      uv run --frozen pytest -q tests/p1_prefix
+checks:  # all must hold, else the run is not usable as R1
+  exit_reason: steps_reached
+  final_successful_steps: 12207
+  final_committed_main_tokens: 199999488
+  checkpoints: [2731, 3052, 5783, 6104, 8834, 9155, 12207]  # checkpoints/step-NNNNNN, full state (model, optimizer, LR schedule, RNG, data cursor)
+  nonfinite_steps: 0
+  replay_bitwise:  # RV-0044 F1: after the run, on the same L4, each early checkpoint replayed to its fork
+    pairs: [[2731, 3052], [5783, 6104], [8834, 9155]]
+    command: >-
+      CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2
+      uv run --frozen physopt run --config src/physopt/configs/p1_prefix/r1.yaml
+      --set protocol.log_every=1 --set runtime.track_update_norm=true
+      --runs-root "$REPLAY" --ledger "$REPLAY/ledger.jsonl"
+      --resume "$RUN/checkpoints/step-<early>" --stop-after-steps <fork>
+    then: >-
+      uv run --frozen physopt compare-states --require-equal --out "$REPLAY/compare-<fork>.json"
+      "$RUN/checkpoints/step-<fork>" "<replay run>/checkpoints/step-<fork>"
+    env:
+      RUN: the R1 run directory under $RUNS
+      REPLAY: /home/yu/workspace/llm-opt-runs/p1-shared/R1-replay-check (kept with its compare reports)
+    pass: all three compare-states exit 0 (identical); also the replay's per-step loss/grad/update norms equal R1's
+metrics:
+  - every step: train loss, LR, grad norm, update norm, clip, clock, domain exposure (log_every 1)
+  - ledger: wall seconds, L4 GPU-hours, peak CUDA memory
+stop_when: steps_reached or any nonfinite step (nonfinite_policy fail_run) or wall > 12 h
+outputs:
+  - >-
+    run directory under $RUNS (checkpoints, metrics, final manifest, digest) — not committed (size ~3.5 GB);
+    checkpoints are kept until H-0039 (H07-P1) and H-0031 have final verdicts
+  - >-
+    research/work/T-0043/RESULT.md: run dir path, commit, checks table (incl. the three replay compares),
+    checkpoint list with digests, ledger cost, and the platform to match for replays (RV-0044 F2): host GPU,
+    driver, CUDA, torch version, Python, uv.lock commit, CUBLAS_WORKSPACE_CONFIG, microbatch layout 8 x 2;
+    and that every CLI replay/resume must pass the same two --set flags (RV-0044 F4): they are in the
+    checkpoint RunSpec, so load_checkpoint(expected_runspec_digest) refuses r1.yaml without them
