@@ -100,6 +100,20 @@ arm in E, decided when E is designed.
   and copies it to Miyabi. R2 (stage C) and every H02 fork use v2.
 - 2026-12-02 · E-0017 design review RV-0052 passed at 531c52a after fixes (bugs inside the optimizer no longer count as an
   unstable LR; at_edge flag). T-0048 dispatched, design sealed.
+- 2026-12-02 · Data v2 ready: T-0049 accepted (manifest `src/physopt/configs/data/v2.json`, commit 2db42db, fingerprint
+  59c327ffc4cf; text train 488,283 sequences of 1024 = 30,517 updates, so prefix + all forks of C–E read no batch twice;
+  dev byte-identical to v1). Miyabi copy `/work/xg24i002/x10041/llm-opt/data/59c327ffc4cf/v2`. Miyabi jobs now go
+  through `ssh miyabi-g` + qsub (RQ-0008: MCP registration removed by the user).
+- 2026-12-02 · Stage C+D drafted as E-0019 / T-0051 (driver `experiments/h02_p1/sweep.py`, manifest
+  `configs/h02_p1/sweep/arms.yaml`, recipe `configs/h02_p1/sweep/gh200_prefix.yaml`), before any number of it exists.
+  Jobs: GH200 `smoke` (whole pipeline at toy length) → `prefix` (6,104 updates, one checkpoint, dev NLL) → rows
+  β1 ∈ {0.8, 0.9, 0.95, 0.98} (every-step reference + F K ∈ {8,16,32,64}, 1,221 updates each, same batches) →
+  replicate row β1 0.9 on the next 1,221 batches. The prefix spec has final_checkpoint false and one scheduled
+  checkpoint, so forks save none (no deletions needed). C1 as § 5, made exact: dL = mean paired excess over fork
+  updates 611–1221; τ = max_K |dL(0.9,K) − dL_rep(0.9,K)| (not 2×: C1 already needs ≥ 2 rows); a diverged arm has
+  dL = +∞; spike check on the paired excess (±50 updates around its largest spike removed from every arm of the row);
+  outcomes holds / no_fingerprint (challenged) / no_momentum_shift and not_evaluable (inconclusive, stop); bands =
+  largest-margin row, then largest margin with another K*. LR, GPU-hour cap and walltimes wait on E-0017.
 
 ## 6. Known limits of the design
 
