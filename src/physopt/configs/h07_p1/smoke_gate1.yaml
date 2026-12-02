@@ -1,0 +1,35 @@
+# T-0044 smoke of the gate-1 engine on the short prefix of smoke_prefix.yaml (r1_run via --r1-run).
+# Both ranks need about 19-20 GB of L4 memory (see research/work/T-0044/BRIEF.md); smoke_gate1_r8.yaml needs ~12 GB.
+# The 64-step basis window keeps the sketch, window-column and basis sizes of the real run (D x 16 etc.);
+# the 16-step second window and 24-step branches only shorten the wall time.
+r1_run: null
+forks:
+  - {name: S, early_step: 20, fork_step: 101}
+ranks: [8, 16]
+basis_steps: 64
+window_steps: 16
+sketch_device: auto
+arms:
+  - {name: full, kind: full}
+  - {name: proj8, kind: proj, rank: 8}
+  - {name: proj16, kind: proj, rank: 16}
+  - {name: comp8, kind: comp, rank: 8}
+  - {name: fresh16, kind: fresh, rank: 16}
+horizon: 24
+eval_steps: [24]
+extension:
+  arms: [full, proj8, proj16]
+  horizon: 48
+  eval_steps: [48]
+eval_domain: text
+eval_split: dev
+eval_limit: null
+eval_at_fork_arms: [full]
+check_runner_evaluate: true
+observe_full: true
+residual_every: 4
+keep_replay_checkpoint: false
+bootstrap_resamples: 1000
+bootstrap_seed: 0
+retention_threshold: 0.9
+alpha: 0.05
