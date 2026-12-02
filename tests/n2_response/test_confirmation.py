@@ -105,3 +105,19 @@ def test_unavailable_and_false_nonzero_null_predictions():
     assert analyze_group([row], "null", draws)["status"] == "inconclusive"
     row["held_out"][-1]["scores"]["kernel"].update(nrmse=None, status="false_nonzero")
     assert analyze_group([row], "null", draws)["status"] == "challenged"
+
+
+def test_missing_cell_preserves_verified_negative_violation():
+    failed = {"cell": {"seed": 1}, "failure": "missing cell"}
+    observed = {**report(), "cell": {"seed": 2}}
+    for case in observed["held_out"]:
+        case["gold_direction"] = {"status": "below_threshold", "resolvable": False}
+        case["scores"]["kernel"].update(nrmse=0., status="zero_response")
+    draws = np.array([[0, 1], [1, 0]])
+    group = [failed, observed]
+    assert analyze_group(group, "null", draws)["status"] == "inconclusive"
+    observed["held_out"][0]["scores"]["kernel"].update(nrmse=None, status="false_nonzero")
+    result = analyze_group(group, "null", draws)
+    assert result["status"] == "challenged"
+    assert result["failed_cells"] == [failed]
+    assert result["violating_cells"] == [observed["cell"]]

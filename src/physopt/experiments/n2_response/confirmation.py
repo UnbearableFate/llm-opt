@@ -172,8 +172,17 @@ def negative_status(family, reports):
 
 
 def analyze_group(group, family, indices):
-    if any("failure" in row for row in group):
-        return {"status": "inconclusive", "failed_cells": [r for r in group if "failure" in r]}
+    failed = [row for row in group if "failure" in row]
+    if failed:
+        # A witnessed exact-control violation survives a missing independent system.
+        # Population means and bootstrap intervals still require every instance.
+        violations = []
+        if family not in (*POSITIVE_FAMILIES, "switch"):
+            violations = [row["cell"] for row in group if "failure" not in row
+                          and negative_status(family, [row]) == "challenged"]
+        return {"status": "challenged" if violations else "inconclusive",
+                "failed_cells": failed, "violating_cells": violations,
+                "n_instances": len(group)}
     waves = [{case["waveform"]: case for case in r["held_out"]} for r in group]
     if any(len(r["held_out"]) != len(WAVES) or set(w) != set(WAVES) for r, w in zip(group, waves)):
         raise ValueError("incomplete waveform set")
