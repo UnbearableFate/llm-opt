@@ -1,0 +1,65 @@
+# E-0016 manifest: H07-P1 gate 1 (H-0039). Pre-registered rule: research/work/T-0041/plan.md § 2 (sr/T-0041).
+# Engine: physopt.experiments.h07_p1 (T-0044). Run configuration: src/physopt/configs/h07_p1/gate1.yaml (all values
+# below are read from it; tests/h07_p1/test_e16_manifest.py pins both files to the plan).
+experiment: E-0016
+hypothesis: H-0039
+config: src/physopt/configs/h07_p1/gate1.yaml
+
+# R1 is produced once by scientist-H1.8.1 (T-0039; docs/plans/p1-shared-runs.md), not here. Its run directory
+# (checkpoints step-002731/003052/005783/006104/008834/009155, metrics log, RunSpec) and commit are given to the
+# researcher at dispatch and passed as --r1-run. The branches run on R1's platform (L4 per p1-shared-runs.md).
+r1:
+  config: src/physopt/configs/p1_prefix/r1.yaml
+  run_dir: null        # set at dispatch
+  checkpoints: [2731, 3052, 5783, 6104, 8834, 9155]
+
+# One rank, one GPU, deterministic: CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2
+# PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; PHYSOPT_DATA_ROOT set; outputs under
+# /home/yu/workspace/llm-opt-runs/T-0047/e16 (never /tmp). The L4 is shared: the coordinator schedules it.
+arms:
+  - name: fork_50M
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, fork: 50M, tag: primary, early_step: 2731, fork_step: 3052,
+             arms: [full, proj8, proj16, comp8, fresh8, fresh16], horizon: 128, eval_steps: [32, 64, 128]}
+  - name: fork_100M
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, fork: 100M, tag: primary, early_step: 5783, fork_step: 6104,
+             arms: [full, proj8, proj16, comp8, fresh8, fresh16], horizon: 128, eval_steps: [32, 64, 128]}
+  - name: fork_150M
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, fork: 150M, tag: primary, early_step: 8834, fork_step: 9155,
+             arms: [full, proj8, proj16, comp8, fresh8, fresh16], horizon: 128, eval_steps: [32, 64, 128]}
+  # Conditional, pre-registered (plan § 2): only for a fork whose analysis after its primary run reports
+  # needs_extension (Δ_base not identifiable at 128 steps).
+  - name: ext_<fork>
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, tag: ext, arms: [full, proj8, proj16], horizon: 512,
+             eval_steps: [32, 64, 128, 256, 512], when: needs_extension}
+  - name: analysis
+    seeds: [0]
+    split: text.dev
+    config: {kind: analyze, forks: [50M, 100M, 150M], cpu_only: true}
+
+order: [fork_50M, fork_100M, fork_150M, "ext_<fork> where needed", analysis]  # analysis also after each fork
+
+metrics:
+  gate: ["identifiable (paired bootstrap 2.5 % quantile of Δ_base > 0)", "R_r,c for proj8/proj16", G1_8, G1_16,
+         "gate1 outcome (pass | fail | undetermined)"]
+  descriptive: [R for comp8 / fresh8 / fresh16, V at 32/64/128, captured fractions, sketch-vs-exact angles,
+                window series x_n / u_n / s_n]
+  validity: [replay vs R1 fork checkpoint, replay and full arm vs R1 log, V_0 repeat, "per-sequence totals vs Runner.evaluate",
+             "grid pairing and equal clocks / backward passes / decay", "intended span residual <= 1e-5",
+             "extension V_0 equal to primary"]
+
+stop_when:
+  - "done: all forks have their primary run, every needs_extension fork its ext run, and analysis reports gate1.final"
+  - "a non-finite branch is a failed arm: keep and record it, finish the remaining arms; never rerun to hide it"
+  - "an integrity check fails (replay differs from R1, full arm differs from R1's log, pairing broken): stop that fork and block the task with the evidence (rl task block); do not patch the engine in this task"
+  - "budget cap: 2.0 L4·h in total including reruns; 0 GH200·h"
+
+budget: {gpus: 1, platform: L4, wall_hours_max: 3, main_tokens_max: 160000000, attempts_max: 8, l4_hours_max: 2.0,
+         gh200_hours: 0, disk_gb: 45}
