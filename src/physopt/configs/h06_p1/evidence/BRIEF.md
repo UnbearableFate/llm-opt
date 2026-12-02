@@ -1,0 +1,104 @@
+# E-0021 run brief (T-0053)
+
+Order: inputs → local L4 smoke (trial) → stage on Miyabi → GH200 smoke job (trial) → formal job → fetch →
+decide → test check (only after a dev pass) → decide → report. Everything from the sealed commit, unmodified (do
+not write into the checkout while anything runs from it). Stop and report at the first failure; do not rerun a
+finished formal arm.
+
+**Miyabi access:** use `ssh miyabi-g` (qsub, qstat, scp/rsync) and close the session when done. Do not register a
+`miyabi-g` MCP server for your session (docs/constraints.md: the shared ssh connection allows 10 sessions). The
+staging script printed by `rl compute steps miyabi --attempt ATT` can run as `ssh miyabi-g bash -s < script`.
+PBS: `qsub -q regular-g -W group_list=xg24i002`.
+
+**Local GPU etiquette:** the L4 is shared. Ask the coordinator before each L4 use (smoke ~3 min, test check
+~5 min, ~7 GB), check `nvidia-smi --query-gpu=memory.free,utilization.gpu --format=csv`, one process at a time.
+
+**Attempts:** trials with `rl run register --trial`; the five formal arms share one PBS job, so register their
+five attempts (`--arm <arm> --seed 0 --split dev --resource miyabi --minutes <queue wait + walltime>`) right
+before `qsub`, and record each (`rl run record ... --state ended --outcome ...`, PBS job id, walltime) after the
+job. Retry a LOCKED store; check every `rl` exit status.
+
+## 1. Inputs
+
+```bash
+set -euo pipefail
+export E20=/home/yu/workspace/llm-opt-runs/T-0052/calib          # E-0020 OUT (T-0052 delivery)
+export OUT=/home/yu/workspace/llm-opt-runs/T-0053
+export TMPDIR=$OUT/tmp TORCHINDUCTOR_CACHE_DIR=$OUT/tmp/inductor CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2
+R4=$(ls -d $E20/r4/*/checkpoints/step-006103); test "$(echo "$R4" | wc -l)" = 1
+mkdir -p $OUT/tmp $OUT/smoke_l4
+cp $E20/frozen.json $OUT/frozen.json; sha256sum $E20/frozen.json $OUT/frozen.json   # identical; note in the report
+uv run --frozen python -m physopt.experiments.h06_p1_evidence verify-data --manifest src/physopt/configs/data/v2.json
+```
+
+## 2. Local L4 smoke (trial)
+
+```bash
+S=$OUT/smoke_l4; cp $OUT/frozen.json $S/frozen.json
+E="uv run --frozen python -m physopt.experiments.h06_p1_evidence"; D="uv run --frozen python -m physopt.experiments.h06_p1"
+$E configs --frozen $S/frozen.json --out-dir $S/configs
+for a in slow fast ctrl rand; do $D run --config $S/configs/smoke/$a.yaml --parent "$R4" --out $S/$a; done
+$D run --config $S/configs/smoke/extra.yaml --parent "$R4" --out $S/extra --match-control $S/ctrl
+```
+
+Check: each result.json `complete` at step 96; ctrl and rand have 2 refreshes and some `delta_norm > 0`;
+extra's `extra_units` equal ctrl's `control_units`. Then remove `$S/*/checkpoints` (keep the logs).
+
+## 3. Stage on Miyabi
+
+- Stage the sealed commit as `rl compute steps miyabi --attempt ATT` prints (push, fetch, read-only worktree
+  `SRC=/work/xg24i002/x10041/llm-opt/src/<sha>`). Check that `git -C $SRC rev-parse --short=12 HEAD:uv.lock`
+  names an existing env `/work/xg24i002/x10041/llm-opt/envs/<lock>-cu130` (0c24bf4b58d2 at design time); if not,
+  build it as src/physopt/configs/e3/BRIEF.md says, from the staged snapshot.
+- Copy R4 and frozen.json (once; both are reused by smoke and formal):
+
+```bash
+M=/work/xg24i002/x10041/llm-opt/runs/T-0053
+ssh miyabi-g "mkdir -p $M/r4"
+rsync -a "$R4/" miyabi-g:$M/r4/step-006103/ && scp $OUT/frozen.json miyabi-g:$M/frozen.json
+(cd "$R4" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > $OUT/r4.sha256
+ssh miyabi-g "cd $M/r4/step-006103 && find . -type f -print0 | sort -z | xargs -0 sha256sum" | diff - $OUT/r4.sha256
+```
+
+Job inputs (`qsub -v`): `H06_MODE`, `H06_WORKSPACE=/work/xg24i002/x10041/llm-opt`, `H06_PARENT=$M/r4/step-006103`,
+`H06_FROZEN=$M/frozen.json`, `H06_OUT` (an empty directory per job), `PHYSOPT_DATA_ROOT=/work/xg24i002/x10041/llm-opt/data/59c327ffc4cf`,
+`SR_COMMIT` (full sha). Submit from `$SRC` (it becomes `PBS_O_WORKDIR`).
+
+## 4. GH200 smoke job (trial)
+
+```bash
+ssh miyabi-g "cd $SRC && qsub -q regular-g -W group_list=xg24i002 -l walltime=00:15:00 \
+  -v H06_MODE=smoke,H06_WORKSPACE=...,H06_PARENT=...,H06_FROZEN=...,H06_OUT=$M/smoke_gh200,PHYSOPT_DATA_ROOT=...,SR_COMMIT=... \
+  ops/miyabi_h06_p1.pbs"
+```
+
+Check as in § 2, plus `job.txt` (GH200, arm start/end times) and `data_verify.txt` (`ok`). From the five
+smoke arms compute the per-step training time s_arm (result.json: wall minus eval and checkpoint time, over 96)
+and the eval time e (one full dev evaluation). Formal estimate F = Σ_arm 3051·s_arm + 55·e + 10 checkpoints;
+formal walltime = 1.5·F rounded up to 5 min. If that exceeds 1 h, stop and report (budget).
+
+## 5. Formal job
+
+Register the five attempts, then submit as in § 4 with `H06_MODE=formal`, `H06_OUT=$M/formal`,
+`-l walltime=<from § 4>`. Do not poll in a tight loop: check `ssh miyabi-g qstat -x <job>` at intervals of
+about a tenth of the walltime. After it ends: `job.txt` lists five `end` lines; each `<arm>/result.json` has
+status `complete`; the job's exit status is 0.
+
+## 6. Fetch, decide, test check
+
+```bash
+rsync -a --exclude 'checkpoints/step-001344' --exclude tmp miyabi-g:$M/formal/ $OUT/formal/
+E="uv run --frozen python -m physopt.experiments.h06_p1_evidence"
+$E decide --runs $OUT/formal          # writes decision_dev.json; status null = dev passed, test check due
+$E test-eval --runs $OUT/formal       # local L4 (ask the coordinator); opens the test split only after a dev pass
+$E decide --runs $OUT/formal          # if test_eval.json exists: writes decision.json with the final status
+```
+
+`test-eval` refuses a second run (test_eval.json exists). Do not open the test split any other way.
+
+## Report
+
+research/work/T-0053/REPORT.md: the frozen.json sha256, both smoke checks, PBS job ids with walltimes and GPU·h
+(all attempts, failed included), the per-arm final dev V_A/V_B/V_end and wall times, `decision_dev.json` (and
+`decision.json` / `test_eval.json` if run), the driver summary and diagnostics sections. Keep `$OUT/formal`
+(jsonl, results, step-003051 checkpoints) and the Miyabi copies until T-0040 accepts; remove `$OUT/tmp`.
