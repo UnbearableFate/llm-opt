@@ -365,8 +365,15 @@ def run_training(
             dt = time.perf_counter() - t_begin
             return prior_wall + dt, prior_gpu + n_gpus * dt
 
+        def flush_observer() -> None:
+            """Research optimizers with an offline observer: the rows of every update committed so
+            far go to ``<run dir>/observer`` (rank 0 writes, the others only drop their buffer)."""
+            if optimizer is not None:
+                optimizer.flush_observer(run_path if env.is_main else None, clock.successful_steps)
+
         def checkpoint(tag: str) -> Path:
             step = runner.clock.successful_steps
+            flush_observer()
             wall_total, gpu_total = spent()
             path = save_checkpoint(
                 runner,
@@ -431,6 +438,9 @@ def run_training(
                     )
                 raise
             consecutive_rejects = 0 if result.accepted else consecutive_rejects + 1
+            if optimizer is not None:
+                for event in optimizer.drain_events():  # refreshes / mode changes of h08_rowcol
+                    run.event("optimizer_refresh", event)
             index = clock.successful_steps + clock.rejected_steps
             if run.writer:
                 sampled = not result.accepted or index % p.log_every == 0
@@ -455,6 +465,10 @@ def run_training(
                         "mem": {**cuda_peaks(env.device), "cpu_peak_rss": cpu_peak_rss_bytes()},
                         "wall_s": time.perf_counter() - t_begin,
                     }
+                    if optimizer is not None:
+                        state = optimizer.metrics()
+                        if state:  # persistent-state bytes and modes of a research optimizer
+                            record["optimizer_state"] = state
                     if result.domain_tokens:
                         record["domain_tokens"] = result.domain_tokens
                         record["domain_mean_nll"] = result.domain_mean_nll
@@ -488,6 +502,7 @@ def run_training(
                 and clock.successful_steps % p.checkpoint_every == 0
             ):
                 last_ckpt = checkpoint("periodic")
+        flush_observer()
         if p.final_checkpoint and clock.successful_steps not in ckpt_steps:
             last_ckpt = checkpoint("final")
         ok = True
@@ -539,6 +554,8 @@ def run_training(
         )
         if exposure:
             manifest["domain_exposure"] = exposure_report()
+        if optimizer is not None and optimizer.metrics():
+            manifest["optimizer_final_state"] = optimizer.metrics()
         run.write_json("cost.json", cost)
         run.write_json("manifest.json", manifest)
         run.close()

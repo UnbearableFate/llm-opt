@@ -1,0 +1,8 @@
+# R5 held-out trajectory: model initialisation, data order and refresh bases from seed 2.
+extends: r5_base.yaml
+experiment:
+  tag: p1-h08-r5-hold
+  seed: 2
+optimizer:
+  matrix:
+    seed: 2

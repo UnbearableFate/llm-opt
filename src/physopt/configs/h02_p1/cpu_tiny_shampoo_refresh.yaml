@@ -1,0 +1,32 @@
+# Tiny model on CPU with synthetic data: for the tests of the fork helper and the driver wiring. Same
+# optimizer layer as the real recipe, except block_size 16 (the tiny matrices become several blocks).
+extends: [base.yaml, optim_shampoo_refresh.yaml]
+experiment:
+  tag: h02-p1-cpu-tiny
+model:
+  name: tiny
+data:
+  kind: synthetic
+  sequence_length: 32
+  global_batch_sequences: 8
+  num_sequences: 512
+optimizer:
+  lr: 0.003
+  matrix:
+    lr: 0.01
+    block_size: 16
+    K: 4
+    window: 64
+runtime:
+  device: cpu
+  microbatch_size: 2
+protocol:
+  steps: 8
+  target_main_tokens: 2000
+  log_every: 1
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.25
+  max_gpu_hours: 0.25
+  max_main_tokens: 100000
+  max_trials: 3
