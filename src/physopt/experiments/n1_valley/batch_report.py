@@ -39,22 +39,24 @@ def bill(costs: dict, label_n: int, mechanism_n: int, modes: int) -> dict:
     deployment = costs["calibration_gradient_samples"]
     comparison = modes * repeats * costs["unique_gradient_samples_per_prediction_or_label_repeat"]
     fit = modes * mechanism_n * costs["mechanism_fit_gradient_samples_per_repeat"]
+    reference_steps = costs["noiseless_reference_gradient_steps"] if mechanism_n else 0
+    third_probes = costs["calibration_update_draws"] // 2 if mechanism_n else 0
     validation = (
-        costs["third_point_calibration_gradient_samples"]
-        + modes * mechanism_n * costs["third_point_trajectory_gradient_samples_per_repeat"]
-    )
+        costs["third_point_calibration_gradient_samples"] if mechanism_n else 0
+    ) + modes * mechanism_n * costs["third_point_trajectory_gradient_samples_per_repeat"]
     return {
         "calibration_gradient_samples": deployment,
         "comparison_gradient_samples": comparison,
         "mechanism_fit_gradient_samples": fit,
         "third_validation_gradient_samples": validation,
         "total_stochastic_gradient_samples": deployment + comparison + fit + validation,
-        "extra_exact_noiseless_gradient_evaluations": costs["noiseless_reference_gradient_steps"],
+        "extra_exact_noiseless_gradient_evaluations": reference_steps,
         "total_update_or_update_probe_count": (
-            costs["calibration_update_draws"] * 3 // 2
+            costs["calibration_update_draws"]
+            + third_probes
             + modes * repeats * costs["unique_gradient_steps_per_prediction_or_label_repeat"]
             + 3 * mechanism_n * modes * costs["deployment_branch_gradient_steps"]
-            + costs["noiseless_reference_gradient_steps"]
+            + reference_steps
         ),
     }
 
@@ -77,6 +79,7 @@ def run_instance(
     shape_limit: float,
     bias_tolerance: float,
     label_policy: LabelPolicy,
+    calibration_critical: float | None = None,
 ) -> dict:
     start = perf_counter()
     cell = instance.cell
@@ -87,7 +90,7 @@ def run_instance(
         valley,
         calibration_seed,
         calibration_draws,
-        label_policy.critical_value,
+        label_policy.critical_value if calibration_critical is None else calibration_critical,
         shape_limit,
     )
     c = measured["c"]
@@ -152,6 +155,15 @@ def run_instance(
                 for (seed, losses), r in zip(rows, repeats, strict=True)
             ],
         )
+
+    if mechanism_n == 0:
+        for mode in MODES:
+            output["modes"][mode]["mechanism"] = {"status": "unmeasured", "reason": "loss_only"}
+        return {
+            **output,
+            "completed_cost": output["scheduled_cost"],
+            "elapsed_seconds": perf_counter() - start,
+        }
 
     reference_path = _path(
         valley, np.zeros((cell.steps, 1, cell.fast_dim)), np.full(cell.steps, ETA)
