@@ -55,3 +55,8 @@ a larger code train split needs the user's decision (constraints: data file list
   (8 GGN products + 4 for h), ~3.2 s on L4; ctrl overhead/extra-update time 3.07×; on the compressed smoke
   path the cap binds ~100×, on the formal path (Δλ ≈ 0.002/step) about 2× at α 1, c_μ 0.1.
   Design draft (rules for LR, margin, V_target, tuning, decision): design-draft.md. Waiting for RQ-0004.
+- 03:49 RQ-0004 decided (user: A): data v2 (text.train 0.5B, code.train 100M; held-out identical), merged f88df8f.
+  r4_v2.yaml + driver parent check on v2 (8395a96). The S0 pilot and S2 tuning are folded into one sealed
+  calibration experiment E-0020 (T-0052): R4 (formal, reused by E-b) → fast at 3 LRs → slow + kicked fast
+  (margin m, V_target) → 4 control branches (+ cap 1.0 if the cap dominates) → frozen.json. Rules in
+  src/physopt/configs/h06_p1/calib/DESIGN.md (on sr/T-0052). Design review RV-0058 requested. L4 after H08's R1.
