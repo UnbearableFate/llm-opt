@@ -436,6 +436,36 @@ def test_analysis_runs_on_the_written_results(pipeline):
     assert sec["phase"]["mean_by_age"] and sec["dL_window"] is not None and sec["dev_minus_ref"]
 
 
+def test_result_manifests_are_importable_by_rl(pipeline):
+    """What rl run import-result compares: (arm, seed, split, config) equal the manifest arm's, and every artifact
+    is a repository path under ARTIFACT_ROOT/<arm>/ whose blake2b digest is the file's."""
+    out, _, _, _ = pipeline
+    arms = {
+        a["name"]: a
+        for a in yaml.safe_load((REPO / "src/physopt/configs/h02_p1/sweep/arms.yaml").read_text())[
+            "arms"
+        ]
+    }
+    for arm in sweep.all_arms()[1:]:  # prefix and the rows (the smoke arm runs on the GH200 only)
+        man = json.loads((out / arm / "manifest.json").read_text())
+        a = arms[arm]
+        assert man["arm"] == arm and man["status"] == "complete"
+        assert str(man["seed"]) in {str(x) for x in a["seeds"]}
+        assert (man["split"], man["config"]) == (a["split"], a.get("config") or {})
+        assert sweep.arm_identity(arm) == {
+            "seed": 0,
+            "split": a["split"],
+            "config": a.get("config") or {},
+        }
+        assert man["artifacts"]
+        for art in man["artifacts"]:
+            prefix = f"{sweep.ARTIFACT_ROOT}/{arm}/"
+            assert art["path"].startswith(prefix) and not Path(art["path"]).is_absolute()
+            assert art["digest"] == calib.file_digest(out / arm / art["path"].removeprefix(prefix))
+    assert sweep.arm_identity("smoke")["split"] == arms["smoke"]["split"]
+    assert sweep.SMOKE_PLAN.artifact_root == f"{sweep.ARTIFACT_ROOT}/smoke"
+
+
 def test_an_instability_in_a_fork_is_a_diverged_arm(pipeline, tmp_path, monkeypatch):
     from physopt.methods.h02_refresh.shampoo import RefreshError, ScheduledShampoo
 

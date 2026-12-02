@@ -81,6 +81,8 @@ SPIKE_WINDOW = 50  # paired spike = e_t minus the median of the previous SPIKE_W
 SPIKE_EXCLUDE = 50  # steps removed on each side of the largest spike in the spike check
 REPORT_EVERY = 10  # optimizer reports on non-event steps (events are always reported)
 SMOKE_PREFIX_STEPS = 30
+# Where the fetched ``OUT/<arm>/`` directories live in the repository; result manifests name their artifacts there.
+ARTIFACT_ROOT = "research/work/T-0051/e0019"
 SMOKE_FORK_STEPS = 20
 
 
@@ -98,6 +100,7 @@ class SweepPlan:
     dev_sequences: int | None = None  # None: the whole dev split
     report_every: int = REPORT_EVERY
     window: tuple[int, int] = WINDOW
+    artifact_root: str = ARTIFACT_ROOT
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -115,6 +118,7 @@ SMOKE_PLAN = SweepPlan(
     dev_sequences=32,
     report_every=1,
     window=(11, 20),
+    artifact_root=f"{ARTIFACT_ROOT}/smoke",
 )
 
 
@@ -129,6 +133,16 @@ def ref_name(beta: float) -> str:
 
 def f_name(beta: float, k: int) -> str:
     return f"F_b{beta:g}_K{k}"
+
+
+def arm_identity(arm: str) -> dict[str, Any]:
+    """Seed, split and config of ``arm`` exactly as arms.yaml declares them (what ``rl run import-result``
+    compares); the smoke's inner prefix and row report the identity of their kind."""
+    if arm == "smoke":
+        return {"seed": 0, "split": "train (updates), dev (32 sequences)", "config": {}}
+    if arm == "prefix" or arm.startswith(("row_", "rep_")):
+        return {"seed": 0, "split": "train (updates), dev (evaluation)", "config": {}}
+    raise ValueError(f"not an arm of E-0019: {arm!r}")
 
 
 def all_arms() -> list[str]:
@@ -513,10 +527,12 @@ def run_prefix(
         max_spike_logged=calib.max_spike(losses),
     )
     _write_json(out_dir / "result.json", result)
+    run_rel = Path(run.run_dir).relative_to(out_dir)  # the run's evidence, not its checkpoint
     calib._manifest(
         out_dir,
         "prefix",
         result["status"],
+        arm_identity("prefix"),
         cfg,
         {
             "dev_nll": result.get("dev_nll", {}).get("nll", math.nan),
@@ -524,7 +540,11 @@ def run_prefix(
             "steps": float(run.clock["successful_steps"]),
             "tokens": float(run.clock["committed_main_tokens"]),
         },
-        ("result.json",),
+        (
+            "result.json",
+            *(f"{run_rel}/{f}" for f in ("manifest.json", "cost.json", "metrics.jsonl")),
+        ),
+        artifact_root=plan.artifact_root,
     )
     return result
 
@@ -776,7 +796,16 @@ def run_row(
         metrics[f"{name}.diverged"] = float(r["outcome"] == "diverged")
         if r["dev"].get(plan.fork_steps) is not None:
             metrics[f"{name}.dev_nll_end"] = float(r["dev"][plan.fork_steps])
-    calib._manifest(out_dir, arm, status, cfg, metrics, ("result.json",))
+    calib._manifest(
+        out_dir,
+        arm,
+        status,
+        arm_identity(arm),
+        cfg,
+        metrics,
+        ("result.json", "forks/summary.json"),
+        artifact_root=plan.artifact_root,
+    )
     return result
 
 
@@ -821,9 +850,11 @@ def run_smoke(out: Path, *, evaluator_factory: Callable[..., Any] | None = None)
         out_dir,
         "smoke",
         res["status"],
+        arm_identity("smoke"),
         {"plan": asdict(SMOKE_PLAN)},
         {"failed": float(not ok), **{f"{n}.wall_seconds": float(w or 0) for n, w in walls.items()}},
         ("result.json",),
+        artifact_root=ARTIFACT_ROOT,
     )
     return res
 
