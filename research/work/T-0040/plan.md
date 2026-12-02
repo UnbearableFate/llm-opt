@@ -66,3 +66,8 @@ a larger code train split needs the user's decision (constraints: data file list
   one Miyabi GH200 node with the five arms in sequence (wall times comparable; replaces "one node per arm"),
   R4 reused from E-0020 (L4-made, copied), test split opened once on the L4 only after a dev pass. Trials: L4
   smoke and GH200 smoke (sizes the walltime). Design review RV-0060 requested.
+- 04:55 RV-0060 passed (2 low notes, both fixed: equal time on the training clock; test-eval start marker).
+  RV-0061 (new round) fixed F2 (walltime estimate by event counts) and added a smoke-check gate (e655065), but
+  closed with F1 open: smoke results must be on the record before sealing. Agreed (a smoke failure after
+  sealing would force a revision anyway). T-0053 held (design block): after T-0052 delivers R4 + frozen.json I
+  run the L4 and GH200 smokes as trials from the commit to be sealed, then a new review round, then dispatch.
