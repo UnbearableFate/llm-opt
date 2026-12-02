@@ -100,9 +100,9 @@ def reduce_development(cell: Cell, fast_dim: int | None, steps: int | None) -> C
 
 
 class Valley:
-    def __init__(self, cell: Cell):
+    def __init__(self, cell: Cell, structure_seed: int = STRUCTURE_SEED):
         self.cell = cell
-        rng = np.random.Generator(np.random.PCG64(STRUCTURE_SEED))
+        rng = np.random.Generator(np.random.PCG64(structure_seed))
         q, r = np.linalg.qr(rng.standard_normal((cell.fast_dim, cell.fast_dim)))
         orthogonal = q * np.where(np.diag(r) < 0, -1, 1)
         self.curvatures = np.geomspace(0.01, 1.0, cell.fast_dim)

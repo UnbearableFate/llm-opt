@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .model import Array
-from .simulation import ARMS, PRIMARY_CONTROLS, Replicate, Seed
+from .simulation import PRIMARY_CONTROLS, Replicate, Seed
 
 PAIR_CONTROLS = (*PRIMARY_CONTROLS, "cooldown")
 STATUSES = ("positive", "negative", "zero", "indistinguishable", "insufficient", "missing")
@@ -25,7 +25,9 @@ def _sign(gain: float) -> str:
     return "zero"
 
 
-def predict(repeats: list[Replicate], reference: Array, gradient: Array, hessian: Array) -> dict:
+def quadratic_estimates(
+    repeats: list[Replicate], reference: Array, gradient: Array, hessian: Array
+) -> tuple[dict, float]:
     """Estimate E[L] minus the common reference loss, without any observed loss."""
     if len(repeats) != 2:
         raise ValueError("predict requires exactly two repeats")
@@ -33,7 +35,7 @@ def predict(repeats: list[Replicate], reference: Array, gradient: Array, hessian
 
     arms = {}
     differences = {}
-    for arm in ARMS:
+    for arm in repeats[0].positions:
         first, second = (repeat.positions[arm] - reference for repeat in repeats)
         diff = first - second
         differences[arm] = diff
@@ -48,6 +50,11 @@ def predict(repeats: list[Replicate], reference: Array, gradient: Array, hessian
         }
 
     covariance = float(0.25 * differences["hot_branch"] @ hessian @ differences["cold_branch"])
+    return arms, covariance
+
+
+def predict(repeats: list[Replicate], reference: Array, gradient: Array, hessian: Array) -> dict:
+    arms, covariance = quadratic_estimates(repeats, reference, gradient, hessian)
     extrapolated = arms["extrapolate"]["predicted_relative_loss"]
     gains = {arm: arms[arm]["predicted_relative_loss"] - extrapolated for arm in PAIR_CONTROLS}
     chosen = min(PRIMARY_CONTROLS, key=gains.__getitem__)
@@ -89,8 +96,49 @@ class LabelPolicy:
         return "indistinguishable"
 
 
-def label(rows: list[tuple[Seed, dict[str, float]]], policy: LabelPolicy) -> dict:
-    """Estimate means by arm first, then take the better constant-temperature arm."""
+def paired_summary(values: Array, policy: LabelPolicy) -> dict:
+    n = len(values)
+    gain = float(values.mean()) if n else None
+    se = float(values.std(ddof=1) / np.sqrt(n)) if n >= 2 else None
+    interval = (
+        [gain - policy.critical_value * se, gain + policy.critical_value * se]
+        if se is not None
+        else None
+    )
+    return {
+        "gain": gain,
+        "paired_se": se,
+        "interval": interval,
+        "status": policy.status(interval, n),
+    }
+
+
+def strongest(
+    pairs: dict, controls: tuple[str, ...], means: dict, n: int, policy: LabelPolicy
+) -> dict:
+    if not n:
+        return {"comparator": None, "gain": None, "interval": None, "status": "insufficient"}
+    chosen = min(controls, key=means.__getitem__)
+    # Joint coverage of the paired intervals also covers their minimum.
+    interval = (
+        None if n < 2 else [min(pairs[arm]["interval"][i] for arm in controls) for i in (0, 1)]
+    )
+    return {
+        "comparator": chosen,
+        "gain": pairs[chosen]["gain"],
+        "interval": interval,
+        "status": policy.status(interval, n),
+    }
+
+
+def label(
+    rows: list[tuple[Seed, dict[str, float]]],
+    policy: LabelPolicy,
+    *,
+    controls: tuple[str, ...] = PRIMARY_CONTROLS,
+    cooldowns: tuple[str, ...] = ("cooldown",),
+) -> dict:
+    """Estimate means by arm before selecting the strongest specified comparison."""
     seeds = [seed for seed, _ in rows]
     _check_stream(seeds, "label")
     n = len(rows)
@@ -105,48 +153,26 @@ def label(rows: list[tuple[Seed, dict[str, float]]], policy: LabelPolicy) -> dic
             "cooldown": empty,
         }
 
-    losses = {arm: np.asarray([row[arm] for _, row in rows]) for arm in ARMS}
+    losses = {arm: np.asarray([row[arm] for _, row in rows]) for arm in rows[0][1]}
     if not all(np.isfinite(values).all() for values in losses.values()):
         raise ValueError("label losses must be finite")
-    paired = {arm: losses[arm] - losses["extrapolate"] for arm in PAIR_CONTROLS}
-    pairs = {}
-    for arm, values in paired.items():
-        gain = float(values.mean())
-        se = float(values.std(ddof=1) / np.sqrt(n)) if n >= 2 else None
-        interval = (
-            [gain - policy.critical_value * se, gain + policy.critical_value * se]
-            if se is not None
-            else None
-        )
-        pairs[arm] = {
-            "gain": gain,
-            "paired_se": se,
-            "interval": interval,
-            "status": policy.status(interval, n),
-        }
+    paired = {
+        arm: losses[arm] - losses["extrapolate"] for arm in dict.fromkeys((*controls, *cooldowns))
+    }
+    pairs = {arm: paired_summary(values, policy) for arm, values in paired.items()}
 
     means = {arm: float(values.mean()) for arm, values in losses.items()}
-    chosen = min(PRIMARY_CONTROLS, key=means.__getitem__)
-    # If the two paired intervals cover jointly, this interval covers their minimum.
-    interval = (
-        None
-        if n < 2
-        else [min(pairs[arm]["interval"][i] for arm in PRIMARY_CONTROLS) for i in (0, 1)]
-    )
     return {
         "n": n,
         "arm_mean_losses": means,
         "pairs": pairs,
         "raw_paired_gains": [
-            {arm: float(paired[arm][i]) for arm in PAIR_CONTROLS} for i in range(n)
+            {arm: float(values[i]) for arm, values in paired.items()} for i in range(n)
         ],
-        "primary": {
-            "comparator": chosen,
-            "gain": pairs[chosen]["gain"],
-            "interval": interval,
-            "status": policy.status(interval, n),
-        },
-        "cooldown": pairs["cooldown"],
+        "primary": strongest(pairs, controls, means, n, policy),
+        "cooldown": pairs["cooldown"]
+        if cooldowns == ("cooldown",)
+        else strongest(pairs, cooldowns, means, n, policy),
     }
 
 
@@ -172,7 +198,9 @@ def summarize(planned_ids: list[str], results: dict[str, dict], comparison: str)
     return {
         "denominator": denominator,
         "label_counts": {status: counts[status] for status in STATUSES},
-        "prediction_counts": {status: prediction_counts[status] for status in STATUSES[:3]},
+        "prediction_counts": {
+            status: prediction_counts[status] for status in (*STATUSES[:3], "insufficient")
+        },
         "correct": correct,
         "accuracy_all_planned": correct / denominator if denominator else None,
         "constant_sign_correct": baselines,

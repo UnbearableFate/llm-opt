@@ -7,7 +7,14 @@ import numpy as np
 
 from .model import ETA, Array, Cell, Valley
 
-DOMAINS = {"prediction": 101, "label": 102}
+DOMAINS = {
+    "prediction": 101,
+    "label": 102,
+    "calibration": 103,
+    "mechanism": 104,
+    "third_point": 105,
+    "third_calibration": 106,
+}
 EMA_DECAY = 0.98
 CHUNK_SIZE = 32
 
@@ -68,10 +75,13 @@ def cooldown_rates(n: int, eta: float = ETA) -> Array:
 
 
 def weights(n: int) -> dict[str, Array]:
+    return checkpoint_weights(3 * n)
+
+
+def checkpoint_weights(steps: int) -> dict[str, Array]:
     """Checkpoint weights, including checkpoint 0."""
-    steps = 3 * n
     ema = np.r_[EMA_DECAY**steps, (1 - EMA_DECAY) * EMA_DECAY ** np.arange(steps - 1, -1, -1)]
-    lr_fraction = cooldown_rates(n, 1.0)
+    lr_fraction = np.linspace(1, 0, steps)
     wsm = np.r_[1 - lr_fraction[0], lr_fraction[:-1] - lr_fraction[1:], lr_fraction[-1]]
     return {"ema": ema, "wsm": wsm}
 
