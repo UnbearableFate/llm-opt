@@ -1,0 +1,20 @@
+experiment: E-0026
+hypothesis: H-0042
+arms:
+  - name: dev_resolution
+    seeds: [68]
+    split: development
+    config:
+      families: [weak, strong, harmonic, reversed, no_noise]
+      fast_dim: 64
+      steps: 512
+      label_repeats: 64
+      mechanism_repeats: 128
+      calibration_draws: 512
+      critical_value: 4.5
+      shape_limit: 0.8
+      bias_tolerance: 0.01
+      zero_tolerance: 0.0
+metrics: [completed_structures, calibrated_structures, resolved_positive_labels, positive_curves_passed, positive_curves_rejected, positive_curves_insufficient, negative_controls_correct]
+allowed: []
+stop_when: Finish five development structures once or stop after 15 single-core wall minutes. Preserve each completed structure, import interrupted runs as partial.
