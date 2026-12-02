@@ -1,0 +1,3 @@
+extends: base.yaml
+arm: fast
+width: 0.1

@@ -1,0 +1,37 @@
+# H07-P1 gate 1 (H-0039, research/work/T-0041/plan.md section 2): oracle projection retention at R1's three forks.
+# R1 = src/physopt/configs/p1_prefix/r1.yaml; set r1_run here or pass --r1-run to the CLI.
+r1_run: null
+forks:  # replay starts 64 + 256 + 1 steps before each fork (T-0034 brief)
+  - {name: 50M, early_step: 2731, fork_step: 3052}
+  - {name: 100M, early_step: 5783, fork_step: 6104}
+  - {name: 150M, early_step: 8834, fork_step: 9155}
+ranks: [8, 16]
+basis_steps: 64
+window_steps: 256
+tau: 256.0  # rho = exp(-1/256)
+sketch_device: auto
+arms:
+  - {name: full, kind: full}
+  - {name: proj8, kind: proj, rank: 8}
+  - {name: proj16, kind: proj, rank: 16}
+  - {name: comp8, kind: comp, rank: 8}
+  - {name: fresh8, kind: fresh, rank: 8}
+  - {name: fresh16, kind: fresh, rank: 16}
+horizon: 128
+eval_steps: [32, 64, 128]
+extension:  # run when a checkpoint's improvement is not identifiable at 128 steps (CLI --extend)
+  arms: [full, proj8, proj16]
+  horizon: 512
+  eval_steps: [32, 64, 128, 256, 512]
+eval_domain: text
+eval_split: dev
+eval_limit: null
+eval_at_fork_arms: [full]
+check_runner_evaluate: true
+observe_full: true
+residual_every: 4
+keep_replay_checkpoint: false
+bootstrap_resamples: 10000
+bootstrap_seed: 0
+retention_threshold: 0.9
+alpha: 0.05
