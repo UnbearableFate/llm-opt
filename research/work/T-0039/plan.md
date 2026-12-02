@@ -58,9 +58,12 @@ engineering claim: risk prediction and budget allocation. No phase-transition wo
    1e-3, seed 7 (independent of R5 seeds 1/2), ATT-0364-1 / ATT-0365-1, analysis screen_analysis.py.
    Read: failure base rate per rank/layer, window-label noise near 0.8, feature ranges, full vs rank-16 cos gap
    (headroom). Freeze threshold and features, or stop early if labels are degenerate / no headroom.
-3. **Experiment A (Miyabi): R5 prefixes**, seeds cal and hold, 6,103 steps (0.1B) each, shadows on,
-   checkpoints at the fork points (multiples of 128, fork end ≤ 6,103, e.g. 1,536 and 3,584 on the hold seed).
-   Fit on cal (grouped CV for λ), evaluate on hold → G-pred.
+3. **Experiment A = E-0018 (T-0050, Miyabi): R5 prefixes** on data v2 (user decision RQ-0004), seeds 1 (cal)
+   and 2 (hold), 6,103 updates each, LR 1e-3 (screen), shadows on, checkpoints 1536/2560/3584/final. After the
+   screen (D-0044) the first gate is **headroom**: oracle gain of any budget-feasible allocation over fixed 16
+   (G_cos ≥ 0.01 or G_fail ≥ 0.05 on a seed). No headroom on either seed → challenged, no forks. Otherwise
+   G-pred on the hold seed (risk vs residual-only vs size/gnorm, block-bootstrap PR-AUC CIs), then forks.
+   Analysis src/physopt/experiments/h08_p1a.py, manifest src/physopt/configs/p1_h08/e18_arms.yaml.
 4. **Prep (researcher), parallel to 3: controller arms and fork configs** on the T-0036 executor.
 5. **Experiment B (Miyabi): forks**, 2,048 steps from the 2 hold-seed checkpoints: full reference, fixed 16
    (= uniform), adaptive, residual threshold, static, MLorc-16; plus fixed 16 from zero at one checkpoint.
