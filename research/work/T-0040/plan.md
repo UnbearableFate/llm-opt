@@ -1,0 +1,51 @@
+# T-0040 · H-0036 (H06-P1, Krylov basis) test plan
+
+Scientist: scientist-H1.6.2.1. Source: docs/plans/p1-merge-plan.md § 1 (H06 row), H-0036 statement,
+docs/start/H06_counterdiabatic_training.md §§ 2, 3, 4 P1, 5. Parent result: H-0035 supported (D-0028,
+research/work/T-0031/verdict.md): Krylov basis of the current h, r = 8, keep every refresh whose cached
+vector serves a ramp step (incl. the last pre-ramp one), Lanczos count r products per refresh.
+
+## What is tested
+
+From the R4 checkpoint (Dense 42M, AdamW, λ = 0.2, 100M main tokens, T-0034 config `p1_prefix/r4.yaml`),
+five forks of 50M main tokens (T = 3051 updates of 16,384 tokens), seed 0, same sample order:
+
+| arm | path | addition |
+|---|---|---|
+| slow | w = 0.6 | none |
+| fast | w = 0.1 | none |
+| ctrl | w = 0.1 | Krylov/Lanczos control on `model.layers.3.mlp.up_proj.weight` (4th of 8 layers), r = 8, K = 32 |
+| extra | w = 0.1 | extra plain AdamW updates on the control's probe samples, same derivative budget as ctrl |
+| rand | w = 0.1 | ctrl's subspace U and refresh times, coefficients replaced by a random unit vector × ‖a‖ |
+
+λ_w(u) = 0.2 + 0.6·clip((u − (1 − w)/2)/w, 0, 1), u_t = (t − 0.5)/T. Every batch is half A, half B; only the
+loss weights move. Fork LR: re-warm, 5 % token warmup to the peak, cosine to 10 % over the fork (doc § 3
+schedule rule applied to the continuation). Fast ramp: steps 1374–1678; slow ramp: 611–2441.
+
+Decision (H-0036): supported = ctrl better than fast, extra and rand, and at equal time close to or better
+than slow; challenged otherwise (diagnose direction and cost; no scale-up). The operational rule (metric,
+margin, V_target) is frozen in the design document before the evidence runs, from the pilot below.
+
+## Stages (cheapest decision first)
+
+- **S0 · dev pilot (trial RUN-0350, local L4, running).** R4-equivalent prefix with dev evaluations every
+  10M tokens plus 256-sequence train subsets; fast and slow base forks; fast with a 1e-3 relative perturbation
+  of the controlled block at the ramp start (paired noise floor). Answers: (a) does v1's small code train
+  split (5.0M tokens; R4 + fork repeat it about 15 times) overfit B, which would confound the end metric;
+  (b) the fast-vs-slow gap and the ramp transient (is there a lag to correct?); (c) V_target and the margin;
+  (d) L4 throughput. Script: research/work/T-0040/pilot/pilot.py (commit 928b044).
+- **S1 · prep (researcher).** H06-P1 fork driver and method (spec: research/work/T-0040/prep-h06p1.md),
+  CPU tests + L4 smoke. Independent of S0's outcome.
+- **S2 · control tuning (dev, 10M-token branches).** H-0036 fixes r = 8; the doc's remaining grid is
+  c_μ ∈ {0.1, 1} × α ∈ {0.25, 1} at K = 32, cap 0.3. Branches start from a shared fast-arm checkpoint just
+  before the last pre-ramp refresh and run 10M tokens through the fast ramp. Base peak LR: decided after S0.
+- **S3 · evidence (sealed execute task, Miyabi GH200, one node per arm).** R4 from the sealed commit, the
+  five forks, evaluations every 5M tokens, full time accounting. All arms on GH200 (pairing within platform).
+- **S4 · verdict** under the frozen rule; conclusion review.
+
+Open issue for S0 (a): if B dev NLL rises in R4 or in the fork, the v1 data cannot carry the end metric, and
+a larger code train split needs the user's decision (constraints: data file list is fixed).
+
+## Log
+
+- 2026-12-02 00:26 task received. 00:58 pilot S0 started (RUN-0350, trial, L4).
