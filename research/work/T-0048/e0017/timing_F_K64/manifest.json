@@ -1,0 +1,53 @@
+{
+ "arm": "timing_F_K64",
+ "artifacts": [
+  {
+   "digest": "blake2b:35f1399be765d70aa0fae37867afc76f621ab45c6a4b0813e51bf55bc6cf36d6",
+   "path": "research/work/T-0048/e0017/timing_F_K64/result.json"
+  },
+  {
+   "digest": "blake2b:eecaf3106e11131a877d4e82804ea2926b5e32b90204ac525e2fe4a8d74f1f3e",
+   "path": "research/work/T-0048/e0017/timing_F_K64/F_K64/result.json"
+  },
+  {
+   "digest": "blake2b:965675e08c294fbb79e11f1d6090022b97acc5cca9f517f0249d88b52a0b9a16",
+   "path": "research/work/T-0048/e0017/timing_F_K64/F_K64/steps.jsonl"
+  }
+ ],
+ "commit": "2c5a77e1e16b96fb8590635ee2502c4af6b8bc37",
+ "config": {
+  "mode": "F_K64"
+ },
+ "metrics": {
+  "all_finite": 1.0,
+  "cuda_peak_allocated_mb": 11851.205078125,
+  "event_steps": 3.0,
+  "repair_steps": 0.0,
+  "seconds_per_event": 0.13413122049967446,
+  "seconds_per_repair_step": 0.0,
+  "step_seconds_mean": 0.0914267817151267,
+  "tokens_per_second": 179203.5079070189
+ },
+ "run_config": {
+  "arm": "timing_F_K64",
+  "batched_linalg": true,
+  "diagnostics": {
+   "r_t": true,
+   "timing": true,
+   "update_rms": false
+  },
+  "mode": "F_K64",
+  "runspec": "src/physopt/configs/h02_p1/gh200_dense42m_shampoo_refresh.yaml",
+  "schedule": {
+   "K": 64,
+   "arm": "F",
+   "repair": "none"
+  },
+  "seed": 0,
+  "timed_steps": 200,
+  "untimed_steps": 20
+ },
+ "seed": 0,
+ "split": "train",
+ "status": "complete"
+}

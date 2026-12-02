@@ -1,0 +1,8 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=1
+#PBS -l walltime=00:30:00
+# H02-P1 (E-0017 and later H02 experiments): one GH200, one arm per job. Set at submission:
+#   H02_ARM, H02_OUT, H02_WORKSPACE, PHYSOPT_DATA_ROOT, SR_ATTEMPT_ID, SR_COMMIT  (H02_DRIVER defaults to calib)
+set -euo pipefail
+exec bash "${PBS_O_WORKDIR:?}/ops/miyabi_h02_p1_common.sh"
