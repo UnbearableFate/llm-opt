@@ -50,13 +50,12 @@ import contextlib
 import inspect
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import torch
 
 from physopt.methods.h02_refresh.schedules import (
-    ARMS,
     EventSchedule,
     ScheduleError,
     ScheduleSpec,
@@ -259,7 +258,9 @@ def chunks(n: int, block_size: int) -> list[tuple[int, int]]:
 def block_grid(shape: Sequence[int], block_size: int) -> list[tuple[int, int, int, int]]:
     """``(r0, r1, c0, c1)`` of every block, row-major."""
     m, n = shape
-    return [(r0, r1, c0, c1) for r0, r1 in chunks(m, block_size) for c0, c1 in chunks(n, block_size)]
+    return [
+        (r0, r1, c0, c1) for r0, r1 in chunks(m, block_size) for c0, c1 in chunks(n, block_size)
+    ]
 
 
 def _view(t: torch.Tensor, blk: tuple[int, int, int, int]) -> torch.Tensor:
@@ -517,7 +518,12 @@ class ScheduledShampoo(torch.optim.Optimizer):
         del spec
         for g in self.param_groups:
             g.update(
-                arm=arm, K=K, delta=delta, window=window, q=q, schedule_seed=schedule_seed,
+                arm=arm,
+                K=K,
+                delta=delta,
+                window=window,
+                q=q,
+                schedule_seed=schedule_seed,
                 repair=repair,
             )
             if momentum is not None:
@@ -601,7 +607,14 @@ class ScheduledShampoo(torch.optim.Optimizer):
                 if len(st) == 0:
                     self._init_state(p, st)
                 works.append(
-                    _Work(group, cfg, p, st, p.grad.to(torch.float32), block_grid(p.shape, self.block_size))
+                    _Work(
+                        group,
+                        cfg,
+                        p,
+                        st,
+                        p.grad.to(torch.float32),
+                        block_grid(p.shape, self.block_size),
+                    )
                 )
         if not works:
             return
@@ -687,7 +700,9 @@ class ScheduledShampoo(torch.optim.Optimizer):
                 singles.append([idx])
         return [*groups.values(), *singles]
 
-    def _fail(self, w: _Work, side: str, i: int, stage: str, what: str, exc: Exception | None = None):
+    def _fail(
+        self, w: _Work, side: str, i: int, stage: str, what: str, exc: Exception | None = None
+    ):
         name = self._name(w.p)
         err = RefreshError(
             f"{what} on block {i} factor {side} of {name} at schedule step {w.t}"
@@ -700,7 +715,9 @@ class ScheduledShampoo(torch.optim.Optimizer):
             raise err from exc
         raise err
 
-    def _eigh_many(self, jobs: list[tuple[_Work, str, int]]) -> list[tuple[torch.Tensor, torch.Tensor]]:
+    def _eigh_many(
+        self, jobs: list[tuple[_Work, str, int]]
+    ) -> list[tuple[torch.Tensor, torch.Tensor]]:
         """``(lam, Q)`` (descending) of the factor of every job (EO's FP64 fallback per matrix)."""
         out: list[tuple[torch.Tensor, torch.Tensor] | None] = [None] * len(jobs)
         for idxs in self._batches(jobs):
@@ -804,7 +821,10 @@ class ScheduledShampoo(torch.optim.Optimizer):
         """Which preconditioner is being blended out (S) and at which blend step ``j``."""
         st = w.st
         if w.event and w.cfg.spec.arm == "S" and w.t > 0 and st["PL"]:
-            w.old, w.j = (st["PL"], st["PR"]), 1  # a blend starts: the stored ones become the old ones
+            w.old, w.j = (
+                (st["PL"], st["PR"]),
+                1,
+            )  # a blend starts: the stored ones become the old ones
         elif st["blend_j"] > 0 and st["PL_old"]:
             w.old, w.j = (st["PL_old"], st["PR_old"]), st["blend_j"] + 1
         else:
@@ -813,7 +833,9 @@ class ScheduledShampoo(torch.optim.Optimizer):
     def _apply(self, works: list[_Work]) -> dict[str, Any]:
         rms_sq: dict[str, torch.Tensor] = {}
         rms_n: dict[str, int] = {}
-        r_blocks: list[torch.Tensor] = []  # per block: [||new - old|| ^ 2, ||old|| ^ 2] of the direction
+        r_blocks: list[
+            torch.Tensor
+        ] = []  # per block: [||new - old|| ^ 2, ||old|| ^ 2] of the direction
         r_index: list[tuple[_Work, int]] = []
         alpha_seen: float | None = None
         for w in works:
@@ -847,7 +869,9 @@ class ScheduledShampoo(torch.optim.Optimizer):
                         r_index.append((w, i))
                     if blend:  # d = (1 - a) P_old m + a P_new m
                         d = (1 - alpha) * d_prev + alpha * d
-                if self.scale_mode is not None:  # the fixed grafting rule: current L, R of the block
+                if (
+                    self.scale_mode is not None
+                ):  # the fixed grafting rule: current L, R of the block
                     d = d * eo_adapter.shampoo_scale_factor(
                         st["L"][i], st["R"][i], self.p_root_inv, self.scale_mode, eps=self.eps
                     )
@@ -869,7 +893,9 @@ class ScheduledShampoo(torch.optim.Optimizer):
         if rms_sq:
             roles = sorted(rms_sq)
             sums = torch.stack([rms_sq[r] for r in roles]).cpu().tolist()
-            info["update_rms"] = {r: (v / rms_n[r]) ** 0.5 for r, v in zip(roles, sums, strict=True)}
+            info["update_rms"] = {
+                r: (v / rms_n[r]) ** 0.5 for r, v in zip(roles, sums, strict=True)
+            }
         if r_blocks:
             vals = torch.stack(r_blocks).to(torch.float64).cpu().tolist()
             info["r_blocks"] = [

@@ -29,7 +29,10 @@ def test_chunks_follow_the_1376_rule():
     assert chunks(7, 3) == [(0, 3), (3, 6), (6, 7)]
 
 
-@pytest.mark.parametrize("shape,bs", [((1376, 512), 1024), ((512, 1376), 1024), ((24, 40), 16), ((5, 5), 2), ((9, 4), 100)])
+@pytest.mark.parametrize(
+    "shape,bs",
+    [((1376, 512), 1024), ((512, 1376), 1024), ((24, 40), 16), ((5, 5), 2), ((9, 4), 100)],
+)
 def test_blocks_partition_every_matrix_exactly(shape, bs):
     grid = block_grid(shape, bs)
     cover = torch.zeros(shape, dtype=torch.int32)
@@ -98,7 +101,15 @@ def test_event_decomposes_the_current_factors_which_contain_the_current_gradient
 # ---- optimizer bookkeeping equals the schedule module ------------------------------------------
 @pytest.mark.parametrize(
     "arm,K,seed",
-    [("F", 4, 0), ("P", 4, 0), ("J", 4, 3), ("S", 8, 0), ("Pbal", 4, 0), ("every", 1, 0), ("F", 10, 0)],
+    [
+        ("F", 4, 0),
+        ("P", 4, 0),
+        ("J", 4, 3),
+        ("S", 8, 0),
+        ("Pbal", 4, 0),
+        ("every", 1, 0),
+        ("F", 10, 0),
+    ],
 )
 def test_ages_events_and_counts_match_the_schedule_module(arm, K, seed):
     shapes = [(8, 8), (8, 16)]
@@ -140,14 +151,14 @@ def test_report_flow_events_are_always_reported_other_steps_every_nth():
 def test_first_update_is_identical_across_arms_and_repairs(device):
     shapes = H.SHAPES
     arms = [
-        dict(arm="F", K=8),
-        dict(arm="P", K=8, window=64),
-        dict(arm="J", K=8, window=64, schedule_seed=9),
-        dict(arm="S", K=8),
-        dict(arm="Pbal", K=8, window=64),
-        dict(arm="every", K=1),
-        dict(arm="F", K=8, repair="qr_full"),
-        dict(arm="F", K=8, repair="qr_basis"),
+        {"arm": "F", "K": 8},
+        {"arm": "P", "K": 8, "window": 64},
+        {"arm": "J", "K": 8, "window": 64, "schedule_seed": 9},
+        {"arm": "S", "K": 8},
+        {"arm": "Pbal", "K": 8, "window": 64},
+        {"arm": "every", "K": 1},
+        {"arm": "F", "K": 8, "repair": "qr_full"},
+        {"arm": "F", "K": 8, "repair": "qr_basis"},
     ]
     results = []
     for kw in arms:
@@ -186,7 +197,9 @@ def test_r_t_formula_on_a_tiny_case():
     assert rep["n_blocks"] == 2
     assert rep["max"] == pytest.approx(max(rs), rel=1e-4)
     assert rep["median"] == pytest.approx(sum(rs) / 2, rel=1e-4)  # median of two
-    assert rep["by_param"]["layers.0.q_proj"] == pytest.approx(dsq**0.5 / (osq**0.5 + 1e-12), rel=1e-4)
+    assert rep["by_param"]["layers.0.q_proj"] == pytest.approx(
+        dsq**0.5 / (osq**0.5 + 1e-12), rel=1e-4
+    )
     assert rep["by_role"]["attention"]["max"] == pytest.approx(max(rs), rel=1e-4)
     assert opt.last_step["event"] and opt.last_step["age"] == 0
 
@@ -206,10 +219,14 @@ def test_r_t_is_absent_at_the_first_event_and_off_when_disabled():
 
 
 def test_summarise_r_aggregation():
-    blocks = [("a", "attention", 0, 4.0, 16.0), ("a", "attention", 1, 9.0, 36.0), ("b", "mlp", 0, 1.0, 1.0)]
+    blocks = [
+        ("a", "attention", 0, 4.0, 16.0),
+        ("a", "attention", 1, 9.0, 36.0),
+        ("b", "mlp", 0, 1.0, 1.0),
+    ]
     out = summarise_r(blocks)
     assert out["max"] == pytest.approx(1.0) and out["n_blocks"] == 3
-    assert out["by_param"]["a"] == pytest.approx((13 ** 0.5) / (52 ** 0.5))
+    assert out["by_param"]["a"] == pytest.approx((13**0.5) / (52**0.5))
     assert out["by_role"]["mlp"]["median"] == pytest.approx(1.0)
 
 
@@ -219,11 +236,15 @@ def test_update_rms_timing_and_counters(device):
     shapes = [(16, 16), (24, 12)]
     p = H.make_params(shapes, device=device)
     opt = ScheduledShampoo(p, **H.cfg(arm="F", K=3, block_size=16))
-    opt.attach_names({id(p[0]): ("layers.0.q_proj", "attn_q"), id(p[1]): ("layers.0.up_proj", "mlp_up")})
+    opt.attach_names(
+        {id(p[0]): ("layers.0.q_proj", "attn_q"), id(p[1]): ("layers.0.up_proj", "mlp_up")}
+    )
     opt.configure_diagnostics(timing=True, update_rms=True)
     H.run(opt, p, 7, shapes)
     rep = opt.last_step
-    assert set(rep["update_rms"]) == {"attention", "mlp"} and all(v > 0 for v in rep["update_rms"].values())
+    assert set(rep["update_rms"]) == {"attention", "mlp"} and all(
+        v > 0 for v in rep["update_rms"].values()
+    )
     assert set(rep["times"]) >= {"factor", "apply"} and all(v >= 0 for v in rep["times"].values())
     c = opt.cost_counters()
     assert c["steps"] == 7 and c["event_steps"] == 3  # steps 0, 3, 6

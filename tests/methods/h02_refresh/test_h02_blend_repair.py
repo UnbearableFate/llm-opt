@@ -46,9 +46,7 @@ def test_s_blend_equals_the_hand_computation_for_j_1_to_5(device):
             torch.testing.assert_close(applied[r0:r1, c0:c1], want, rtol=2e-5, atol=2e-6)
         if j < q:  # blending: old factors held, bytes counted
             assert st["blend_j"] == j and len(st["PL_old"]) == len(grid)
-            assert opt.counters.old_p_bytes == sum(
-                x.numel() * 4 for pair in old for x in pair
-            ) > 0
+            assert opt.counters.old_p_bytes == sum(x.numel() * 4 for pair in old for x in pair) > 0
         else:  # j = 4 is alpha = 1 (the new one alone) and the old factors are dropped; j = 5 normal
             assert st["blend_j"] == 0 and st["PL_old"] == [] and st["PR_old"] == []
             assert opt.counters.old_p_bytes == 0
@@ -131,7 +129,7 @@ def test_qr_full_converges_to_the_eigh_preconditioner_on_a_fixed_spd_factor():
     p[0].grad = G.clone()
     opt.step()  # the event at step 0: exact eigh
     st = opt.state[p[0]]
-    L, R = st["L"][0].clone(), st["R"][0].clone()
+    L = st["L"][0].clone()
     assert torch.allclose(L, G @ G.T, atol=1e-6)
     assert _rel(st["PL"][0], _p_eigh(L)) < 1e-6
     st["QL"][0] = _rotate(st["QL"][0], 0.3, 1)  # knock the basis away from the eigenbasis
@@ -208,7 +206,9 @@ def test_repair_modes_run_and_differ_from_no_repair(device):
         H.run(opt, p, 14, shapes)
         assert all(torch.isfinite(x).all() for x in p)
         results[repair] = [x.detach().clone() for x in p]
-        assert opt.counters.repair_steps == (0 if repair == "none" else 14 - 3)  # events at 0, 6, 12
+        assert opt.counters.repair_steps == (
+            0 if repair == "none" else 14 - 3
+        )  # events at 0, 6, 12
     assert not all(torch.equal(a, b) for a, b in zip(results["none"], results["qr_full"]))
     assert not all(torch.equal(a, b) for a, b in zip(results["qr_full"], results["qr_basis"]))
 

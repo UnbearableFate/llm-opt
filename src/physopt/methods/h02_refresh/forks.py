@@ -207,4 +207,3 @@ def checkpoint_arm(checkpoint: str | Path) -> dict[str, Any]:
         if "arm" in hyper:
             return {k: hyper[k] for k in (*ARM_KEYS, "momentum")}
     raise ValueError(f"{checkpoint}: not a shampoo_refresh checkpoint (no arm in the groups)")
-

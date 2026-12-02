@@ -57,7 +57,9 @@ def grads(step: int, shapes, dtype=torch.float32, device="cpu", seed=1, scale=0.
 
 
 def feed(params, step, shapes, **kw) -> None:
-    for p, gr in zip(params, grads(step, shapes, dtype=params[0].dtype, device=params[0].device, **kw)):
+    for p, gr in zip(
+        params, grads(step, shapes, dtype=params[0].dtype, device=params[0].device, **kw)
+    ):
         p.grad = gr.clone()
 
 
@@ -84,7 +86,7 @@ def same(a: Any, b: Any) -> bool:
 
 
 def diff_keys(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
-    assert a.keys() == b.keys(), (sorted(a.keys() ^ b.keys())[:6])
+    assert a.keys() == b.keys(), sorted(a.keys() ^ b.keys())[:6]
     return [k for k in a if not same(a[k], b[k])]
 
 

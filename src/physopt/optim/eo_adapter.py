@@ -31,7 +31,7 @@ from emerging_optimizers.legacy_soap import SOAP
 from emerging_optimizers.orthogonalized_optimizers import Muon
 from emerging_optimizers.shampoo import KlShampoo, KlSoapV3, Shampoo
 from emerging_optimizers.shampoo.shampoo import get_shampoo_scale_factor
-from emerging_optimizers.utils.eig import orthogonal_iteration
+from emerging_optimizers.utils.eig import orthogonal_iteration  # noqa: F401  (re-exported)
 
 from physopt.optim.registry import OptimizerConfigError
 

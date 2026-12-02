@@ -134,7 +134,9 @@ def test_blocks_equal_independent_stock_optimizers_on_each_block(device):
     for i, ((r0, r1, c0, c1), sp) in enumerate(zip(grid, subs)):
         assert torch.equal(p[0].detach()[r0:r1, c0:c1], sp.detach()), i
         assert torch.equal(st["exp_avg"][r0:r1, c0:c1], eo.state[sp]["exp_avg"]), i
-        assert torch.equal(st["L"][i], eo.state[sp]["L"]) and torch.equal(st["R"][i], eo.state[sp]["R"])
+        assert torch.equal(st["L"][i], eo.state[sp]["L"]) and torch.equal(
+            st["R"][i], eo.state[sp]["R"]
+        )
 
 
 def test_other_scale_modes_and_root_orders_also_match_stock():

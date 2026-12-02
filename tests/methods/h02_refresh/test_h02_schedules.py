@@ -99,7 +99,9 @@ def test_s_positions_equal_f():
         assert sched("S", K).events(3 * W).tolist() == sched("F", K).events(3 * W).tolist()
 
 
-@pytest.mark.parametrize("arm,K", [("F", 8), ("P", 16), ("J", 16), ("S", 32), ("Pbal", 16), ("every", 1)])
+@pytest.mark.parametrize(
+    "arm,K", [("F", 8), ("P", 16), ("J", 16), ("S", 32), ("Pbal", 16), ("every", 1)]
+)
 def test_ages_are_reconstructed_from_events(arm, K):
     s = sched(arm, K, seed=2)
     n = 2 * W + 77
@@ -133,18 +135,18 @@ def test_f_with_k_10_does_not_need_k_to_divide_the_window():
 @pytest.mark.parametrize(
     "kwargs,match",
     [
-        (dict(arm="Q", K=8), "unknown schedule arm"),
-        (dict(arm="P", K=10), "not an integer"),  # delta = 2.5
-        (dict(arm="P", K=16, window=1000), "multiple of the pattern length"),
-        (dict(arm="Pbal", K=16, window=96), "multiple of the pattern length"),
-        (dict(arm="J", K=16, delta=16), "1 <= delta < K"),
-        (dict(arm="J", K=16, delta=0), "1 <= delta < K"),
-        (dict(arm="S", K=3, q=4), "K >= q"),
-        (dict(arm="F", K=0), "K must be >= 1"),
-        (dict(arm="F", K=8, seed=-1), "seed must be >= 0"),
-        (dict(arm="F", K=8, window=0), "window must be >= 1"),
-        (dict(arm="F", K=8.0), "integer"),
-        (dict(arm="P", K=16, delta=2.5), "not an integer"),
+        ({"arm": "Q", "K": 8}, "unknown schedule arm"),
+        ({"arm": "P", "K": 10}, "not an integer"),  # delta = 2.5
+        ({"arm": "P", "K": 16, "window": 1000}, "multiple of the pattern length"),
+        ({"arm": "Pbal", "K": 16, "window": 96}, "multiple of the pattern length"),
+        ({"arm": "J", "K": 16, "delta": 16}, "1 <= delta < K"),
+        ({"arm": "J", "K": 16, "delta": 0}, "1 <= delta < K"),
+        ({"arm": "S", "K": 3, "q": 4}, "K >= q"),
+        ({"arm": "F", "K": 0}, "K must be >= 1"),
+        ({"arm": "F", "K": 8, "seed": -1}, "seed must be >= 0"),
+        ({"arm": "F", "K": 8, "window": 0}, "window must be >= 1"),
+        ({"arm": "F", "K": 8.0}, "integer"),
+        ({"arm": "P", "K": 16, "delta": 2.5}, "not an integer"),
     ],
 )
 def test_invalid_schedules_are_refused(kwargs, match):

@@ -69,7 +69,9 @@ class ScheduleSpec:
             raise ScheduleError(f"unknown schedule arm {self.arm!r}; arms: {list(ARMS)}")
         for name in ("K", "window", "q", "seed"):
             if not is_int(getattr(self, name)):
-                raise ScheduleError(f"schedule {name} must be an integer, got {getattr(self, name)!r}")
+                raise ScheduleError(
+                    f"schedule {name} must be an integer, got {getattr(self, name)!r}"
+                )
         if self.K < 1:
             raise ScheduleError(f"schedule K must be >= 1, got {self.K}")
         if self.window < 1:
@@ -105,7 +107,9 @@ class ScheduleSpec:
             )
         d = int(raw)
         if not 1 <= d < self.K:
-            raise ScheduleError(f"arm {self.arm}: need 1 <= delta < K, got delta = {d}, K = {self.K}")
+            raise ScheduleError(
+                f"arm {self.arm}: need 1 <= delta < K, got delta = {d}, K = {self.K}"
+            )
         return d
 
     def pattern_length(self) -> int:
@@ -236,7 +240,7 @@ class EventSchedule:
         return WindowStats(
             index=w,
             start=start,
-            events=int(len(inside)),
+            events=len(inside),
             age_hist=tuple(int(c) for c in hist),
             mean_age=float(ages.mean()),
             max_age=int(ages.max()),

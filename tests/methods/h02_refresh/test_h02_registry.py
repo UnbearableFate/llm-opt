@@ -26,8 +26,12 @@ ADAMW = {"lr": 3e-3, "betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.1}
 
 def plan(matrix=None, **kw):
     return OptimizerPlan(
-        adamw=dict(ADAMW), reference_lr=3e-3, matrix_name=NAME, matrix=matrix or H.BASE,
-        clip_norm=1.0, **kw,
+        adamw=dict(ADAMW),
+        reference_lr=3e-3,
+        matrix_name=NAME,
+        matrix=matrix or H.BASE,
+        clip_norm=1.0,
+        **kw,
     )
 
 
@@ -37,8 +41,21 @@ def test_registered_as_a_matrix_optimizer_with_its_origin():
     assert e.kind == "matrix" and registry.is_matrix(NAME)
     assert e.origin == "physopt research, math after EO v0.5.0 Shampoo, Apache-2.0"
     assert config_keys() == (
-        "lr", "momentum", "shampoo_beta", "eps", "weight_decay", "p_root_inv", "scale_mode",
-        "block_size", "arm", "K", "delta", "window", "q", "schedule_seed", "repair",
+        "lr",
+        "momentum",
+        "shampoo_beta",
+        "eps",
+        "weight_decay",
+        "p_root_inv",
+        "scale_mode",
+        "block_size",
+        "arm",
+        "K",
+        "delta",
+        "window",
+        "q",
+        "schedule_seed",
+        "repair",
     )
 
 
@@ -55,8 +72,12 @@ def test_every_constructor_key_is_required_and_unknown_ones_are_rejected():
     with pytest.raises(OptimizerConfigError):
         registry.normalise_config(NAME, {**full, "bogus": 1})
     with pytest.raises(OptimizerConfigError):
-        registry.construct(NAME, [{"params": [torch.nn.Parameter(torch.randn(4, 4))]}], {**full, "bogus": 1})
-    assert list(registry.normalise_config(NAME, dict(reversed(full.items())))) == list(config_keys())
+        registry.construct(
+            NAME, [{"params": [torch.nn.Parameter(torch.randn(4, 4))]}], {**full, "bogus": 1}
+        )
+    assert list(registry.normalise_config(NAME, dict(reversed(full.items())))) == list(
+        config_keys()
+    )
 
 
 @pytest.mark.parametrize(
@@ -107,7 +128,13 @@ def test_optimizer_plan_problems_and_build_with_roles_and_names():
     names = {n for n in grouping.partition(adapter)[0]}
     assert {opt._name(adapter.parameter(n)) for n in names} == names
     assert {opt._role(adapter.parameter(n)) for n in names} == {
-        "attn_q", "attn_k", "attn_v", "attn_o", "mlp_gate", "mlp_up", "mlp_down"
+        "attn_q",
+        "attn_k",
+        "attn_v",
+        "attn_o",
+        "mlp_gate",
+        "mlp_up",
+        "mlp_down",
     }
     # the composite's surface for the Runner's observability hook
     assert comp.pop_reports() is None
@@ -121,15 +148,19 @@ def test_through_the_composite_every_arm_equals_shampoo_eo_stock_20_steps():
     steps = 20
     base_adapter = build_dense(MICRO, seed=0)
     grads = [
-        [torch.randn(p.shape, generator=torch.Generator().manual_seed(100 * i + j)) * 0.05
-         for j, p in enumerate(base_adapter.params)]
+        [
+            torch.randn(p.shape, generator=torch.Generator().manual_seed(100 * i + j)) * 0.05
+            for j, p in enumerate(base_adapter.params)
+        ]
         for i in range(steps)
     ]
     for name, cfg in (("shampoo_eo_stock", dict(H.EO_KW)), (NAME, dict(H.BASE))):
         adapter = build_dense(MICRO, seed=0)
         comp = build_optimizer(
             adapter,
-            OptimizerPlan(adamw=dict(ADAMW), reference_lr=3e-3, matrix_name=name, matrix=cfg, clip_norm=1.0),
+            OptimizerPlan(
+                adamw=dict(ADAMW), reference_lr=3e-3, matrix_name=name, matrix=cfg, clip_norm=1.0
+            ),
             DistEnv(),
         )
         for i in range(steps):
@@ -174,20 +205,40 @@ def test_h02_p1_prefix_configs_are_the_fixed_recipe(which, microbatch):
     assert (m.name, m.precision) == ("dense_42m", "fp32_params_bf16_autocast")
     d = spec.data
     assert (d.kind, d.domain, d.split, d.sequence_length, d.global_batch_sequences) == (
-        "fixed_tokens", "text", "train", 1024, 16,
+        "fixed_tokens",
+        "text",
+        "train",
+        1024,
+        16,
     )
     assert d.manifest.endswith("configs/data/v1.json")
     o = spec.optimizer
     assert o.name == NAME
     assert (tuple(o.betas), o.weight_decay, o.eps, o.clip_policy, o.clip_norm) == (
-        (0.9, 0.95), 0.1, 1e-8, "global", 1.0,
+        (0.9, 0.95),
+        0.1,
+        1e-8,
+        "global",
+        1.0,
     )
     assert (o.warmup_fraction, o.min_lr_ratio, o.lr) == (0.02, 1.0, 1e-3)  # placeholder AdamW lr
     mx = dict(o.matrix)
     assert mx == {
-        "lr": 0.01, "momentum": 0.9, "shampoo_beta": 0.95, "eps": 1e-8, "weight_decay": 0.1,
-        "p_root_inv": 4, "scale_mode": "spectral", "block_size": 1024, "arm": "F", "K": 10,
-        "delta": None, "window": 1024, "q": 4, "schedule_seed": 0, "repair": "none",
+        "lr": 0.01,
+        "momentum": 0.9,
+        "shampoo_beta": 0.95,
+        "eps": 1e-8,
+        "weight_decay": 0.1,
+        "p_root_inv": 4,
+        "scale_mode": "spectral",
+        "block_size": 1024,
+        "arm": "F",
+        "K": 10,
+        "delta": None,
+        "window": 1024,
+        "q": 4,
+        "schedule_seed": 0,
+        "repair": "none",
     }
     assert registry.check_config(NAME, mx) == []
     assert spec.runtime.deterministic and spec.runtime.microbatch_size == microbatch
@@ -195,7 +246,9 @@ def test_h02_p1_prefix_configs_are_the_fixed_recipe(which, microbatch):
     assert (spec.protocol.steps, spec.protocol.target_main_tokens) == (6104, 100_000_000)
     assert spec.resources.max_main_tokens == 6104 * 16 * 1024
     # LR: 2 % warmup of the 100M horizon, then constant (also past the horizon: through every fork)
-    sched = CosineSchedule(o.lr, spec.protocol.target_main_tokens, o.warmup_fraction, o.min_lr_ratio)
+    sched = CosineSchedule(
+        o.lr, spec.protocol.target_main_tokens, o.warmup_fraction, o.min_lr_ratio
+    )
     assert sched.lr(0) == 0.0 and sched.lr(1_000_000) == pytest.approx(0.5 * o.lr)
     assert all(sched.lr(t) == o.lr for t in (2_000_000, 50_000_000, 100_000_000, 120_000_000))
 
