@@ -14,6 +14,10 @@ DOMAINS = {
     "mechanism": 104,
     "third_point": 105,
     "third_calibration": 106,
+    "iid_curve_fit": 108,
+    "iid_curve_third": 109,
+    "antithetic_curve_fit": 110,
+    "antithetic_curve_third": 111,
 }
 EMA_DECAY = 0.98
 CHUNK_SIZE = 32

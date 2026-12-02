@@ -31,6 +31,7 @@ def direction_gold(response: np.ndarray, replicates: np.ndarray) -> dict:
         threshold = max(MIN_DIRECTION, DIRECTION_SIGMAS * noise_sd)
     if (
         not np.isfinite(response).all()
+        or not np.isfinite(replicates).all()
         or not np.isfinite(realized)
         or not np.isfinite(noise_sd)
         or not np.isfinite(threshold)
