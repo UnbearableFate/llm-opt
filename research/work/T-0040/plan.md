@@ -48,4 +48,6 @@ a larger code train split needs the user's decision (constraints: data file list
 
 ## Log
 
-- 2026-12-02 00:26 task received. 00:58 pilot S0 started (RUN-0350, trial, L4).
+- 2026-12-02 00:26 task received. 00:36 pilot S0 started (RUN-0350, trial, L4). 00:5x T-0046 (prep) dispatched.
+- 01:16 pilot prefix done: code dev NLL plateaus after ~9 epochs, train/dev gap 0.67 (pilot/r4-repetition.md).
+  Forks held for T-0046's L4 smoke (coordinator MSG-0074). Formal R4 waits for RQ-0004 (data version).
