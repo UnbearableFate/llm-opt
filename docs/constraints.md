@@ -10,6 +10,7 @@
 - 评审轮次（用户 2026-11-29）：一轮评审仍最多两次；若一轮结束时仍有 medium 或 high 的问题未解决，作者修复后可对同一目标再开一轮新评审（`rl review request <target>`，不带 --recheck-of），新一轮同样最多两次，请求时在 --question 中注明前一轮编号与未解决的问题。最多只追加这一轮；之后仍未解决的问题留作标记，由验收方判断。
 - 插件问题记录（用户 2026-11-30，对所有角色生效）：运行中遇到与 smooth-research 插件（rl CLI、watcher、钩子、验收/合并流程、session 管理等）有关的问题，在 docs/bug-report/ 下新建一个 issue 文件（`NNN-<简短英文slug>.md`，编号顺延），写明：现象、复现/触发条件、相关记录 ID（T-x/RV-x/D-x 等）、影响、已采取的绕过办法。不修改插件本身；记录后照常继续工作。
 - 合并后清理 worktree（用户 2026-11-30，对科学家与协调者生效）：任务验收并合并（`rl task accept` 显示 merged）后，验收者清理该任务的 worktree：`git worktree remove /home/yu/workspace/llm-opt-worktrees/T-x`（不加 --force）；若因未提交/未跟踪文件被拒，先确认这些文件无需保留或已另存，再处理，并在给用户或科学家的说明中写明。保留分支 sr/T-x（记录引用它）。仍在进行或被退回的任务、被取消但未合并的任务不清理；hypothesis 任务的 worktree 在其所有子任务结束、该任务被接受后清理。
+- 临时目录（用户 2026-12-02，对所有角色生效）：本机 `/` 是多人共用的 393 GB 本地盘，不得把测试、评审、编译缓存的临时文件放在 `/tmp`。测试与评审的临时目录建在 `/home/yu/workspace/llm-opt-runs/tmp/` 下，并在 shell 与测试命令里设 `TMPDIR`、`TORCHINDUCTOR_CACHE_DIR` 指向它；`pytest` 用 `--basetemp` 或同一个 `TMPDIR`。插件暂存产生的只读 worktree 删除前先 `chmod -R u+w`。评审、任务或测试结束后，由建目录的一方删除自己的临时目录；检查点和运行输出仍按“重的运行放 llm-opt-runs”。
 
 ## Data and compute: what may be used, and for what
 
