@@ -1,28 +1,33 @@
-# E-0020 (H-0036) H06-P1 dev calibration manifest. Design: DESIGN.md; run: BRIEF.md.
+# E-0020 (H-0036) H06-P1 dev calibration manifest. Design: DESIGN.md; run: BRIEF.md (stage order and commands).
+# Each arm is one attempt, run in the listed order on the local L4 (one process at a time). "config" names the
+# command; the fork arms' resolved configs are written by h06_p1_calib to OUT/configs/<arm>.yaml from the
+# recorded choices (arm_plan), so no value is typed by hand.
 experiment: E-0020
 hypothesis: H-0036
-platform: local L4 (one process at a time; ask the coordinator before each GPU block)
-split: dev
-seed: 0
+platform: local L4
 data: src/physopt/configs/data/v2.json
-order:  # each entry is one attempt; choices gate the later entries
-  - {arm: r4, cmd: "physopt run --config src/physopt/configs/p1_prefix/r4_v2.yaml --runs-root OUT/r4 --ledger OUT/r4/ledger.jsonl", minutes: 45}
-  - {arm: fast_1e-4, cmd: "h06_p1_calib arm fast_1e-4", minutes: 25}
-  - {arm: fast_3e-4, cmd: "h06_p1_calib arm fast_3e-4", minutes: 25}
-  - {arm: fast_6e-4, cmd: "h06_p1_calib arm fast_6e-4", minutes: 25}
-  - {choose: lr}
-  - {arm: slow, cmd: "h06_p1_calib arm slow", minutes: 25}
-  - {arm: fastpert, cmd: "h06_p1_calib arm fastpert", minutes: 15}
-  - {choose: margin}
-  - {arm: tune_c0.1_a0.25, cmd: "h06_p1_calib arm tune_c0.1_a0.25", minutes: 8}
-  - {arm: tune_c0.1_a1, cmd: "h06_p1_calib arm tune_c0.1_a1", minutes: 8}
-  - {arm: tune_c1_a0.25, cmd: "h06_p1_calib arm tune_c1_a0.25", minutes: 8}
-  - {arm: tune_c1_a1, cmd: "h06_p1_calib arm tune_c1_a1", minutes: 8}
-  - {choose: control}
-  - {arm: tune_cap1, cmd: "h06_p1_calib arm tune_cap1", minutes: 8, when: "choices.control.needs_cap1"}
-  - {choose: control, when: "choices.control.needs_cap1"}
-  - {freeze: true}
+arms:
+  - {name: r4, seeds: [0], split: dev, minutes: 45,
+     config: "physopt run --config src/physopt/configs/p1_prefix/r4_v2.yaml --runs-root OUT/r4 --ledger OUT/r4/ledger.jsonl"}
+  - {name: fast_1e-4, seeds: [0], split: dev, minutes: 25, config: "h06_p1_calib arm fast_1e-4 (fast.yaml, lr 1e-4)"}
+  - {name: fast_3e-4, seeds: [0], split: dev, minutes: 25, config: "h06_p1_calib arm fast_3e-4 (fast.yaml, lr 3e-4)"}
+  - {name: fast_6e-4, seeds: [0], split: dev, minutes: 25, config: "h06_p1_calib arm fast_6e-4 (fast.yaml, lr 6e-4)"}
+  - {name: slow, seeds: [0], split: dev, minutes: 25, after: "choose lr", config: "h06_p1_calib arm slow (slow.yaml, chosen lr)"}
+  - {name: fastpert, seeds: [0], split: dev, minutes: 15, after: "choose lr",
+     config: "h06_p1_calib arm fastpert (fast.yaml, chosen lr, branch at 1344, kick 1e-3 before 1374)"}
+  - {name: tune_c0.1_a0.25, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c0.1_a0.25 (ctrl.yaml)"}
+  - {name: tune_c0.1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c0.1_a1 (ctrl.yaml)"}
+  - {name: tune_c1_a0.25, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c1_a0.25 (ctrl.yaml)"}
+  - {name: tune_c1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c1_a1 (ctrl.yaml)"}
+  - {name: tune_cap1, seeds: [0], split: dev, minutes: 8, after: "choose control", when: "choices.control.needs_cap1",
+     config: "h06_p1_calib arm tune_cap1 (the pick with cap 1.0)"}
+stages:  # not runs: deterministic choices between arms, written to OUT/choices.json
+  - {choose: lr, after: [fast_1e-4, fast_3e-4, fast_6e-4]}
+  - {choose: margin, after: [slow, fastpert]}
+  - {choose: control, after: [tune_c0.1_a0.25, tune_c0.1_a1, tune_c1_a0.25, tune_c1_a1]}
+  - {choose: control, after: [tune_cap1], when: "choices.control.needs_cap1"}
+  - {freeze: OUT/frozen.json}
 metrics: [V_end at T (fast arms), V_end after the kick (fast vs fastpert), V_end at 2745 (slow), V_end at 1830 (tuning)]
 outputs: [OUT/choices.json, OUT/frozen.json, OUT/r4/*/checkpoints/step-006103]
-stop_when: "a stage fails: stop, report; do not rerun a finished stage (choices.json refuses a changed choice)"
-budget: {gpus: 1, wall_hours: 3.5, main_tokens: 370M, trials: 1 per stage, gpu_hours: "3.5 L4·h (local), 0 GH200·h"}
+stop_when: "a stage fails: stop and report; do not rerun a finished stage (choices.json refuses a changed choice)"
+budget: {gpus: 1, wall_hours: 3.5, main_tokens: 370M, trials: 1 per arm, gpu_hours: "3.5 L4·h (local), 0 GH200·h"}
