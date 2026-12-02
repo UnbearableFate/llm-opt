@@ -60,4 +60,6 @@ outputs:
     checkpoints are kept until H-0039 (H07-P1) and H-0031 have final verdicts
   - research/work/T-0043/RESULT.md: run dir path, commit, checks table (incl. the three replay compares),
     checkpoint list with digests, ledger cost, and the platform to match for replays (RV-0044 F2): host GPU,
-    driver, CUDA, torch version, Python, uv.lock commit, CUBLAS_WORKSPACE_CONFIG, microbatch layout 8 x 2
+    driver, CUDA, torch version, Python, uv.lock commit, CUBLAS_WORKSPACE_CONFIG, microbatch layout 8 x 2;
+    and that every CLI replay/resume must pass the same two --set flags (RV-0044 F4): they are in the
+    checkpoint RunSpec, so load_checkpoint(expected_runspec_digest) refuses r1.yaml without them
