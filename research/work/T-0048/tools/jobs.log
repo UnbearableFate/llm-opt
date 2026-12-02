@@ -6,3 +6,4 @@ timing_F_K64 ATT-0391-1 4364294.opbs debug-g 00:01:18 2026-12-02T09:08:51Z
 timing_every ATT-0392-1 4364295.opbs debug-g 00:01:18 2026-12-02T09:08:57Z
 timing_qr_full_K16 ATT-0393-1 4364372.opbs debug-g 00:01:18 2026-12-02T09:18:35Z
 timing_qr_full_K16 ATT-0393-2 4364397.opbs debug-g 00:01:57 2026-12-02T09:25:15Z
+lr_1e-3 ATT-0394-1 4364402.opbs debug-g 00:04:06 2026-12-02T09:26:00Z
