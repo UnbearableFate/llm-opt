@@ -19,3 +19,28 @@ Status: in progress. Section 1 is written before any LR or timing arm, as the br
   result RES-0357 is `usable=False (2 missing_locally)` because the manifest's artifact paths are Miyabi paths (files fetched to
   `e0017/r2/gpu_tests/`). The gate is not evidence.
 - Submission: `qsub` over `ssh miyabi-g` (no MCP job tools; RQ-0008), environment variables as the brief.
+
+## 2. Revision 3 calibration and resume
+
+Sealed commit `2c5a77e1e16b96fb8590635ee2502c4af6b8bc37` (E-0017@3). Resume authorized on 2026-12-02.
+The two pre-pause jobs used the same frozen environment and compiler as the gate. PBS history confirmed a
+start time and exit status 0 for each. The result manifests matched the sealed arm, seed, commit, split and
+configuration. Each import was usable with all three declared artifacts verified locally.
+
+| Arm | PBS job | Attempt | Queue | Queue wait | Wall time used | GPU·h | Result |
+|---|---|---|---|---:|---:|---:|---|
+| `lr_3e-4` | 4361647.opbs | ATT-0381-1 | debug-g | 01:47:51 | 00:02:44 | 0.04556 (U-0037) | RES-0362 |
+| `timing_F_K8` | 4361649.opbs | ATT-0382-1 | debug-g | 00:36:39 | 00:00:52 | 0.01444 (U-0038) | RES-0363 |
+
+First batch after resume (all submitted through `ssh miyabi-g` and `qsub` per RQ-0008).
+Wall-time requests are 1.5 times the scheduler-reported durations above.
+
+| Arm | PBS job | Attempt | Queue | Wall time requested |
+|---|---|---|---|---:|
+| `lr_3e-3` | 4364289.opbs | ATT-0389-1 | debug-g | 00:04:06 |
+| `lr_3e-2` | 4364292.opbs | ATT-0390-1 | debug-g | 00:04:06 |
+| `timing_F_K64` | 4364294.opbs | ATT-0391-1 | debug-g | 00:01:18 |
+| `timing_every` | 4364295.opbs | ATT-0392-1 | debug-g | 00:01:18 |
+
+Submit `timing_qr_full_K16` when one slot frees up. Determine any further LR arms with the sealed
+`next-arms` rule after round 1 LR results have been imported.
