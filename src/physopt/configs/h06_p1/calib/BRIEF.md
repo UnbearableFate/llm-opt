@@ -52,6 +52,7 @@ as src/physopt/configs/e3/BRIEF.md says, from the staged snapshot. Submit from `
 
 ```bash
 ssh miyabi-g "cd $SRC && qsub -q regular-g -W group_list=xg24i002 -l walltime=00:20:00 \
+  -o \"$H06_OUT/pbs-smoke.out\" \
   -v H06_STAGE=smoke,H06_WORKSPACE=...,H06_OUT=...,PHYSOPT_DATA_ROOT=...,SR_COMMIT=... ops/miyabi_h06_p1_calib.pbs"
 ```
 
@@ -63,15 +64,17 @@ is false, stop and report.
 ## 4. r4 job, then calib job
 
 Gate: both smoke trials (§1 L4, §3 GH200) recorded as passed, with their checks and matched ctrl/extra units.
-Budget before each submission (RV-0067#F3): add up the GH200 time already used by every E-0020 attempt
-(PBS `resources_used.walltime` × nodes, failed and withdrawn jobs and the smoke included; `qstat -xf <job>`);
-submit only if used + this job's requested walltime (+ the calib walltime still to come, when submitting r4)
-≤ 2.5 GH200·h; otherwise stop and report. Write the running total into the attempt note.
+Before each submission (RV-0067#F3), add up the GH200 time already used by every E-0020 attempt, including the
+smoke and any failed or withdrawn jobs. Use PBS `resources_used.walltime` × nodes from `qstat -f -H <job>`.
+Submit only if the time already used plus the requested walltime fits within 2.5 GH200·h. Before submitting r4,
+include the requested calib walltime as well. If the total exceeds the ceiling, stop and report. Write the
+running total into the attempt note.
 
-Register the r4 attempt and submit with `H06_STAGE=r4`, `-l walltime=<jobs.r4.walltime>`. Then register the
-calib attempts and submit with `H06_STAGE=calib`, `-l walltime=<jobs.calib.walltime>`, `-W depend=afterok:<r4 job>`
-(or after the r4 job ends). Do not poll in a tight loop: check `ssh miyabi-g qstat -x <job>` at intervals of
-about a tenth of the walltime.
+Register the r4 attempt and submit with `H06_STAGE=r4`, `-l walltime=<jobs.r4.walltime>`, and
+`-o "$H06_OUT/pbs-r4.out"`. Then register the calib attempts and submit with `H06_STAGE=calib`,
+`-l walltime=<jobs.calib.walltime>`, `-o "$H06_OUT/pbs-calib.out"`, and `-W depend=afterok:<r4 job>`
+(or after the r4 job ends). Check active jobs with `ssh miyabi-g qstat -f <job>` at intervals of about
+a tenth of the walltime. Use `ssh miyabi-g qstat -f -H <job>` for completed jobs.
 
 Checks: r4 exit reason `steps_reached` at step 6103 with 99,991,552 committed tokens (`$H06_OUT/r4.log`, its
 result); each calibration fork's result.json status `complete` (tuning arms `paused` at 1830 is expected) and
