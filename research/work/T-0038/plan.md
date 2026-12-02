@@ -114,6 +114,10 @@ arm in E, decided when E is designed.
   dL = +∞; spike check on the paired excess (±50 updates around its largest spike removed from every arm of the row);
   outcomes holds / no_fingerprint (challenged) / no_momentum_shift and not_evaluable (inconclusive, stop); bands =
   largest-margin row, then largest margin with another K*. LR, GPU-hour cap and walltimes wait on E-0017.
+- 2026-12-02 · E-0017 gate failed at 531c52a (ATT-0368-1, 37 s of GPU): nvc++ from the nvidia/25.9 module broke torch
+  Inductor's C++ builds; the S-blend test's atol was below its own FP32 read-back resolution. Revision 2 (job script
+  uses /usr/bin/gcc, g++; test atol adds the read-back resolution; gate needs the exact expected counts) passed
+  RV-0063 and was sealed at d498c0f; T-0048 re-dispatched from gpu_tests. The fix is merged into T-0051 as well.
 
 ## 6. Known limits of the design
 
