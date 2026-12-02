@@ -1,0 +1,15 @@
+# R5 prefix (H-0031): 0.1B tokens = 6,103 whole updates of 16,384 tokens (99,991,552 effective tokens); the LR
+# horizon is the nominal 100,000,000 as in the T-0034 R4 prefix. Persistent checkpoints at the fork points
+# (multiples of 128) and at the end. The seed variants r5_cal / r5_hold set experiment.seed and
+# optimizer.matrix.seed (both explicit, equal).
+extends: base.yaml
+experiment:
+  tag: p1-h08-r5
+protocol:
+  target_main_tokens: 100000000
+  steps: 6103  # last whole update within the effective-token budget
+  checkpoint_steps: [1536, 2560, 3584]  # 12, 20, 28 refresh intervals of 128; the last (6,103) is the final checkpoint
+resources:
+  max_main_tokens: 100000000
+  max_wall_hours: 6
+  max_gpu_hours: 6
