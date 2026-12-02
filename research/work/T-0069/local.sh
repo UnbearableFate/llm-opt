@@ -10,6 +10,7 @@ mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
 python_bin=/home/yu/workspace/llm-opt/.venv/bin/python
 case "${1:-}" in
   test) "$python_bin" -B -m pytest -q -ra -p no:cacheprovider --basetemp="$TMPDIR/pytest" tests/n3_p0 ;;
-  run|analyze) "$python_bin" -B -m physopt.experiments.n3_p0.heldout "$@" ;;
+  analyze) timeout -k 2 900 "$python_bin" -B -m physopt.experiments.n3_p0.heldout "$@" ;;
+  run) "$python_bin" -B -m physopt.experiments.n3_p0.heldout "$@" ;;
   *) exit 2 ;;
 esac
