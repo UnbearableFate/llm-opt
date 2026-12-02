@@ -1,0 +1,45 @@
+# T-0054 · H07-P1 gate 1 on Miyabi-G
+
+## Staged inputs
+
+The local sources and Miyabi copies matched on SHA-256 for all 30 files. Each table block lists checksums with paths relative to its Miyabi destination.
+
+**R1** — `/work/xg24i002/x10041/llm-opt/runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/`
+
+```text
+4d8548417f3c1c7ac1fbe38245a6e369345abf4cbe1d197d86811de4e97175bd  checkpoints/step-002731/dcp/.metadata
+1fe302771eec1987979ce0a043cf4376a573e2aa8a4972b3f1978dcfae8c6a94  checkpoints/step-002731/dcp/__0_0.distcp
+c7834bd2b8e8cb53221098acab959ebe951a6cd96eaad0e33b552c59a3323901  checkpoints/step-002731/manifest.json
+58e31f9445d30f47817941c3168c7e540090bf354b228b41be844336ad4c99b4  checkpoints/step-002731/rank-0000/state.pt
+5c80858716f1f167965cac286b6471500574ce66033a6d2795f5c08b135a05b4  checkpoints/step-003052/dcp/.metadata
+20c81dc606268a97208cd887d9f68936e6ac9e196cc0a08f81238a15dc4ad5a8  checkpoints/step-003052/dcp/__0_0.distcp
+f95a9ac548c41b0f7c63a83109f584b69946936961295291b0f2b89e161bb6d9  checkpoints/step-003052/manifest.json
+e1325e3c1f90152286cecc9727098d00f431b734111262d9c4487960910d99be  checkpoints/step-003052/rank-0000/state.pt
+17e2f988eb2ec8ee85fade612c7f9206eb51ce8f3f44f09e0fe288ad091b6803  checkpoints/step-005783/dcp/.metadata
+d13325312cb003db2e31fd7df1763aac8b32952aef5bad8bd79ffb5b4d731fa6  checkpoints/step-005783/dcp/__0_0.distcp
+ddd0cbd80fe63f3831e9a06143597e2fbcb6b547b939ec3a6532697227709220  checkpoints/step-005783/manifest.json
+81301ff81cdecaab967b8bf746ca7feed90ef1092eae6bf764b5a9bed5d22b59  checkpoints/step-005783/rank-0000/state.pt
+4914b1c6921d3e7fe0f869dbb1a7632df0aada8b506d55e444b179226cf614fc  checkpoints/step-006104/dcp/.metadata
+f243302f25e2c1665449cca92713c486eb11d93541d7a24dd67a7a65fed72290  checkpoints/step-006104/dcp/__0_0.distcp
+8247667cdf613d7311063547f92f407ba0949a7a7c0f1da741f1cc89810011f1  checkpoints/step-006104/manifest.json
+496252bb2f3167ede097d70c780e83b7a62da8a47e71340621f657d566171c94  checkpoints/step-006104/rank-0000/state.pt
+9bb3302964b243188e6c608b329a9810f8f8288f23923806cbf9b9c1ac3d58e6  checkpoints/step-008834/dcp/.metadata
+72b83f868a9aec4c46c234750929278a397f29336947581476822af6aa12f95a  checkpoints/step-008834/dcp/__0_0.distcp
+5163c3dbb308b1c2f16e46ed9bf2c93267f91be370e8fa605e3278f192a72ee2  checkpoints/step-008834/manifest.json
+f81d4ff376a8bb9b1f3917960036efbcafdcb6c9507cb380f1c7e488fb373c48  checkpoints/step-008834/rank-0000/state.pt
+fb40827e6486cb845765cb76647ed86f141f6eee4b80a9dc07a09d0d32359bf8  checkpoints/step-009155/dcp/.metadata
+4ee0fe6f8dead485e309a6e38bff9da2f5b9a08d4f69a9ff8fb5e0a1c4cddbea  checkpoints/step-009155/dcp/__0_0.distcp
+49135eb94aa214b2051ef3623e2b072fc0aa3824859512873f0bcbd5e6e87243  checkpoints/step-009155/manifest.json
+0930f8256c5ebc58bbca3c9b2343b65f295b9250b1c843f6370cf05421ece279  checkpoints/step-009155/rank-0000/state.pt
+40a1501f0abaf55348527ee1d68a481f138497196688a5105101143141899126  events.jsonl
+324643ec4c00ca271ede31c7e1cbc7abe69ba44ab4bbf1cc00201608f48a4758  manifest.json
+bbb7c4d90fb58671e7aa888729e460037cb8aac97196babe6fdc9730a383a789  metrics.jsonl
+e24604c40c145bdfd8ad6290700382e30786c1d73a16b99bf9dc4c1d235cb877  summary.md
+```
+
+**L4 fixed bases at 50M** — `/work/xg24i002/x10041/llm-opt/runs/T-0047/l4-ref/50M/`
+
+```text
+78270c3d16923f801944b379b9f018cfe80222ba23d1a8a66e6be82519229a47  fixed_r8.npy
+d2415a29d2d56491307f5dda3a76069925dd77ebd125a0f614a83e7598ef317f  fixed_r16.npy
+```
