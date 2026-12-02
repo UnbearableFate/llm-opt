@@ -54,7 +54,7 @@ def write_tiny_data(root, monkeypatch):
 def tiny_spec(manifest, *, steps=FORK, precision="fp32", clip_norm=1.0, checkpoints=(EARLY, FORK)):
     raw = load_runspec(CONFIGS_DIR / "p1_prefix" / "r1.yaml").to_dict()
     raw["model"].update(name="tiny", precision=precision)
-    raw["runtime"].update(device="cpu", microbatch_size=2, timing=False)
+    raw["runtime"].update(device="cpu", microbatch_size=2, timing=False, track_update_norm=True)
     raw["data"].update(manifest=str(manifest), sequence_length=SEQ_LEN, global_batch_sequences=4)
     raw["optimizer"].update(lr=3e-3, clip_norm=clip_norm)
     raw["protocol"].update(
