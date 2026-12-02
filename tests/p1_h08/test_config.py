@@ -183,3 +183,10 @@ def test_r5_uses_the_screened_lr():
     # E-0018 pre-registration: R5 peak LR 1e-3 (T-0039 screen, D-0044); screen and LR checks keep their own
     for name in ("r5_cal", "r5_hold", "r5_cal_gh200", "r5_hold_gh200"):
         assert load(name).optimizer.lr == 1e-3
+
+
+def test_r5_reads_data_v2_and_the_screen_stays_on_v1():
+    # RQ-0004 option A (T-0049): R5 on v2; the screen keeps the data it ran with (v1)
+    for name in ("r5_cal", "r5_hold", "r5_cal_gh200", "r5_hold_gh200"):
+        assert load(name).data.manifest == "src/physopt/configs/data/v2.json"
+    assert load("screen").data.manifest == "src/physopt/configs/data/v1.json"
