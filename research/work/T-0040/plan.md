@@ -71,3 +71,11 @@ a larger code train split needs the user's decision (constraints: data file list
   closed with F1 open: smoke results must be on the record before sealing. Agreed (a smoke failure after
   sealing would force a revision anyway). T-0053 held (design block): after T-0052 delivers R4 + frozen.json I
   run the L4 and GH200 smokes as trials from the commit to be sealed, then a new review round, then dispatch.
+- 05:30 Constraint 36adc0c (user): the L4 runs only tests/smokes; GPU runs > 10 min go to Miyabi. T-0052's
+  one local attempt was cancelled before any result. E-0020 rev 2 (sr/T-0052 b867bc1): same rules and code,
+  stages on one GH200 node (ops/h06_p1_calib_stages.sh: smoke locally and on GH200, then r4 and calib PBS
+  jobs); smoke_check gates them and sizes walltimes (unit costs x formal counts). E-0021 rev 2 (sr/T-0053
+  805a304): R4/frozen.json read in place on Miyabi; L4 smoke from E-0020's smoke R4; test check stays a ~5 min
+  local evaluation. Both estimates now price refresh-grid steps (11) and the ramp end (1) apart (RV-0062#F2).
+  Estimate to the coordinator: E-0020 1-1.5 GH200·h (cap 2.5), E-0021 0.7-1 (cap 1.5). Reviews RV-0067 and
+  RV-0062 (recheck) open.
