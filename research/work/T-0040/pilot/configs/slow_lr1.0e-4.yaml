@@ -1,0 +1,2 @@
+extends: ../../../../../src/physopt/configs/h06_p1/slow.yaml
+lr: 1.0e-4

@@ -66,8 +66,9 @@ def build(spec: RunSpec, env: DistEnv):
 
 
 class Evaluator:
-    def __init__(self, device):
+    def __init__(self, device, manifest=MANIFEST):
         self.device = device
+        MANIFEST = manifest  # noqa: N806 - local override of the default
         self.sets = {
             "dev_A": (SequenceDataset.open(domain="text", split="dev", seq_len=1024, manifest=MANIFEST), None),
             "dev_B": (SequenceDataset.open(domain="code", split="dev", seq_len=1024, manifest=MANIFEST), None),
@@ -110,10 +111,10 @@ def log_line(f, rec):
 
 def prefix(args):
     env = DistEnv(device=torch.device("cuda"))
-    spec = load_runspec(R4)
+    spec = load_runspec(args.config)
     apply_determinism(spec.runtime.deterministic)
     runner = build(spec, env)
-    ev = Evaluator(env.device)
+    ev = Evaluator(env.device, spec.data.manifest)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=False)
     steps = args.max_steps or spec.protocol.steps
@@ -188,6 +189,7 @@ def main():
     a.add_argument("--out", required=True)
     a.add_argument("--eval-every", type=int, default=610)
     a.add_argument("--max-steps", type=int, default=None)
+    a.add_argument("--config", default=R4)
     b = sub.add_parser("fork")
     b.add_argument("--out", required=True)
     b.add_argument("--parent", required=True)
