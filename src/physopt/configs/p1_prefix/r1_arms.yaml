@@ -8,8 +8,11 @@ data:  # v2 (RQ-0004 option A, T-0049 f88df8f, fingerprint 59c327ffc4cf); local 
   verify: uv run --frozen physopt data verify --manifest src/physopt/configs/data/v2.json
 arms:
   - name: r1
-    seed: 0
-    config: src/physopt/configs/p1_prefix/r1.yaml
+    seeds: [0]
+    split: text.train
+    config:  # the run registers and its result reports exactly this mapping
+      config: src/physopt/configs/p1_prefix/r1.yaml
+      set: [protocol.log_every=1, runtime.track_update_norm=true]
     command: >-
       CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2
       uv run --frozen physopt run --config src/physopt/configs/p1_prefix/r1.yaml
