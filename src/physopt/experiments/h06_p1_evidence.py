@@ -377,6 +377,41 @@ def event_classes(spec: ForkSpec) -> tuple[set[int], set[int]]:
     return grid, {spec.ramp_end()} - grid
 
 
+def _smoke_complete(result: dict, spec: ForkSpec) -> bool:
+    return (
+        result["status"] == "complete"
+        and result["steps"] == spec.steps
+        and ForkSpec(**result["config"]) == spec
+    )
+
+
+def _motion_checks(runs: Path, spec: ForkSpec) -> dict[str, bool]:
+    rows = read_jsonl(runs / spec.arm / "metrics.jsonl")
+    return {
+        f"{spec.arm}_metrics_complete": [r["step"] for r in rows] == list(range(1, spec.steps + 1)),
+        f"{spec.arm}_refresh_grid": {r["step"] for r in rows if r["refresh"]} == spec.refresh_steps(),
+        f"{spec.arm}_moves_on_ramp_only": any(r["delta_norm"] > 0 for r in rows)
+        and all(r["delta_norm"] == 0 for r in rows if not r["delta_lambda"]),
+    }
+
+
+def local_smoke_check(runs: Path, frozen_path: Path | None = None) -> dict:
+    """Check the bounded L4 random-control trial against the accepted freeze."""
+    frozen = load_frozen(frozen_path or runs / "frozen.json")
+    if json.loads((runs / "frozen.json").read_text()) != frozen:
+        raise ValueError("the local smoke ran from another frozen.json")
+    spec = arm_spec("rand", frozen, smoke=True)
+    result = json.loads((runs / "rand" / "result.json").read_text())
+    evals = read_jsonl(runs / "rand" / "eval.jsonl")
+    checks = {
+        "rand_complete": _smoke_complete(result, spec),
+        "rand_evaluations": [row["step"] for row in evals] == eval_steps(spec),
+        "rand_charged": result["control_units"] > 0,
+        **_motion_checks(runs, spec),
+    }
+    return {"passed": all(checks.values()), "checks": checks, "control_units": result["control_units"]}
+
+
 def smoke_check(runs: Path, frozen_path: Path | None = None) -> dict:
     """Checks of the five smoke arms in RUNS (RV-0061#F1): each completed its smoke config derived from the
     same frozen.json; the driver summary accepts the pairing (one complete run per arm, identical samples and
@@ -391,11 +426,7 @@ def smoke_check(runs: Path, frozen_path: Path | None = None) -> dict:
         spec = arm_spec(arm, frozen, smoke=True)
         result = json.loads((runs / arm / "result.json").read_text())
         results[arm] = result
-        checks[f"{arm}_complete"] = (
-            result["status"] == "complete"
-            and result["steps"] == spec.steps
-            and ForkSpec(**result["config"]) == spec
-        )
+        checks[f"{arm}_complete"] = _smoke_complete(result, spec)
     try:
         h06_p1.summarize([runs / arm for arm in ARMS], float(frozen["V_target"]))
         checks["paired_summary"] = True
@@ -403,13 +434,7 @@ def smoke_check(runs: Path, frozen_path: Path | None = None) -> dict:
         checks["paired_summary"] = False
     for arm in ("ctrl", "rand"):
         spec = arm_spec(arm, frozen, smoke=True)
-        rows = read_jsonl(runs / arm / "metrics.jsonl")
-        checks[f"{arm}_refresh_grid"] = {
-            r["step"] for r in rows if r["refresh"]
-        } == spec.refresh_steps()
-        checks[f"{arm}_moves_on_ramp_only"] = any(r["delta_norm"] > 0 for r in rows) and all(
-            r["delta_norm"] == 0 for r in rows if not r["delta_lambda"]
-        )
+        checks.update(_motion_checks(runs, spec))
     units = results["ctrl"].get("control_units") or 0
     checks["extra_matched"] = units > 0 and results["extra"].get("extra_units") == units
     return {
@@ -525,7 +550,7 @@ def main() -> None:
     c.add_argument("--out-dir", type=Path, required=True)
     v = sub.add_parser("verify-data")
     v.add_argument("--manifest", type=Path, required=True)
-    for name in ("decide", "test-eval", "smoke-check", "estimate"):
+    for name in ("decide", "test-eval", "local-smoke-check", "smoke-check", "estimate"):
         p = sub.add_parser(name)
         p.add_argument("--runs", type=Path, required=True)
         p.add_argument("--frozen", type=Path, help="default: RUNS/frozen.json")
@@ -541,8 +566,9 @@ def main() -> None:
         print("\n".join(problems) or f"ok: {args.manifest} (train/dev/probe and tokenizer files)")
         if problems:
             raise SystemExit(1)
-    elif args.cmd in ("smoke-check", "estimate"):
+    elif args.cmd in ("local-smoke-check", "smoke-check", "estimate"):
         fn, name, ok = {
+            "local-smoke-check": (local_smoke_check, "local_smoke_check.json", "passed"),
             "smoke-check": (smoke_check, "smoke_check.json", "passed"),
             "estimate": (walltime_estimate, "estimate.json", "within_budget"),
         }[args.cmd]

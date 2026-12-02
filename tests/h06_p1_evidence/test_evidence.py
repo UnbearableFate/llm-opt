@@ -334,6 +334,16 @@ def test_end_to_end_on_tiny_runs(tiny, tmp_path, monkeypatch):
     shutil.copy(frozen, runs / "frozen.json")
     check = E.smoke_check(runs, frozen)
     assert check["passed"] and check["units"]["ctrl"] == check["units"]["extra"] > 0, check
+    local = tmp_path / "local"
+    local.mkdir()
+    shutil.copy(frozen, local / "frozen.json")
+    shutil.copytree(runs / "rand", local / "rand")
+    assert E.local_smoke_check(local, frozen)["passed"]
+    metrics = local / "rand" / "metrics.jsonl"
+    metrics.write_text("\n".join(metrics.read_text().splitlines()[:-1]) + "\n")
+    assert not E.local_smoke_check(local, frozen)["passed"]
+    with pytest.raises(FileNotFoundError):
+        E.smoke_check(local, frozen)
     est = E.walltime_estimate(runs, frozen)
     for arm in E.ARMS:
         last = read_jsonl(runs / arm / "metrics.jsonl")[-1]

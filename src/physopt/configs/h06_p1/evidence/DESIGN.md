@@ -72,10 +72,15 @@ seconds, main-update seconds per step and evaluation seconds, read beside the eq
   local L4 (the Miyabi copy of v2 has no test split); all five are evaluated there, so it is within platform.
 - **Test split only after a dev pass, once**: the method is frozen (frozen.json); a dev failure already decides,
   so the split stays closed for later work. The access is logged (`final_test_access` events).
-- **Trials before the formal job** (not evidence): a local L4 smoke of the five smoke configs (96 steps, K 8;
-  two refreshes on the ramp) and a GH200 smoke job of the same. `smoke_check` must pass on both (configs from
-  this frozen.json, the driver's pairing summary, refreshes exactly on the grid, block moved only on ramp steps,
-  extra units = ctrl units > 0); the formal job re-checks the GH200 smoke and refuses to start otherwise.
+- **Platform trials (DOC-0106)**: the L4 trial uses the 96-step random-direction arm and
+  the accepted local step-100 parent. This exercises the control path absent from E-0020's
+  three-arm smoke. RES-0411 measured 89 s for slow and E-0020 measured 97 s for ctrl.
+  Allow about two minutes for rand, with a 240-second GPU timeout. Verify its resolved
+  config, all metrics and evaluations, both refreshes, positive charged units and ramp-only motion.
+  The earlier interrupted five-arm trial remains a partial result. The GH200 smoke runs
+  all five arms from the formal parent, checks paired samples, schedules, ctrl/rand refresh
+  and motion, and matches extra units to ctrl. Both platform gates precede formal dispatch.
+  The formal job repeats the full GH200 smoke check against the accepted freeze.
   `walltime_estimate` sizes the formal walltime from the GH200 smoke by event counts (setup once per arm,
   3051 steps; on w = 0.1 arms 11 refresh-grid steps and 1 ramp-end step, each priced from its own smoke steps;
   12 evaluations, 2 checkpoints), × 1.5; over 1 h stops the task.
