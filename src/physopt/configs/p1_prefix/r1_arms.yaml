@@ -2,10 +2,10 @@
 # One arm, one seed, run once at the sealed commit on the local L4. Config and checks: T-0034 BRIEF.
 experiment: R1 shared prefix (Dense42M AdamW, 200M tokens, seed s0)
 platform: local L4 (x86_64), single GPU; replays of these checkpoints must use the same platform
-data:
-  manifest: src/physopt/configs/data/v1.json
+data:  # v2 (RQ-0004 option A, T-0049 f88df8f, fingerprint 59c327ffc4cf); local root /home/yu/workspace/llm-opt-data
+  manifest: src/physopt/configs/data/v2.json
   split: text.train
-  verify: uv run --frozen physopt data verify --manifest src/physopt/configs/data/v1.json
+  verify: uv run --frozen physopt data verify --manifest src/physopt/configs/data/v2.json
 arms:
   - name: r1
     seed: 0
@@ -15,7 +15,7 @@ arms:
       uv run --frozen physopt run --config src/physopt/configs/p1_prefix/r1.yaml
       --set protocol.log_every=1 --set runtime.track_update_norm=true
       --runs-root "$RUNS" --ledger "$RUNS/ledger.jsonl"
-    # Logging-only overrides (r1.yaml unchanged) for H07's per-step integrity log (loss, lr, grad norm,
+    # Logging-only overrides (passed with --set, not written into r1.yaml) for H07's per-step integrity log (loss, lr, grad norm,
     # update norm every step). Trial ATT-0349-1: 24 steps with vs without them gave identical checkpoints
     # (compare-states --require-equal, 310 tensors, optimizer, schedule, clock, RNG, cursor). The checkpoint
     # RunSpec carries these two values, so replays take the RunSpec from the checkpoint manifest (T-0034 BRIEF).

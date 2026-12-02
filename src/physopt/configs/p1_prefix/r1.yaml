@@ -1,6 +1,8 @@
 extends: base.yaml
 experiment:
   tag: p1-prefix-r1
+data:  # data v2 (user decision RQ-0004 option A; T-0049): text.train 0.5B tokens, held-out splits as in v1
+  manifest: src/physopt/configs/data/v2.json
 protocol:
   target_main_tokens: 200000000
   steps: 12207  # last whole step within the effective-token budget
