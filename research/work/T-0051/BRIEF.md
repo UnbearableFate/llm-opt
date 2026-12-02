@@ -29,6 +29,15 @@ something blocks, block the task and say what.
    4 at once, so the fifth goes in when one ends). Each runs five forks one after another from the prefix
    checkpoint.
 
+Queues (Miyabi-G, 2026-12-02: small-g has a backlog of about 15 h; debug-g allows at most 30 min, short-g at most
+8 h; the queue is a submission choice, not part of the design). `smoke`: debug-g. `prefix` and the rows: debug-g if
+their walltime below is at most 30 min, otherwise short-g, with the walltime given here (measured, about 1.5x).
+Do not lengthen or split a job to fit a queue. To keep the chain short, submit `prefix` as soon as `smoke` is
+imported, and submit four row jobs right after the prefix job is accepted, each with
+`-W depend=afterok:<prefix job id>` (they start when the prefix ends with exit 0; the job exits non-zero for any
+status other than complete, and PBS then deletes the dependants: end their registered attempts as withdrawn). The
+fifth row (`rep_b0.9`) goes in with `-W depend=afterany:<the first row's job id>`, so at most four run at once.
+
 Submission: environment variables `H02_DRIVER=sweep`, `H02_ARM`, `H02_OUT`, `H02_WORKSPACE`, `PHYSOPT_DATA_ROOT`,
 `SR_ATTEMPT_ID`, `SR_COMMIT` (nothing else that changes the driver). Register each attempt
 (`rl run register --task T-0051 --arm <arm> --seed 0 --resource miyabi ...`, without `--config`) just before its job
