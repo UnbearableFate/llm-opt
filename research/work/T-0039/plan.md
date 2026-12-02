@@ -73,3 +73,8 @@ engineering claim: risk prediction and budget allocation. No phase-transition wo
 
 Cost: GH200 Dense42M runs at ~290k tok/s (E-3); ~0.7B tokens total ≈ 1–2 GH200·h with overheads, inside the
 P1 node budget (100 GPU·h) and the ~8 GPU·h envelope. Screen and smokes on L4 (not counted).
+
+**Verdict wording (RV-0055 note 1).** If E-0018 ends in "no headroom", the verdict says the headroom is the
+offline direction-cosine proxy on the full-momentum flow (an approximate upper bound: carry-over after a rank
+switch decays at β1 0.9), not an NLL result; G-pred is then descriptive only. Before analysis, each arm must pass
+the manifest checks (steps_reached, 6,103 steps, 99,991,552 tokens, observer rows to 6,102; RV-0055 note 2).
