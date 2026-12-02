@@ -1,0 +1,147 @@
+{
+ "arm": "timing_F_K64",
+ "config": {
+  "arm": "timing_F_K64",
+  "batched_linalg": true,
+  "diagnostics": {
+   "r_t": true,
+   "timing": true,
+   "update_rms": false
+  },
+  "mode": "F_K64",
+  "runspec": "src/physopt/configs/h02_p1/gh200_dense42m_shampoo_refresh.yaml",
+  "schedule": {
+   "K": 64,
+   "arm": "F",
+   "repair": "none"
+  },
+  "seed": 0,
+  "timed_steps": 200,
+  "untimed_steps": 20
+ },
+ "smoke": {
+  "commit": "2c5a77e1e16b96fb8590635ee2502c4af6b8bc37",
+  "config": {
+   "batched_linalg": true,
+   "diagnostics": {
+    "r_t": true,
+    "timing": true,
+    "update_rms": false
+   },
+   "mode": "F_K64",
+   "runspec": "src/physopt/configs/h02_p1/l4_dense42m_shampoo_refresh.yaml",
+   "schedule": {
+    "K": 64,
+    "arm": "F",
+    "repair": "none"
+   },
+   "seed": 0,
+   "timed_steps": 200,
+   "untimed_steps": 20
+  },
+  "cuda_peak_allocated_mb": 11851.205078125,
+  "cuda_peak_reserved_mb": 13164.0,
+  "dirty": false,
+  "environment": {
+   "cuda": "13.0",
+   "determinism": {
+    "allow_tf32": false,
+    "cublas_workspace_config": ":4096:8",
+    "cudnn_deterministic": true,
+    "deterministic_algorithms": true,
+    "float32_matmul_precision": "highest",
+    "requested": true
+   },
+   "device": "cuda:0",
+   "gpu": "NVIDIA GH200 120GB",
+   "gpu_free_mb": 96721,
+   "gpu_total_mb": 97280,
+   "loadavg": [
+    0.63,
+    1.15,
+    1.39
+   ],
+   "nvidia_smi": "0, 559",
+   "torch": "2.12.1+cu130"
+  },
+  "environment_end": {
+   "cuda": "13.0",
+   "gpu": "NVIDIA GH200 120GB",
+   "gpu_free_mb": 83325,
+   "gpu_total_mb": 97280,
+   "loadavg": [
+    0.76,
+    1.14,
+    1.38
+   ],
+   "nvidia_smi": "53, 13955",
+   "torch": "2.12.1+cu130"
+  },
+  "events": {
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 480,
+   "event_sched_steps": [
+    64,
+    128,
+    192
+   ],
+   "event_steps": 3,
+   "qr_matrices": 0,
+   "repair_steps": 0,
+   "seconds_per_event": 0.13413122049967446,
+   "seconds_per_repair_step": null
+  },
+  "losses": {
+   "all_finite": true,
+   "first": 10.459529876708984,
+   "last": 6.428821086883545,
+   "n": 220
+  },
+  "mode": "F_K64",
+  "old_p_bytes_peak": 0,
+  "optimizer_seconds": {
+   "apply": 3.438465389251708,
+   "eigh": 0.4023936614990234,
+   "factor": 4.406427900314323,
+   "per_step": 0.04123643475532528,
+   "qr": 0.0,
+   "share_of_wall": 0.45103233409016125,
+   "total": 8.247286951065055
+  },
+  "optimizer_state_mb": 754.8759765625,
+  "r_t": {
+   "events_with_r_t": 3,
+   "max_over_blocks": {
+    "max": 2.294244461223986,
+    "median": 1.778592290167185,
+    "min": 1.7429324381545759
+   },
+   "median_over_blocks": {
+    "max": 0.7744010356866095,
+    "median": 0.5543726751925016,
+    "min": 0.41168517543842964
+   }
+  },
+  "runner_cost_timed": {
+   "backward_passes": 200,
+   "dummy_microbatches": 0,
+   "forward_passes": 200,
+   "forward_tokens": 3276800,
+   "microbatches": 200,
+   "shadow_microbatches": 0,
+   "shadow_tokens": 0
+  },
+  "step_seconds_mean": 0.0914267817151267,
+  "step_seconds_median": 0.08878190955147147,
+  "steps": {
+   "accepted": 220,
+   "timed": 200,
+   "untimed": 20
+  },
+  "tokens_per_second": 179203.5079070189,
+  "tokens_per_step": 16384,
+  "total_seconds": 24.987370488932356,
+  "wall_seconds_timed": 18.28535634302534
+ },
+ "status": "complete"
+}
