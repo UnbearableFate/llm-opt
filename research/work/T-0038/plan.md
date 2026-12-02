@@ -157,6 +157,13 @@ arm in E, decided when E is designed.
   The archive contains the report, both analyses, all seven job directories and PBS logs.
   Raw checkpoints remain on Miyabi. MSG-0305 and MSG-0308 record retention and release authority.
 
+- 2026-12-02 · RV-0096 passed. Final verdict D-0071: H-0007 challenged. The stop applies to
+  this single Dense42M training prefix at matrix LR 0.001 and the tested periods 8, 16, 32, 64.
+  The grid doubles at each point and the sweep had no positive control for recovering a narrow
+  band between points. At β1 = 0.98, K = 8 and 16 had lower paired training loss than the
+  every-step reference (differences −0.00195 and −0.00104). These secondary observations
+  coexist with the absence of a qualifying peak. Smoothing and clipping remain untested.
+
 ## 6. Known limits of the design
 
 - The QR control removes basis staleness and also shrinks the refresh jumps. A P/J difference that vanishes under QR
