@@ -1,0 +1,49 @@
+# T-0048 · E-0017 execution brief (H02-P1 calibration on Miyabi GH200)
+
+Manifest: `src/physopt/configs/h02_p1/calib/arms.yaml` (read it first). Driver:
+`src/physopt/experiments/h02_p1/calib.py`. PBS: `ops/miyabi_h02_p1.pbs` → `ops/miyabi_h02_p1_common.sh`.
+Run only the sealed commit of this task. Do not change code, constants, arms or the LR rule; if something blocks,
+block the task and say what.
+
+## Before the first job
+
+1. Stage the sealed commit on Miyabi as `rl compute steps --attempt <ATT>` prints for resource `miyabi`
+   (code by git; detached read-only worktree). Use the frozen environment
+   `/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130` (the lock of this commit; the script refuses another).
+   Check on the login node that it has pytest: `<env>/bin/python -m pytest --version`; if not, block (the
+   `gpu_tests` arm needs it; do not install anything into the frozen environment).
+2. Data: Miyabi has only v1 `text/train` under `/work/xg24i002/x10041/llm-opt/data/4285c08cfa03/v1/text/`. Copy the
+   five v1 `text/dev.*` files from `/home/yu/workspace/llm-opt-data/v1/text/` to that directory (same names). Every LR
+   arm checks size and SHA256 of all text train and dev files against `src/physopt/configs/data/v1.json` before it
+   starts and fails otherwise. `PHYSOPT_DATA_ROOT=/work/xg24i002/x10041/llm-opt/data/4285c08cfa03`.
+3. Output root `H02_OUT=/work/xg24i002/x10041/llm-opt/runs/e0017-<commit12>` (one directory for all arms; every arm
+   writes `H02_OUT/<arm>/`). `H02_WORKSPACE=/work/xg24i002/x10041/llm-opt`.
+
+## Order (one arm per job, one GH200 each, at most 4 jobs at once)
+
+1. `gpu_tests` alone. It must pass (returncode 0, passed > 0, failed 0, errors 0). Record its counts (passed,
+   skipped, deselected) and any skip reason. If it fails: stop, block the task with the log.
+2. Round 1 and timing together: `lr_3e-4`, `lr_3e-3`, `lr_3e-2`, `timing_F_K8`, `timing_F_K64`, `timing_every`,
+   `timing_qr_full_K16` (at most 4 at once).
+3. Then repeatedly: fetch or read the LR results, run
+   `python -m physopt.experiments.h02_p1.calib next-arms --out $H02_OUT` (on the login node, with the frozen env and
+   `PYTHONPATH=src`; it only reads result files) and submit the arms it prints. Stop when it prints nothing.
+4. `python -m physopt.experiments.h02_p1.calib summarize --out $H02_OUT` (login node, reads files only).
+
+Submission: environment variables `H02_ARM`, `H02_OUT`, `H02_WORKSPACE`, `PHYSOPT_DATA_ROOT`, `SR_ATTEMPT_ID`,
+`SR_COMMIT` (and nothing that changes the driver). Walltime: first jobs `gpu_tests` 15 min, LR 20 min, timing 10 min;
+after the first LR arm and the first timing arm have finished, size the rest at about 1.5x their measured wall time.
+Register each attempt (`rl run register --task T-0048 --arm <arm> --seed 0 --resource miyabi ...`) just before its
+job is submitted; one attempt per arm; a failed LR run is a result (do not retry it); a job that never started
+(scheduler, staging, MPI/module error before the driver ran) may be retried as a new attempt of the same run.
+
+## After
+
+- Fetch every `H02_OUT/<arm>/{result.json,manifest.json}`, `summary.json`, `summary.md`, the PBS logs and
+  `gpu_tests/pytest.log` into `research/work/T-0048/e0017/` (not `steps.jsonl`/`reports.jsonl` of the LR arms if they
+  are large; keep them on Miyabi and write the path in `research/work/T-0048/OUT.txt`).
+- `rl run import-result` each attempt's `manifest.json`.
+- `research/work/T-0048/REPORT.md`: commit, environment (env name, GPU, torch, CUDA), PBS jobs with wall time and
+  queue per attempt, GPU·h by `resources_used.walltime` (failed and withdrawn jobs included), the gpu_tests counts,
+  the LR table and the choice exactly as `summarize` gives it, the timing table, the stage-cost estimate, and anything
+  that differed from this brief. No interpretation beyond what the manifest's decision rules say.
