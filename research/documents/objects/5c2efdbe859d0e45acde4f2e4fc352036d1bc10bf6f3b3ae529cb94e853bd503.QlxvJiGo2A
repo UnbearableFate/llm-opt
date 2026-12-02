@@ -1,0 +1,10 @@
+# RV-0002 first review of T-0003
+
+Reviewed commit d8b9a1e19bae against DOC-0005 and the shared data interface in T-0001 plan §4. Verdict **fail**. The findings below are recorded individually on RV-0002.
+
+## Independent checks
+
+- Ran 105 data tests successfully at the reviewed commit. Deselected the one real-data checksum/structure test because it opens both final-test token files. The task record separately reports all 106 tests and the checksum command passing.
+- Recomputed SHA256 for 37 of the 39 installed files and checked the two final-test token files by size only. Neither final-test token file was opened. Independently checked every stored group against the split hash and the seeded text-probe rule, disjointness within each domain, and prediction quotas at both 1024 and 2048.
+- Used the pinned source records for all 1,730 selected code training documents and 441 selected code development documents to check exact 5-token-shingle Jaccard across the two splits. No pair reached 0.85. Used frequency-ordered prefix and set-size filters followed by exact set intersection. The planted counterexample in F1 demonstrates a failure of the builder on eligible inputs. The final-test documents were outside this content audit.
+- World-size and microbatch partitions, successful single- and dual-domain resume across epoch boundaries, literal control strings, and single-shift behavior passed their tests. Files and tokenizer are pinned by revision and SHA256. Did not run a full corpus rebuild. Reproduced the checked-rebuild mismatch, event logging failure, unsafe version target and partial checkpoint restore on temporary fixtures.

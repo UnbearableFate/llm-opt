@@ -1,0 +1,882 @@
+{
+ "arm": "grouping",
+ "cases": {
+  "dense_110m/adamw_torch": {
+   "config": "src/physopt/configs/e2_ready/l4_dense110m_adamw_torch.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 85,
+     "name": "decay",
+     "numel": 109510656,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "no_decay",
+     "numel": 19200,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_110m",
+   "n_matrix": 0,
+   "n_unique_params": 110,
+   "numel_groups": 109529856,
+   "numel_model": 109529856,
+   "optimizer": "adamw_torch",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 109529856
+  },
+  "dense_110m/muon_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense110m_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 84,
+     "name": "matrix",
+     "numel": 84934656,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 1,
+     "name": "decay",
+     "numel": 24576000,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "no_decay",
+     "numel": 19200,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_110m",
+   "n_matrix": 84,
+   "n_unique_params": 110,
+   "numel_groups": 109529856,
+   "numel_model": 109529856,
+   "optimizer": "muon_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 109529856
+  },
+  "dense_110m/shampoo_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense110m_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 84,
+     "name": "matrix",
+     "numel": 84934656,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 1,
+     "name": "decay",
+     "numel": 24576000,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "no_decay",
+     "numel": 19200,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_110m",
+   "n_matrix": 84,
+   "n_unique_params": 110,
+   "numel_groups": 109529856,
+   "numel_model": 109529856,
+   "optimizer": "shampoo_eo_stock",
+   "partition": null,
+   "sets": [
+    "optimizer.name=shampoo_eo_stock",
+    "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, p_root_inv: 4, scale_mode: spectral}"
+   ],
+   "total_parameters": 109529856
+  },
+  "dense_110m/soap_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense110m_soap_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 84,
+     "name": "matrix",
+     "numel": 84934656,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 1,
+     "name": "decay",
+     "numel": 24576000,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "no_decay",
+     "numel": 19200,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_110m",
+   "n_matrix": 84,
+   "n_unique_params": 110,
+   "numel_groups": 109529856,
+   "numel_model": 109529856,
+   "optimizer": "soap_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 109529856
+  },
+  "dense_42m/adamw_torch": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_adamw_torch.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 57,
+     "name": "decay",
+     "numel": 41680896,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_42m",
+   "n_matrix": 0,
+   "n_unique_params": 74,
+   "numel_groups": 41689600,
+   "numel_model": 41689600,
+   "optimizer": "adamw_torch",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 41689600
+  },
+  "dense_42m/muon_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 56,
+     "name": "matrix",
+     "numel": 25296896,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 1,
+     "name": "decay",
+     "numel": 16384000,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_42m",
+   "n_matrix": 56,
+   "n_unique_params": 74,
+   "numel_groups": 41689600,
+   "numel_model": 41689600,
+   "optimizer": "muon_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 41689600
+  },
+  "dense_42m/shampoo_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 56,
+     "name": "matrix",
+     "numel": 25296896,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 1,
+     "name": "decay",
+     "numel": 16384000,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_42m",
+   "n_matrix": 56,
+   "n_unique_params": 74,
+   "numel_groups": 41689600,
+   "numel_model": 41689600,
+   "optimizer": "shampoo_eo_stock",
+   "partition": null,
+   "sets": [
+    "optimizer.name=shampoo_eo_stock",
+    "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, p_root_inv: 4, scale_mode: spectral}"
+   ],
+   "total_parameters": 41689600
+  },
+  "dense_42m/soap_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_dense42m_soap_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 56,
+     "name": "matrix",
+     "numel": 25296896,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 1,
+     "name": "decay",
+     "numel": 16384000,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "dense_42m",
+   "n_matrix": 56,
+   "n_unique_params": 74,
+   "numel_groups": 41689600,
+   "numel_model": 41689600,
+   "optimizer": "soap_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 41689600
+  },
+  "m67_hash/adamw_torch": {
+   "config": "src/physopt/configs/e2_ready/l4_moe_m67_hash_adamw_torch.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 145,
+     "name": "decay",
+     "numel": 67059712,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "moe_m67",
+   "n_matrix": 0,
+   "n_unique_params": 162,
+   "numel_groups": 67068416,
+   "numel_model": 67068416,
+   "optimizer": "adamw_torch",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 67068416
+  },
+  "m67_hash/muon_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_moe_m67_hash_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 140,
+     "name": "matrix",
+     "numel": 50659328,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 5,
+     "name": "decay",
+     "numel": 16400384,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "moe_m67",
+   "n_matrix": 140,
+   "n_unique_params": 162,
+   "numel_groups": 67068416,
+   "numel_model": 67068416,
+   "optimizer": "muon_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 67068416
+  },
+  "m67_hash/shampoo_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_moe_m67_hash_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 140,
+     "name": "matrix",
+     "numel": 50659328,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 5,
+     "name": "decay",
+     "numel": 16400384,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "moe_m67",
+   "n_matrix": 140,
+   "n_unique_params": 162,
+   "numel_groups": 67068416,
+   "numel_model": 67068416,
+   "optimizer": "shampoo_eo_stock",
+   "partition": null,
+   "sets": [
+    "optimizer.name=shampoo_eo_stock",
+    "optimizer.matrix={lr: 0.01, momentum: 0.9, shampoo_beta: 0.95, eps: 1.0e-8, weight_decay: 0.1, p_root_inv: 4, scale_mode: spectral}"
+   ],
+   "total_parameters": 67068416
+  },
+  "m67_hash/soap_eo_stock": {
+   "config": "src/physopt/configs/e2/l4_moe_m67_hash_soap_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 140,
+     "name": "matrix",
+     "numel": 50659328,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 5,
+     "name": "decay",
+     "numel": 16400384,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "moe_m67",
+   "n_matrix": 140,
+   "n_unique_params": 162,
+   "numel_groups": 67068416,
+   "numel_model": 67068416,
+   "optimizer": "soap_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 67068416
+  },
+  "m67_top2/adamw_torch": {
+   "config": "src/physopt/configs/e2_ready/l4_moe_m67_top2_adamw_torch.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 145,
+     "name": "decay",
+     "numel": 67059712,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "moe_m67",
+   "n_matrix": 0,
+   "n_unique_params": 162,
+   "numel_groups": 67068416,
+   "numel_model": 67068416,
+   "optimizer": "adamw_torch",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 67068416
+  },
+  "m67_top2/muon_eo_stock": {
+   "config": "src/physopt/configs/e2_ready/l4_moe_m67_top2_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 140,
+     "name": "matrix",
+     "numel": 50659328,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 5,
+     "name": "decay",
+     "numel": 16400384,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "moe_m67",
+   "n_matrix": 140,
+   "n_unique_params": 162,
+   "numel_groups": 67068416,
+   "numel_model": 67068416,
+   "optimizer": "muon_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 67068416
+  },
+  "m67_top2/soap_eo_stock": {
+   "config": "src/physopt/configs/e2/l4_moe_m67_top2_soap_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 140,
+     "name": "matrix",
+     "numel": 50659328,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 5,
+     "name": "decay",
+     "numel": 16400384,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 17,
+     "name": "no_decay",
+     "numel": 8704,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "moe_m67",
+   "n_matrix": 140,
+   "n_unique_params": 162,
+   "numel_groups": 67068416,
+   "numel_model": 67068416,
+   "optimizer": "soap_eo_stock",
+   "partition": null,
+   "sets": [],
+   "total_parameters": 67068416
+  },
+  "ref_kaggle_t4/adamw": {
+   "config": "src/physopt/configs/e2_ready/l4_ref_kaggle_t4_adamw.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 290,
+     "name": "adamw/matrices",
+     "numel": 68911104,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "adamw/vectors",
+     "numel": 5760,
+     "part": "adamw",
+     "wd": 0.0
+    },
+    {
+     "n": 5,
+     "name": "adamw/router",
+     "numel": 30720,
+     "part": "adamw",
+     "wd": 0.1
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "kaggle_t4",
+   "n_matrix": 0,
+   "n_unique_params": 320,
+   "numel_groups": 68947584,
+   "numel_model": 68947584,
+   "optimizer": "adamw",
+   "partition": "adamw",
+   "sets": [],
+   "total_parameters": 68947584
+  },
+  "ref_kaggle_t4/muon_eo_stock:muon": {
+   "config": "src/physopt/configs/e2/l4_ref_kaggle_t4_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 293,
+     "name": "matrix",
+     "numel": 56358912,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 2,
+     "name": "decay",
+     "numel": 12582912,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "no_decay",
+     "numel": 5760,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "kaggle_t4",
+   "n_matrix": 293,
+   "n_unique_params": 320,
+   "numel_groups": 68947584,
+   "numel_model": 68947584,
+   "optimizer": "muon_eo_stock",
+   "partition": "muon",
+   "sets": [
+    "reference.partition=muon"
+   ],
+   "total_parameters": 68947584
+  },
+  "ref_kaggle_t4/muon_eo_stock:muon_except_router": {
+   "config": "src/physopt/configs/e2/l4_ref_kaggle_t4_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 288,
+     "name": "matrix",
+     "numel": 56328192,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 7,
+     "name": "decay",
+     "numel": 12613632,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "no_decay",
+     "numel": 5760,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "kaggle_t4",
+   "n_matrix": 288,
+   "n_unique_params": 320,
+   "numel_groups": 68947584,
+   "numel_model": 68947584,
+   "optimizer": "muon_eo_stock",
+   "partition": "muon_except_router",
+   "sets": [],
+   "total_parameters": 68947584
+  },
+  "ref_kaggle_t4/muon_eo_stock:muon_experts": {
+   "config": "src/physopt/configs/e2/l4_ref_kaggle_t4_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 240,
+     "name": "matrix",
+     "numel": 47185920,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 55,
+     "name": "decay",
+     "numel": 21755904,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 25,
+     "name": "no_decay",
+     "numel": 5760,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "kaggle_t4",
+   "n_matrix": 240,
+   "n_unique_params": 320,
+   "numel_groups": 68947584,
+   "numel_model": 68947584,
+   "optimizer": "muon_eo_stock",
+   "partition": "muon_experts",
+   "sets": [
+    "reference.partition=muon_experts"
+   ],
+   "total_parameters": 68947584
+  },
+  "ref_mechanism/adamw": {
+   "config": "src/physopt/configs/e2_ready/l4_ref_kaggle_t4_adamw.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 738,
+     "name": "adamw/matrices",
+     "numel": 302907392,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 33,
+     "name": "adamw/vectors",
+     "numel": 9728,
+     "part": "adamw",
+     "wd": 0.0
+    },
+    {
+     "n": 7,
+     "name": "adamw/router",
+     "numel": 114688,
+     "part": "adamw",
+     "wd": 0.1
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "mechanism",
+   "n_matrix": 0,
+   "n_unique_params": 778,
+   "numel_groups": 303031808,
+   "numel_model": 303031808,
+   "optimizer": "adamw",
+   "partition": "adamw",
+   "sets": [
+    "model.name=mechanism"
+   ],
+   "total_parameters": 303031808
+  },
+  "ref_mechanism/muon_eo_stock:muon_except_router": {
+   "config": "src/physopt/configs/e2/l4_ref_kaggle_t4_muon_eo_stock.yaml",
+   "decay_rule_violations": [],
+   "duplicated": [],
+   "expected_not_matrix": [],
+   "extra": [],
+   "groups": [
+    {
+     "n": 736,
+     "name": "matrix",
+     "numel": 286130176,
+     "part": "matrix",
+     "wd": 0.1
+    },
+    {
+     "n": 9,
+     "name": "decay",
+     "numel": 16891904,
+     "part": "adamw",
+     "wd": 0.1
+    },
+    {
+     "n": 33,
+     "name": "no_decay",
+     "numel": 9728,
+     "part": "adamw",
+     "wd": 0.0
+    }
+   ],
+   "matrix_equals_expected": true,
+   "matrix_not_expected": [],
+   "missing": [],
+   "model": "mechanism",
+   "n_matrix": 736,
+   "n_unique_params": 778,
+   "numel_groups": 303031808,
+   "numel_model": 303031808,
+   "optimizer": "muon_eo_stock",
+   "partition": "muon_except_router",
+   "sets": [
+    "model.name=mechanism"
+   ],
+   "total_parameters": 303031808
+  }
+ },
+ "commit": {
+  "dirty": false,
+  "sha": "014bb3e5a3cdadf6de216619e382af61c499470a"
+ },
+ "seconds": 18.290234804153442,
+ "started": 1795997247.336388
+}

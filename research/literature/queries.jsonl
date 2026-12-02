@@ -1,0 +1,2 @@
+{"at": "2026-11-30T02:21:16+00:00", "op": "search", "source": "arxiv", "params": {"search_query": "all:Excitation momentum for experts", "start": 0, "max_results": 5, "sortBy": "relevance"}, "ok": true, "results": ["2410.17954v2", "2401.04088v1", "2402.14800v2", "2602.21798v1", "2312.04693v3"]}
+{"at": "2026-11-30T02:21:23+00:00", "op": "fetch", "ids": {"arxiv_id": "2602.21798", "arxiv_version": null}, "source": "export.arxiv.org", "ok": true}

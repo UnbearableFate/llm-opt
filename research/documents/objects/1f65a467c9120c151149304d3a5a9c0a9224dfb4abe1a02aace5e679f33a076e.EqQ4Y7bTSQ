@@ -1,0 +1,7 @@
+# RV-0002 recheck of T-0003
+
+Reviewed commit 46a9a0d1bf62. The original near-duplicate counterexamples and forced LSH miss are covered by the exact-pair audit and reselection tests. Final-test access now requires a successful recorder before opening tokens. Version validation, checksum comparison before replacement, private staging on the project filesystem, and atomic validation of mixed-source checkpoint cursors address the other original reproductions. F5 is constrained to filesystems that support the version lock.
+
+Two additional failures were reproduced through the CLI. Fresh-manifest creation fails on an undefined resolver. Updating an existing dataset with a read-only external manifest can leave changed samples available under the previous data fingerprint. Both have separate findings on this round.
+
+161 data tests passed at the target commit. Deselected the real-data checksum/structure test to keep the final-test token files closed. Independently verified that the installed manifest fingerprint matched the checked-in fingerprint and that 37 other installed files matched their recorded SHA256 values. Used temporary fixtures for the CLI failure cases. A full real-data rebuild was outside this recheck.

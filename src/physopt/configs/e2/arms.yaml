@@ -1,0 +1,124 @@
+# E-2 (E-0009): M2 local acceptance of the shared framework (H-0001). Code: src/physopt/experiments/e2_m2.py
+# (ARMS, *_CASES, L4_RUNS, criteria are the authoritative definitions; this manifest names them and must match:
+# tests/e2/test_e2_configs.py::test_manifest_matches_the_code). Run as BRIEF.md says.
+# Revision 2 (after E-0009@1, T-0023 / EV-0009): the stock side takes the upstream classes from the adapter's map and
+# checks their provenance (only optim/eo_adapter.py imports EO); the ddp-2 driver test helper waits for rank 0's run
+# files; C10 SOAP counters of common MoE follow the idle experts of each step (new arm expert_refresh_cpu, C11).
+experiment: E-0009
+hypothesis: H-0001
+question: >-
+  On the merged optimizer layer (T-0005), MoE recipes (T-0006) and driver (T-0008), do the local M2 acceptance
+  items all hold: EO stock = adapter step by step; unique parameter grouping; common MoE kept apart from the
+  reference recipe; gloo 2-rank owner update + broadcast = one process, with rank-private state resumed; routing
+  counts and the two clipping rules; single-GPU 100-200 step runs covering at least two refresh events? What
+  are L4 throughput and memory for Dense 42M / 110M and M67?
+data:
+  text: {kind: fixed_tokens, domain: text, split: train, manifest: src/physopt/configs/data/v1.json}
+  reference: {kind: tfg_shards, split: train, shard_dir: /home/yu/workspace/bb-muon/.local-data/timing, revision: 62fe597243365627a3b944216454926a86022833}
+seeds: "experiment.seed 0 and data seed of each config (no seed sweep: engineering acceptance)"
+arms:
+  - name: cpu_contracts
+    what: "optimizer / MoE / driver contract tests at this commit, none skipped"
+    config: {kind: pytest, tests: "tests/optim tests/moe tests/driver tests/e2"}
+  - name: stock_adapter_cpu
+    what: "Dense tiny32k on text v1, 20 real steps through the assembled Runner (W=1); every optimizer step mirrored onto two copies updated by the upstream classes constructed directly (stock, stock floor; each class taken from eo_adapter.EO_CLASSES and checked to be the class its upstream module defines, recorded per case); parameters and all optimizer state compared after every step"
+    config: {device: cpu, model: tiny32k, precision: fp32, steps: 20, optimizers: [adamw_torch, muon_eo_stock, soap_eo_stock, shampoo_eo_stock, kl_shampoo_eo_stock, kl_soap_v3_eo_stock]}
+  - name: grouping
+    what: "every trainable parameter in exactly one optimizer group; group numel = unique parameters = reported total; matrix set = independent rule (Dense / common: attention and MLP / expert projections by path; reference: tfg optim.parameter_groups + PARTITIONS); no-decay iff ndim < 2 on AdamW"
+    config:
+      cases: [dense_42m/adamw_torch, dense_42m/muon_eo_stock, dense_42m/soap_eo_stock, dense_42m/shampoo_eo_stock,
+              dense_110m/adamw_torch, dense_110m/muon_eo_stock, dense_110m/soap_eo_stock, dense_110m/shampoo_eo_stock,
+              m67_hash/adamw_torch, m67_hash/muon_eo_stock, m67_hash/soap_eo_stock, m67_hash/shampoo_eo_stock,
+              m67_top2/adamw_torch, m67_top2/muon_eo_stock, m67_top2/soap_eo_stock,
+              ref_kaggle_t4/adamw, "ref_kaggle_t4/muon_eo_stock:muon_except_router", "ref_kaggle_t4/muon_eo_stock:muon_experts",
+              "ref_kaggle_t4/muon_eo_stock:muon", ref_mechanism/adamw, "ref_mechanism/muon_eo_stock:muon_except_router"]
+  - name: recipes
+    what: "fresh interpreters (caller's environment, PYTHONPATH included): assembling either common MoE config (hash, learned top-2) loads no tfg module and no file from the vendor checkout; the reference config loads tfg, every tfg module file resolved under the vendor checkout; vendor HEAD = 7c5c66a with a clean vendor tree; recipe identities differ"
+    config: {common: [cpu_moe_tiny32k_hash_adamw_torch, cpu_moe_tiny32k_top2_adamw_torch], reference: cpu_ref_tiny_adamw}
+  - name: owner_w2
+    what: "torchrun gloo W=2 (owner update + broadcast) vs W=1, 10 steps, same global batch: parameter rel-L2 and per-step loss within tolerance (FP64 1e-10; EO Muon FP32 with fp32_matmul_prec=highest 1e-5), owners on both ranks with private state, expert-count tables identical"
+    config:
+      ranks: [1, 2]
+      steps: 10
+      cases: [dense_adamw_torch_fp64, dense_soap_eo_stock_fp64, dense_shampoo_eo_stock_fp64, dense_kl_shampoo_eo_stock_fp64,
+              dense_kl_soap_v3_eo_stock_fp64, dense_muon_eo_stock_fp32_highest, moe_hash_adamw_torch_fp64,
+              moe_hash_muon_eo_stock_fp32_highest, moe_top2_soap_eo_stock_fp64]
+  - name: owner_resume_w2
+    what: "torchrun gloo W=2 at shipped precision: 10 continuous vs 5 + resume 5, bitwise (parameters, replicated and owner-private optimizer state, module state and rank-private module state, clocks, RNG, cursors; next batch = batch 10 of a fresh stream)"
+    config: {ranks: 2, steps: 10, split: 5, cases: [dense_soap_eo_stock, dense_muon_eo_stock, moe_hash_muon_eo_stock, moe_top2_soap_eo_stock]}
+  - name: routing_counts
+    what: "tiny MoE, checkpoint every step: committed expert-count table identical at every step across 1 process (1 or 4 microbatches) and 2 ranks; every step adds k N per layer; per-step count check passes"
+    config: {steps: 10, cases: [hash, top2_fp64], variants: {hash: [w1_mb8, w1_mb2, w2_mb2], top2_fp64: [w1_mb2, w2_mb2]}}
+  - name: clipping
+    what: "pre-clip gradients (first module) vs post-clip gradients (optimizer step), 10 steps: global rule (one norm over all parameters at optimizer.clip_norm) on common MoE; per-unit rule (one norm per optimizer at its own threshold) on the reference recipe; unit norms = torch FP32 norm of the stated unit, FP64 norm within 2e-3; every pre / post value finite, gradients present after the clip exactly where before; the unit set tight in a case binds on some step"
+    config: {steps: 10, cases: [common_hash_adamw_torch, common_hash_muon_eo_stock, reference_muon_adamw_unit_tight, reference_muon_matrix_unit_tight, reference_legacy_adamw],
+             tight_unit: {common_hash_adamw_torch: global, common_hash_muon_eo_stock: global, reference_muon_adamw_unit_tight: adamw, reference_muon_matrix_unit_tight: matrix, reference_legacy_adamw: adamw}}
+  - name: expert_refresh_cpu
+    what: "tiny MoE, learned top-2 x EO SOAP, 20 steps, checkpoint every step, 1 process and 2 ranks (gloo): at every step each expert projection's SOAP refresh counter advances by 1 exactly when that expert received a token (committed expert-count table increment > 0) and by 0 when it received none; every other matrix advances every step; both idle and active (step, expert) pairs occur"
+    config: {file: src/physopt/configs/e2_ready/cpu_moe_tiny32k_top2_soap_eo_stock.yaml, steps: 20, checkpoint_every: 1, variants: [w1_mb2, w2_mb2]}
+  - name: stock_adapter_l4
+    what: "as stock_adapter_cpu on the L4 with Dense 42M (BF16 autocast forward/backward, FP32 parameters, 16 x 1024 tokens per step)"
+    config: {device: cuda (L4), model: dense_42m, steps: 20, optimizers: [adamw_torch, muon_eo_stock, soap_eo_stock, shampoo_eo_stock, kl_shampoo_eo_stock, kl_soap_v3_eo_stock]}
+  - name: l4_resume_dense_soap_det
+    what: "L4, deterministic algorithms, Dense 42M + EO SOAP (eigenbasis state crosses the split), every run also checkpointed at step 50: 2 continuous repeats of 100 steps and 50 + resume 50 in fresh processes; a fresh process loads the step-50 checkpoint and saves its live state again without a step (cold reload); one process trains 50, saves, trains to 100, then a fresh Runner loads the step-50 checkpoint and trains to 100 (in-process resume, same horizon); 2 default-kernel repeats of 100 steps as context for the cross-process drift (reported)"
+    config: {file: src/physopt/configs/e2_ready/l4_dense42m_soap_eo_stock.yaml, deterministic: true, steps: 100, split: 50, checkpoint_every: 50, repeats: 2, default_mode_repeats: 2, cold_reload: true, inprocess: {steps: 100, split: 50}}
+  - name: l4_resume_m67_hash_muon_det
+    what: "L4: M67 hash routing + EO Muon (MoE module state), same structure as l4_resume_dense_soap_det; routing count check on every step of all six processes"
+    config: {file: src/physopt/configs/e2_ready/l4_moe_m67_hash_muon_eo_stock.yaml, deterministic: true, steps: 100, split: 50, checkpoint_every: 50, repeats: 2, default_mode_repeats: 2, cold_reload: true, inprocess: {steps: 100, split: 50}}
+  - name: l4_runs
+    what: "L4, default kernels, 200 steps each, 16 x 1024 tokens per step (reference 16 x 512): evidence pack, finite decreasing loss, per-step count check (MoE, reference) bound to the size tables, SOAP eigenbasis refreshes = 200 for every expected Dense / non-expert matrix and, for expert matrices, 200 minus that expert's idle steps (per routed layer, from the per-step routing telemetry), >= 2 each; reference bias updates = 200; reported: throughput over steps 21-200, process-lifetime CUDA memory peaks, GPU contention sampled every 2 s over the run"
+    config:
+      steps: 200
+      runs: [dense42m_adamw_torch, dense42m_muon_eo_stock, dense42m_soap_eo_stock,
+             dense110m_adamw_torch, dense110m_muon_eo_stock, dense110m_soap_eo_stock,
+             m67_hash_adamw_torch, m67_hash_muon_eo_stock, m67_hash_soap_eo_stock,
+             m67_top2_adamw_torch, m67_top2_muon_eo_stock, m67_top2_soap_eo_stock,
+             ref_kaggle_t4_adamw, ref_kaggle_t4_muon_eo_stock]
+criteria:
+  C0_one_clean_commit: "every arm ran at the same commit with a clean tree (output directory excluded); all arms present"
+  C1_contract_tests: "run without any PYTEST_* environment variable; the selection collected without running has exactly CONTRACT_TEST_COUNT tests (the design commit's count) including both rev-1 regressions (REQUIRED_CONTRACT_TESTS); the run executed exactly that many; all pass, none skipped, no error"
+  C2_stock_equals_adapter: "bitwise = the same bytes (+0.0 vs -0.0 differs); any non-finite value fails. Every case is the one the arm planned for its optimizer key (optimizer, config and overrides of _sa_case, device of the arm, 20 steps) and records the stock EO class it constructed, which must be the upstream class (defining module and name) stated in e2_m2.STOCK_PROVENANCE for that key (none for adamw_torch). CPU: every step of every optimizer bitwise (adapter vs stock and stock vs floor), parameters and optimizer state compared; L4, per tensor and step: a tensor where adapter and stock differ must differ between the two stock copies too, adapter-vs-stock max_abs <= 2 x that tensor's stock-vs-floor max_abs; initial weights equal; all steps accepted"
+  C3_unique_grouping: "every case: no duplicated / missing / extra parameter; numel of groups = unique model parameters = reported total; matrix set = the independent rule (non-empty iff a matrix optimizer); no-decay iff ndim < 2 on AdamW groups"
+  C4_recipes_apart: "both common MoE configs load no tfg module and no vendor file; the reference loads tfg and every tfg module file resolves under the vendor root the probes recorded, which must be the same for all three probes and equal to the arm's own <repo>/vendor/muon-moe-routing; every probe imported physopt from <repo>/src; vendor HEAD = 7c5c66a and the vendor tree clean, checked by the arm and by each probe at the root it used; identities common_hypotheses (both common) / reference_reproduction"
+  C5_owner_w2_equals_w1: "every case: world sizes 1 and 2; the same checkpoint keys on both sides with equal shapes and dtypes; model rel-L2 and per-step loss relative difference <= tolerance (any non-finite loss or distance at any step counts as infinite); matrix optimizers: owners on both ranks, private state on both; MoE: one expert-count table [routed layers, experts] (size tables) on both sides, identical; every tensor of both final checkpoints finite (read back); a non-finite rel-L2 of any tensor counts as infinite; evidence packs complete"
+  C6_owner_resume_w2: "every case: compare_states identical + every tensor of both final checkpoints finite + exact items + rank-private module state equal (type- and bit-preserving) + next ids equal and absolute + split at 5, cursors 10 / 5 on both ranks + evidence packs (incl. resume_verification)"
+  C7_routing_counts: "every case, every stated variant present: tables identical at all 10 steps across variants; table shape [routed layers, experts] and per-step increments = k N on every layer, k and the dimensions from the size tables (MoESpec / tfg Tier), N the step's row; every step's count check bound to the same k, layer count and the row's N (exact float sums); evidence packs complete"
+  C8_clipping_rules: "every case, every step: every pre / post gradient value finite and present exactly where it was before the clip; post-clip = pre-clip x expected coefficient (rel 1e-5; untouched bitwise when not binding); logged norm = unit norm (rel 1e-6) and logged coefficient = expected (1e-5); FP32 vs FP64 unit norm <= 2e-3; all parameters covered; the case's tight unit binds on some step; global: some step does not bind; per-unit: the clip hook's units = the stated units, and with two units their coefficients differ on some step"
+  C9_l4_resume: "exact restore at the split (rank-private module state always compared with type- and bit-preserving equality): deterministic repeats bitwise (compare_states and rank-private module state); the step-50 checkpoint of the first half = the continuous run's step-50 checkpoint (compare_states identical: every replicated and owner-private tensor, scalars, RNG, cursor; rank-private module state equal); the cold reload's live state = that checkpoint and = the continuous step-50 state (verification ok); loss of the first resumed step (51) bitwise; in-process resume at step 50 of the 100-step horizon bitwise (losses 51-100, compare_states, rank-private module state). After the split across processes (values reported, not judged): exact items (E-1 C3), optimizer class / composite / structure, layout (key, dtype, shape) of every replicated and every owner-private tensor, private scalars and structure equal, rank-private module state with the same keys and leaf types and equal exact counters (last committed count check; floating telemetry reported); every tensor of all nine checkpoints of the arm (both continuous, first half, resumed, cold reload, in-process continuous / restored, both default-kernel) read back and finite, every resumed loss finite; next ids equal and absolute; split at 50, cursors 100 / 50; evidence packs (6); SOAP: refresh counter of every expected matrix (independent rule) 100 / 50 / 100; MoE: count check bound to the size tables on steps 1-100 of all four 100-step runs, 1-50 of the first half and 51-100 of the resumed run"
+  C10_l4_runs: "every run: the planned run (config, optimizer, model from its name), with the measurements its plan requires (not chosen from the record); evidence pack; every tensor of the final checkpoint finite; loss finite and mean of the last 10 steps below the first 10; MoE / reference: count check on steps 1-200 bound to the size tables; MoE: routing telemetry on every step 1-200; SOAP: a counter for exactly the expected matrices (independent rule); Dense: every counter = 200; common MoE: every non-expert counter = 200, the projections of one expert share one counter, per routed layer (layer numbers from the size table) the experts' total shortfall from 200 = that layer's (step, expert) pairs without a token in the per-step routing telemetry (one event per step 1-200, every routed layer), every counter in [2, 200] (a per-layer consistency check and the M2 minimum; it does not identify which expert was idle on which step: that rule is C11, on CPU); no counter problem (one owner rank per matrix, integral counters); reference: bias updates = 200 and, on every one of the 200 steps and for each optimizer unit, a finite numeric pre-clip norm >= 0 and coefficient in (0, 1]"
+  C11_expert_refresh_rule: "both variants (w1_mb2, w2_mb2), each with the planned topology (world size from the run manifest, the checkpoint manifest and its rank states; microbatch size from the run's spec), every step 1-20, counters read strictly (one owner rank per matrix, integral): every expert projection's counter increment = 1 if the expert's committed count increased on that step else 0, every other matrix +1 (no mismatch); counter set = the independent rule; expert-count table [routed layers, experts] from the size tables; idle and active (step, expert) pairs both occur; count check bound to the size tables on steps 1-20; final checkpoint finite; evidence packs complete"
+  pass: "C0 and ... and C11 (timing and idle-expert counts are reported, not judged)"
+metrics:
+  - "per-step adapter-vs-stock and stock-vs-floor max_abs over parameters and optimizer state (CPU, L4)"
+  - "grouping tables (group, n, numel, weight decay) per model x optimizer / partition"
+  - "W=2 vs W=1 model rel-L2 and loss differences; W=2 resume compare_states"
+  - "per-step committed expert-count tables (routing_counts), per-step pre/post-clip norms and coefficients (clipping)"
+  - "report only: L4 tokens/s, median step seconds (mean of the two central steps of 180) and mean seconds per step segment over steps 21-200; process-lifetime CUDA high-water marks (torch.cuda.max_memory_allocated / _reserved, never reset: warm-up included); GPU contention from nvidia-smi sampled every 2 s over each run (other processes outside the orchestrator's launch tree; failed queries counted, contention then unknown)"
+  - "report only: L4 resume drift after the split across processes (compare_states by part, owner-private max_abs) beside the default-kernel repeat difference"
+  - "report only: learned-routing L4 runs, (step, expert) pairs without a token per routed layer and the last step with one"
+resume_tolerance_note: >-
+  Found while designing E-2 (L4, deterministic algorithms, Dense 42M + EO SOAP, 4 steps vs 2 + resume 2): the restored
+  state and the first resumed step's gradients are bit-identical, but SOAP's FP32 projection GEMMs in a fresh process
+  give 1-ulp different results (a process that first ran two training steps of a throwaway Runner reproduces the
+  continuous run bit for bit; eigh / QR / GEMM / torch.compile warm-ups alone do not), and SOAP amplifies one ulp to
+  ~5e-3 within one more step (T-0005 section 1); a 20-step / split-10 smoke was bitwise. No same-mode control
+  isolates this cold-process effect (a deterministic repeat shares the fresh-process history a resumed process
+  lacks; default-kernel repeats change the kernels), so C9 claims exact restore only (RV-0026 F2): the saved state
+  is the trajectory's state at step 50, a cold process restores all of it, and restore + continue at step 50 of the
+  same horizon is bitwise in one process; the cross-process values after the split are reported, and their structure
+  (layouts, counters, RNG, cursor) must be exact. Cross-process bitwise resume on CPU is C6 (W=2, bitwise).
+refresh_events_note: >-
+  EO v0.5.0 SOAP has no refresh interval (H00 section 2.2 point 3): every step accumulates the Kronecker factors and
+  recomputes the eigenbasis (eigh on the first step, one QR power iteration after), so a 200-step SOAP run has 200
+  refresh events per matrix, counted by the optimizer's own per-matrix step counter. Periodic refresh schedules are
+  research implementations (H02 / H03), not part of this acceptance. Exception found in E-0009@1 (EV-0009): with
+  learned top-2 routing an expert that receives no token on a step has no gradient (the routing graph is not static),
+  so stock SOAP (like every torch optimizer) skips that matrix on that step and its counter does not advance; in the
+  M67 top-2 SOAP run the 93 short counters (172-199) matched, layer by layer, the idle (step, expert) pairs of the
+  routing telemetry (90 / 132 / 130 / 143 for layers 1 / 3 / 5 / 7; idle experts only in steps 4-62). E-0009@2 states
+  this rule (C10) and checks it per expert and per step on CPU (C11); the M2 item (>= 2 refresh events) is the
+  lower bound.
+output: "OUT outside the repository while running (BRIEF.md), then copied to research/work/<task>/e2 (result.json per arm, summary.json, summary.md, doctor.json); runs under $PHYSOPT_RUNS_ROOT/e2/<arm>/ (not in git)"
+run_order: [cpu_contracts, stock_adapter_cpu, grouping, recipes, owner_w2, owner_resume_w2, routing_counts, clipping,
+            expert_refresh_cpu, stock_adapter_l4, l4_resume_dense_soap_det, l4_resume_m67_hash_muon_det, l4_runs]
+stop_when: "all arms ran once (one retry for an infrastructure failure); then summarize --out OUT"

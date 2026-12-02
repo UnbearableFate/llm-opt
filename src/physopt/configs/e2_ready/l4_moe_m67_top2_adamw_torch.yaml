@@ -1,0 +1,5 @@
+# E-2 ready: M67 (learned top-2 routing) x adamw_torch on one L4.
+extends: [base_adamw.yaml, data_text.yaml, shape_l4_moe_m67_top2.yaml, optim_adamw_torch.yaml]
+experiment:
+  tag: e2-l4-moe-m67-top2-adamw_torch
+  recipe: common_hypotheses

@@ -1,0 +1,4 @@
+$ /home/yu/workspace/llm-opt-worktrees/T-0007/.venv/bin/python -m pytest -q -p no:cacheprovider tests/runtime/test_accumulation.py tests/runtime/test_clock.py tests/runtime/test_resume.py tests/runtime/test_checkpoint.py tests/runtime/test_evidence.py tests/e1 --junitxml=/home/yu/workspace/llm-opt-runs/e1-out-5aaa1fe/cpu_contracts/junit.xml
+........................................................................ [ 97%]
+..                                                                       [100%]
+74 passed in 88.76s (0:01:28)

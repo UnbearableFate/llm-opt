@@ -1,0 +1,20 @@
+# Dense 110M on one L4: seq 1024, 16 sequences per update, microbatch 4 x 4 accumulation, FP32 params + BF16 autocast.
+model:
+  name: dense_110m
+  precision: fp32_params_bf16_autocast
+data:
+  sequence_length: 1024
+  global_batch_sequences: 16  # 16,384 target tokens per update (P1 shape)
+runtime:
+  device: cuda
+  microbatch_size: 4
+  deterministic: false
+protocol:
+  steps: 100
+  target_main_tokens: 1638400  # 100 x 16,384: LR horizon of the 100-step run
+resources:
+  max_gpus: 1
+  max_wall_hours: 1.0
+  max_gpu_hours: 1.0
+  max_main_tokens: 1638400
+  max_trials: 3

@@ -1,0 +1,100 @@
+{
+  "arms": {
+    "adamw_w1": {
+      "passed": true
+    },
+    "adamw_w1_repeat": {
+      "max_differences": {
+        "parameter_max_abs": 4.2747706174850464e-07,
+        "parameter_rel_l2": 2.5510175825647133e-08
+      }
+    },
+    "adamw_w1_reverse": {
+      "max_differences": {
+        "parameter_max_abs": 3.427267074584961e-07,
+        "parameter_rel_l2": 2.5464438765365858e-08
+      }
+    },
+    "adamw_w2": {
+      "limits": {
+        "loss_abs": 1e-06,
+        "parameter_max_abs": 1.7099082469940186e-06,
+        "parameter_rel_l2": 1e-06
+      },
+      "max_differences": {
+        "loss_abs": 0.0,
+        "parameter_max_abs": 4.4330954551696777e-07,
+        "parameter_rel_l2": 2.573912335080959e-08
+      },
+      "passed": true
+    },
+    "doctor": {
+      "passed": true
+    },
+    "muon_w1": {
+      "passed": true
+    },
+    "muon_w1_repeat": {
+      "max_differences": {
+        "parameter_max_abs": 3.0174851417541504e-07,
+        "parameter_rel_l2": 7.274678899753075e-08
+      }
+    },
+    "muon_w1_reverse": {
+      "max_differences": {
+        "parameter_max_abs": 3.7904828786849976e-07,
+        "parameter_rel_l2": 7.467457962702927e-08
+      }
+    },
+    "muon_w2": {
+      "limits": {
+        "loss_abs": 1e-06,
+        "parameter_max_abs": 1.516193151473999e-06,
+        "parameter_rel_l2": 1e-06
+      },
+      "max_differences": {
+        "loss_abs": 2.384185791015625e-07,
+        "parameter_max_abs": 2.0116567611694336e-07,
+        "parameter_rel_l2": 7.422606793137565e-08
+      },
+      "passed": true
+    },
+    "timing_dense110m": {
+      "device_memory_bytes": 102005473280,
+      "measured_seconds": 13.469792244024575,
+      "measured_steps": 100,
+      "measured_tokens": 1638400,
+      "passed": true,
+      "peak_allocated_bytes": 6065908736,
+      "peak_reserved_bytes": 6299844608,
+      "tokens_per_second": 121635.13514670738,
+      "warmup_steps": 20
+    },
+    "timing_dense42m": {
+      "device_memory_bytes": 102005473280,
+      "measured_seconds": 5.643239772995003,
+      "measured_steps": 100,
+      "measured_tokens": 1638400,
+      "passed": true,
+      "peak_allocated_bytes": 6411176960,
+      "peak_reserved_bytes": 7157579776,
+      "tokens_per_second": 290329.6804506433,
+      "warmup_steps": 20
+    },
+    "timing_m67_hash": {
+      "device_memory_bytes": 102005473280,
+      "measured_seconds": 32.3747981810011,
+      "measured_steps": 100,
+      "measured_tokens": 1638400,
+      "passed": true,
+      "peak_allocated_bytes": 4018750464,
+      "peak_reserved_bytes": 4544528384,
+      "tokens_per_second": 50607.26528208854,
+      "warmup_steps": 20
+    }
+  },
+  "invalid_arms": {},
+  "pass": true,
+  "profile": "miyabi",
+  "seed": 0
+}

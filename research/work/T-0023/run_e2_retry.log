@@ -1,0 +1,87 @@
+=== / has 50G free 2026-11-29T23:33:41Z
+pid, used_gpu_memory [MiB]
+RUN-0101 ATT-0101-2 evidence at 014bb3e5a3cd, expected end 23:59 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== cpu_contracts ATT-0101-2 start 2026-11-29T23:34:10Z
+OBS-dd8bead6ed0639f4 applied; ATT-0101-2 [running/unknown/result:absent]
+{"arm": "cpu_contracts", "seconds": 1888.2085008621216}
+=== cpu_contracts ATT-0101-2 exit 0 2026-11-30T00:06:10Z
+OBS-c54a6b16ef3af5f3 applied; ATT-0101-2 [ended/success/result:absent]
+RUN-0102 ATT-0102-2 evidence at 014bb3e5a3cd, expected end 00:14 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== stock_adapter_cpu ATT-0102-2 start 2026-11-30T00:06:13Z
+OBS-08fe0dbf28ce6a28 applied; ATT-0102-2 [running/unknown/result:absent]
+{"arm": "stock_adapter_cpu", "seconds": 59.70363974571228}
+=== stock_adapter_cpu ATT-0102-2 exit 0 2026-11-30T00:07:19Z
+OBS-798df61d8691678a applied; ATT-0102-2 [ended/success/result:absent]
+RUN-0103 ATT-0103-1 evidence at 014bb3e5a3cd, expected end 00:11 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== grouping ATT-0103-1 start 2026-11-30T00:07:22Z
+OBS-05b1371ab60e7b3f applied; ATT-0103-1 [running/unknown/result:absent]
+{"arm": "grouping", "seconds": 18.290234804153442}
+=== grouping ATT-0103-1 exit 0 2026-11-30T00:07:46Z
+OBS-b68d8a9c254a3b93 applied; ATT-0103-1 [ended/success/result:absent]
+RUN-0104 ATT-0104-1 evidence at 014bb3e5a3cd, expected end 00:10 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== recipes ATT-0104-1 start 2026-11-30T00:07:51Z
+OBS-f75e861692ee4df7 applied; ATT-0104-1 [running/unknown/result:absent]
+{"arm": "recipes", "seconds": 13.190260887145996}
+=== recipes ATT-0104-1 exit 0 2026-11-30T00:08:10Z
+OBS-75d79f8ff9d8e03d applied; ATT-0104-1 [ended/success/result:absent]
+RUN-0105 ATT-0105-1 evidence at 014bb3e5a3cd, expected end 00:16 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== owner_w2 ATT-0105-1 start 2026-11-30T00:08:12Z
+OBS-ca19d848226f1ea4 applied; ATT-0105-1 [running/unknown/result:absent]
+{"arm": "owner_w2", "seconds": 315.57351517677307}
+=== owner_w2 ATT-0105-1 exit 0 2026-11-30T00:13:33Z
+OBS-cbedd5b40ea0fe83 applied; ATT-0105-1 [ended/success/result:absent]
+RUN-0106 ATT-0106-1 evidence at 014bb3e5a3cd, expected end 00:18 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== owner_resume_w2 ATT-0106-1 start 2026-11-30T00:13:36Z
+OBS-0b4b2889f39e86ac applied; ATT-0106-1 [running/unknown/result:absent]
+{"arm": "owner_resume_w2", "seconds": 174.2805998325348}
+=== owner_resume_w2 ATT-0106-1 exit 0 2026-11-30T00:16:37Z
+OBS-b272ff52c7f814f6 applied; ATT-0106-1 [ended/success/result:absent]
+RUN-0107 ATT-0107-1 evidence at 014bb3e5a3cd, expected end 00:20 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== routing_counts ATT-0107-1 start 2026-11-30T00:16:40Z
+OBS-d3d40dddcf934ccd applied; ATT-0107-1 [running/unknown/result:absent]
+{"arm": "routing_counts", "seconds": 75.62901568412781}
+=== routing_counts ATT-0107-1 exit 0 2026-11-30T00:18:05Z
+OBS-f72e216e159ecb93 applied; ATT-0107-1 [ended/success/result:absent]
+RUN-0108 ATT-0108-1 evidence at 014bb3e5a3cd, expected end 00:22 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== clipping ATT-0108-1 start 2026-11-30T00:18:13Z
+OBS-ae336e393398f032 applied; ATT-0108-1 [running/unknown/result:absent]
+{"arm": "clipping", "seconds": 12.656067132949829}
+=== clipping ATT-0108-1 exit 0 2026-11-30T00:18:31Z
+OBS-ba0fd15c6e561e96 applied; ATT-0108-1 [ended/success/result:absent]
+RUN-0109 ATT-0109-1 evidence at 014bb3e5a3cd, expected end 00:26 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== stock_adapter_l4 ATT-0109-1 start 2026-11-30T00:18:34Z
+OBS-013ec5677d31c37b applied; ATT-0109-1 [running/unknown/result:absent]
+{"arm": "stock_adapter_l4", "seconds": 225.48838305473328}
+=== stock_adapter_l4 ATT-0109-1 exit 0 2026-11-30T00:22:26Z
+OBS-d9da539805e89ee6 applied; ATT-0109-1 [ended/success/result:absent]
+RUN-0110 ATT-0110-1 evidence at 014bb3e5a3cd, expected end 00:37 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== l4_resume_dense_soap_det ATT-0110-1 start 2026-11-30T00:22:29Z
+OBS-1144d7d458d40ff8 applied; ATT-0110-1 [running/unknown/result:absent]
+{"arm": "l4_resume_dense_soap_det", "seconds": 796.3371419906616}
+=== l4_resume_dense_soap_det ATT-0110-1 exit 0 2026-11-30T00:35:53Z
+OBS-183182ad82c09024 applied; ATT-0110-1 [ended/success/result:absent]
+RUN-0111 ATT-0111-1 evidence at 014bb3e5a3cd, expected end 00:50 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== l4_resume_m67_hash_muon_det ATT-0111-1 start 2026-11-30T00:35:56Z
+OBS-ddb2bec2488e5eff applied; ATT-0111-1 [running/unknown/result:absent]
+{"arm": "l4_resume_m67_hash_muon_det", "seconds": 469.11183643341064}
+=== l4_resume_m67_hash_muon_det ATT-0111-1 exit 0 2026-11-30T00:43:53Z
+OBS-e34f17dfd184e56d applied; ATT-0111-1 [ended/success/result:absent]
+RUN-0112 ATT-0112-1 evidence at 014bb3e5a3cd, expected end 01:28 UTC. Nothing was started: start it with your own tool, then rl run record
+flag: [open-findings] evidence run at 014bb3e5a3cd: open RV-0026#F14 (method, medium), RV-0026#F15 (method, medium)
+=== l4_runs ATT-0112-1 start 2026-11-30T00:43:56Z
+OBS-f3b611ab6a905998 applied; ATT-0112-1 [running/unknown/result:absent]
+{"arm": "l4_runs", "seconds": 2098.5238194465637}
+=== l4_runs ATT-0112-1 exit 0 2026-11-30T01:19:04Z
+OBS-253fc8b76f34a5c4 applied; ATT-0112-1 [ended/success/result:absent]
+ALL ARMS DONE 2026-11-30T01:19:06Z

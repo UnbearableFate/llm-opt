@@ -1,0 +1,212 @@
+{
+ "determinism": {
+  "allow_tf32": false,
+  "cublas_workspace_config": null,
+  "cudnn_deterministic": false,
+  "deterministic_algorithms": false,
+  "float32_matmul_precision": "highest",
+  "requested": false
+ },
+ "ended_utc": "2026-11-29T11:22:07Z",
+ "exit_reason": "steps_reached",
+ "experiment_tag": "smoke-dense42m",
+ "final_checkpoint": "/home/yu/workspace/llm-opt-runs/20261129T112158-smoke-dense42m-6124655d-556e/checkpoints/step-000010",
+ "final_clock": {
+  "committed_main_tokens": 25484,
+  "consumed_tokens": 25484,
+  "cumulative_decay": 0.0005747563184693805,
+  "macro_steps": 0,
+  "param_version": 10,
+  "rejected_steps": 0,
+  "shadow_steps": 0,
+  "successful_steps": 10
+ },
+ "lr_horizon": {
+  "max_main_tokens": 100000,
+  "source": "protocol.target_main_tokens",
+  "target_main_tokens": 30000,
+  "truncated_by_cap": false
+ },
+ "matched_baseline": "smoke-dense42m",
+ "max_trials_note": "recorded, not enforced by the runtime",
+ "model": {
+  "name": "dense_42m",
+  "shared": {
+   "model.embed_tokens.weight": [
+    "lm_head.weight"
+   ]
+  },
+  "unique_parameters": 41689600
+ },
+ "platform": "L4",
+ "precision": {
+  "autocast": "torch.bfloat16",
+  "params": "torch.float32"
+ },
+ "provenance": {
+  "code": {
+   "commit": "93fbc3269c33afa4596e4dd413eb297606b3a10d",
+   "dirty": false
+  },
+  "env": {
+   "cpu": {
+    "arch": "x86_64",
+    "cores": {
+     "logical": 32,
+     "usable": 32
+    }
+   },
+   "emerging_optimizers": {
+    "commit": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "requested_revision": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "url": "https://github.com/NVIDIA-NeMo/Emerging-Optimizers",
+    "vcs": "git",
+    "version": "0.5.0"
+   },
+   "gpu": {
+    "devices": [
+     {
+      "compute_capability": "8.9",
+      "index": 0,
+      "name": "NVIDIA L4",
+      "total_memory_bytes": 23659151360
+     }
+    ],
+    "driver_version": "580.178.04"
+   },
+   "hostname": "fern02",
+   "memory_total_bytes": 270005800960,
+   "packages": {
+    "datasets": "5.2.0",
+    "tokenizers": "0.23.3",
+    "transformers": "5.24.1"
+   },
+   "python": "3.13.14",
+   "repo": {
+    "commit": "93fbc3269c33afa4596e4dd413eb297606b3a10d",
+    "dirty": false,
+    "root": "/home/yu/workspace/llm-opt-worktrees/T-0004",
+    "vendor_head": null
+   },
+   "schema_version": 1,
+   "torch": {
+    "cuda_available": true,
+    "cuda_version": "13.0",
+    "cudnn_version": 92000,
+    "distributed_backends": {
+     "gloo": true,
+     "mpi": false,
+     "nccl": true
+    },
+    "nccl_version": "2.29.7",
+    "version": "2.12.1+cu130"
+   },
+   "unavailable": {
+    "repo.vendor_head": "RuntimeError: /home/yu/workspace/llm-opt-worktrees/T-0004/vendor/muon-moe-routing is not a checked-out git work tree (submodule not initialised)"
+   }
+  },
+  "upstream": {
+   "emerging_optimizers": {
+    "commit": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "requested_revision": "78d0548380adb01fcb62455dff0586c5b7a4a32e",
+    "url": "https://github.com/NVIDIA-NeMo/Emerging-Optimizers",
+    "vcs": "git",
+    "version": "0.5.0"
+   },
+   "vendor_muon_moe_routing": null
+  }
+ },
+ "resumed_from": "/home/yu/workspace/llm-opt-runs/20261129T112150-smoke-dense42m-6124655d-283d/checkpoints/step-000005",
+ "run_id": "20261129T112158-smoke-dense42m-6124655d-556e",
+ "spec": {
+  "data": {
+   "global_batch_sequences": 16,
+   "global_target_tokens": null,
+   "kind": "synthetic",
+   "manifest": null,
+   "min_valid_fraction": 0.25,
+   "num_sequences": 1024,
+   "seed": null,
+   "sequence_length": 256
+  },
+  "experiment": {
+   "hypothesis": null,
+   "matched_baseline": "smoke-dense42m",
+   "recipe": null,
+   "seed": 0,
+   "stage": null,
+   "tag": "smoke-dense42m"
+  },
+  "methods": {},
+  "model": {
+   "name": "dense_42m",
+   "precision": "fp32_params_bf16_autocast"
+  },
+  "optimizer": {
+   "betas": [
+    0.9,
+    0.95
+   ],
+   "clip_norm": 1.0,
+   "clip_policy": "global",
+   "decay_rule": "ndim_lt_2",
+   "eps": 1e-08,
+   "lr": 0.001,
+   "min_lr_ratio": 0.1,
+   "name": "adamw",
+   "no_decay_names": [],
+   "warmup_fraction": 0.02,
+   "weight_decay": 0.1
+  },
+  "protocol": {
+   "checkpoint_every": null,
+   "final_checkpoint": true,
+   "log_every": 1,
+   "max_consecutive_rejections": 100,
+   "performance_profile": "minimal_required_telemetry",
+   "primary_endpoint": null,
+   "steps": 10,
+   "stop_rule": "steps_or_tokens",
+   "target_main_tokens": 30000
+  },
+  "resources": {
+   "max_gpu_hours": 0.25,
+   "max_gpus": 1,
+   "max_main_tokens": 100000,
+   "max_trials": 3,
+   "max_wall_hours": 0.25
+  },
+  "runtime": {
+   "accumulation_owner": "runner",
+   "autocast": "auto",
+   "backend": "single",
+   "deterministic": false,
+   "device": "cuda",
+   "find_unused_parameters": false,
+   "microbatch_size": 4,
+   "nonfinite_policy": "fail_run",
+   "parent_run": null,
+   "resume_mode": "resume",
+   "schedule_clock": "committed_main_tokens",
+   "timing": true,
+   "track_update_norm": true
+  }
+ },
+ "spec_digest": "6124655d201222006ff6874b949f37b3",
+ "spec_files": [
+  "/home/yu/workspace/llm-opt-worktrees/T-0004/src/physopt/configs/base/synthetic_adamw.yaml",
+  "/home/yu/workspace/llm-opt-worktrees/T-0004/src/physopt/configs/smoke_dense42m_l4.yaml"
+ ],
+ "started_utc": "2026-11-29T11:21:58Z",
+ "status": "finished",
+ "stop_after_steps": null,
+ "topology": {
+  "backend": null,
+  "device": "cuda:0",
+  "launcher": "single",
+  "local_rank": 0,
+  "rank": 0,
+  "world_size": 1
+ },
+ "world_size": 1
+}

@@ -1,0 +1,112 @@
+$ /home/yu/workspace/llm-opt-worktrees/T-0023/.venv/bin/python -m pytest -q -p no:cacheprovider tests/optim tests/moe tests/driver tests/e2 --junitxml=/home/yu/workspace/llm-opt-runs/e2-out-014bb3e/cpu_contracts/junit.xml
+...............................................F........................ [ 13%]
+............F........................................................... [ 26%]
+........................................................................ [ 39%]
+........................................................................ [ 52%]
+........................................................................ [ 65%]
+........................................................................ [ 78%]
+........................................................................ [ 91%]
+..............................................                           [100%]
+=================================== FAILURES ===================================
+__________ test_driver_runs_saves_and_resumes_with_owner_state[ddp-2] __________
+
+backend = 'ddp', world = 2
+tmp_path = PosixPath('/home/yu/workspace/llm-opt-runs/tmp-T-0023/pytest-of-yu/pytest-0/test_driver_runs_saves_and_res1')
+
+    @pytest.mark.parametrize("backend,world", [("single", 1), ("ddp", 2)])
+    def test_driver_runs_saves_and_resumes_with_owner_state(backend, world, tmp_path):
+>       out = run_ranks(
+            H.job_driver,
+            world,
+            config="smoke_tiny_muon_cpu.yaml",
+            root=str(tmp_path / f"runs-{world}"),
+            backend=backend,
+        )
+
+tests/optim/test_optim_integration.py:94: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fn = <function job_driver at 0x7d7ed255c680>, world = 2, spawn = None
+timeout = 600
+kwargs = {'config': 'smoke_tiny_muon_cpu.yaml', 'root': '/home/yu/workspace/llm-opt-runs/tmp-T-0023/pytest-of-yu/pytest-0/test_driver_runs_saves_and_res1/runs-2', 'backend': 'ddp'}
+
+    def run_ranks(
+        fn, world: int, *, spawn: bool | None = None, timeout: float = 600, **kwargs
+    ) -> list[Any]:
+        """Run ``fn(env, **kwargs)`` on ``world`` ranks; results ordered by rank. ``world == 1`` runs in
+        this process unless ``spawn=True`` (a fresh process, e.g. to resume)."""
+        if world == 1 and not spawn:
+            return [fn(DistEnv(), **kwargs)]
+        ctx = mp.get_context("spawn")
+        q = ctx.Queue()
+        results: dict[int, Any] = {}
+        with tempfile.TemporaryDirectory() as d:
+            procs = [
+                ctx.Process(
+                    target=_entry, args=(fn.__module__, fn.__name__, r, world, f"{d}/rdzv", kwargs, q)
+                )
+                for r in range(world)
+            ]
+            for p in procs:
+                p.start()
+            deadline = time.time() + timeout
+            try:
+                while len(results) < world:
+                    try:
+                        rank, status, payload = q.get(timeout=max(0.1, deadline - time.time()))
+                    except queue.Empty:
+                        raise TimeoutError(
+                            f"ranks {sorted(set(range(world)) - set(results))} timed out"
+                        ) from None
+                    if status == "err":
+>                       raise RuntimeError(f"rank {rank} failed:\n{payload}")
+E                       RuntimeError: rank 1 failed:
+E                       Traceback (most recent call last):
+E                         File "/home/yu/workspace/llm-opt-worktrees/T-0023/tests/optim/opt_helpers.py", line 203, in _entry
+E                           result = getattr(importlib.import_module(mod), fn_name)(env, **kwargs)
+E                         File "/home/yu/workspace/llm-opt-worktrees/T-0023/tests/optim/opt_helpers.py", line 680, in job_driver
+E                           cost = json.loads((second.run_dir / "cost.json").read_text())
+E                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/yu/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/pathlib/_local.py", line 546, in read_text
+E                           return PathBase.read_text(self, encoding, errors, newline)
+E                                  ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/yu/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/pathlib/_abc.py", line 632, in read_text
+E                           with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+E                                ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/yu/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/pathlib/_local.py", line 537, in open
+E                           return io.open(self, mode, buffering, encoding, errors, newline)
+E                                  ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                       FileNotFoundError: [Errno 2] No such file or directory: '/home/yu/workspace/llm-opt-runs/tmp-T-0023/pytest-of-yu/pytest-0/test_driver_runs_saves_and_res1/runs-2/20261129T233614-smoke-tiny-muon-cpu-57d0ba87-c82f/cost.json'
+
+tests/optim/opt_helpers.py:240: RuntimeError
+_______________ test_only_eo_adapter_imports_emerging_optimizers _______________
+
+    def test_only_eo_adapter_imports_emerging_optimizers():
+        offenders = []
+        for path in SRC.rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text())):
+                mods = []
+                if isinstance(node, ast.Import):
+                    mods = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    mods = [node.module]
+                if any(m.split(".")[0] == "emerging_optimizers" for m in mods):
+                    offenders.append(str(path.relative_to(SRC)))
+>       assert sorted(set(offenders)) == ["optim/eo_adapter.py"]
+E       AssertionError: assert ['experiments...o_adapter.py'] == ['optim/eo_adapter.py']
+E         
+E         At index 0 diff: 'experiments/e2_m2.py' != 'optim/eo_adapter.py'
+E         Left contains one more item: 'optim/eo_adapter.py'
+E         Use -v to get more diff
+
+tests/optim/test_optim_registry.py:39: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/torch/jit/_script.py:365: 14 warnings
+  /home/yu/workspace/llm-opt-worktrees/T-0023/.venv/lib/python3.13/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/optim/test_optim_integration.py::test_driver_runs_saves_and_resumes_with_owner_state[ddp-2]
+FAILED tests/optim/test_optim_registry.py::test_only_eo_adapter_imports_emerging_optimizers
+2 failed, 548 passed, 14 warnings in 1883.35s (0:31:23)

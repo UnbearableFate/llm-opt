@@ -1,0 +1,774 @@
+"""Fixed-token data build: scan pinned sources, dedup, group, split, tokenise, pack, write.
+
+The pipeline is a pure function of ``spec`` (revisions, file lists, filters, seeds, quotas) and
+the pinned source bytes; running it twice gives byte-identical outputs (checked by ``--check``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import os
+import platform
+import shutil
+import tempfile
+import time
+import uuid
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+import numpy as np
+
+from physopt.data import dedup
+from physopt.data.manifest import (
+    SCHEMA,
+    fingerprint,
+    save_manifest,
+    sha256_file,
+    validate_version,
+)
+from physopt.data.splits import (
+    DEV_BUCKETS,
+    DOMAIN_IDS,
+    N_BUCKETS,
+    SPLIT_CODES,
+    SPLIT_SALT,
+    TEST_BUCKETS,
+    TRAIN_BUCKETS,
+    is_probe_group,
+    split_of_group,
+)
+from physopt.data.tokenizer import TOKENIZER_FILES, Encoder, load_encoder
+
+DEFAULT_SEED = 20261129
+DEFAULT_SEQ_LENS = (1024, 2048)
+DEFAULT_TARGETS = {
+    "text": {"train": 25_000_000, "dev": 1_000_000, "test": 1_000_000, "probe": 128_000},
+    "code": {"train": 5_000_000, "dev": 1_000_000, "test": 1_000_000},
+}
+LOG = Callable[[str], None]
+
+
+class BuildError(RuntimeError):
+    pass
+
+
+class Provider(Protocol):
+    """Where documents come from (Hugging Face in production, in-memory in tests)."""
+
+    def tokenizer_dir(self, tok_spec: dict[str, Any]) -> Path: ...
+    def text_documents(self, ds_spec: dict[str, Any]) -> Iterable[str]: ...
+    def code_records(
+        self, ds_spec: dict[str, Any], entry: dict[str, Any]
+    ) -> Iterable[tuple[str, str, str, bool]]: ...
+
+
+# --- spec ---------------------------------------------------------------------------------------
+
+
+def make_spec(
+    *,
+    tokenizer: dict[str, Any],
+    text_dataset: dict[str, Any],
+    code_dataset: dict[str, Any],
+    targets: Mapping[str, Mapping[str, int]] | None = None,
+    seq_lens: Sequence[int] = DEFAULT_SEQ_LENS,
+    seed: int = DEFAULT_SEED,
+    text_filters: Mapping[str, int] | None = None,
+    code_filters: Mapping[str, int] | None = None,
+    near_dup: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble a complete spec. Revisions/checksums inside the dataset dicts are the caller's."""
+    return {
+        "seed": seed,
+        "seq_lens": list(seq_lens),
+        "targets": {d: dict(v) for d, v in (targets or DEFAULT_TARGETS).items()},
+        "quota_rule": (
+            "every split: tokens >= target + max(seq_lens), so that floor((tokens-1)/L)*L >= target "
+            "predicted positions for every L in seq_lens (tokens include one EOS per document)"
+        ),
+        "split": {
+            "formula": "int(sha256((group_id + salt).encode()).hexdigest(), 16) % buckets",
+            "salt": SPLIT_SALT,
+            "buckets": N_BUCKETS,
+            "dev": list(DEV_BUCKETS),
+            "test": list(TEST_BUCKETS),
+            "train": list(TRAIN_BUCKETS),
+            "grouping_before_split": True,
+        },
+        "probe": {
+            "domain": "text",
+            "rule": "1% of training groups by sha256(group_id|probe-v1|seed) % 100 == 0 are held "
+            "out of training; the probe set takes them in source order until its quota is met",
+        },
+        "packing": {
+            "dtype": "uint16",
+            "eos_after_each_document": True,
+            "doc_order": "seeded permutation (PCG64, SeedSequence([seed, domain_id, split_code]))",
+            "sequence": "tokens[i*L : i*L+L+1]; input_ids=w[:-1], targets=w[1:], loss_mask=1; "
+            "unused tail dropped",
+        },
+        "tokenizer": tokenizer,
+        "domains": {
+            "text": {
+                "domain_id": DOMAIN_IDS["text"],
+                "dataset": text_dataset,
+                "normalize": "unicode NFC, strip leading/trailing whitespace",
+                "group_id": "sha256 of the normalised content (hex)",
+                "exact_dedup": "by group_id (normalised content sha256), keep first in source order",
+                "filters": dict(text_filters or {"min_chars": 200, "max_chars": 100_000}),
+            },
+            "code": {
+                "domain_id": DOMAIN_IDS["code"],
+                "dataset": code_dataset,
+                "normalize": "none (content kept byte-exact)",
+                "group_id": "repo_name; repositories owning near-duplicate files are united "
+                "(union-find, group_id = smallest repo_name of the component)",
+                "exact_dedup": "sha256(content) over all files of all repositories, keep first "
+                "in (file, row) order",
+                "filters": dict(
+                    code_filters
+                    or {"min_chars": 100, "max_chars": 100_000, "drop_autogenerated": 1}
+                ),
+                "near_dup": dict(
+                    near_dup
+                    or {
+                        "method": "datasketch MinHash + MinHashLSH propose candidate pairs",
+                        "scheme": dedup.MINHASH_SCHEME,
+                        "num_perm": 128,
+                        "lsh_bands": 32,
+                        "lsh_rows": 4,
+                        "shingle_tokens": 5,
+                        "token_regex": dedup.TOKEN_RE.pattern,
+                        "jaccard": 0.85,
+                        "hash_seed": 1,
+                        "confirm": "exact Jaccard of the 5-gram shingle sets (blake2b-64 hashes) "
+                        ">= jaccard decides every union",
+                        "audit": "before publication every pair of selected documents is compared "
+                        "exactly (size-filtered, complete); a qualifying pair in different groups "
+                        "unites them and selection is redone until none is left",
+                        "effect": "unites repositories; no file is removed",
+                    }
+                ),
+            },
+        },
+    }
+
+
+# --- candidate generation -----------------------------------------------------------------------
+
+
+@dataclass
+class Cand:
+    ordinal: int
+    group_id: str
+    split: str
+    text: str
+
+
+@dataclass
+class Sel:
+    ordinal: int
+    group_id: str
+    ids: np.ndarray  # uint16, no EOS
+
+
+def quotas_for(spec: dict[str, Any], domain: str) -> dict[str, int]:
+    reserve = max(spec["seq_lens"])
+    return {s: v + reserve for s, v in spec["targets"][domain].items()}
+
+
+def select_docs(
+    cands: Iterable[Cand],
+    quotas: Mapping[str, int],
+    encode: Callable[[Sequence[Cand]], list[np.ndarray]],
+    max_pending: int = 4096,
+) -> tuple[dict[str, list[Sel]], bool]:
+    """Take, per split, the first documents (in arrival order) until its token quota is met.
+
+    Chunked tokenisation is only a speed device: the result equals a sequential scan. Returns the
+    selections and whether every quota was met. Stops consuming ``cands`` as soon as it is.
+    """
+    selected: dict[str, list[Sel]] = {s: [] for s in quotas}
+    tokens = dict.fromkeys(quotas, 0)
+    pending: dict[str, list[Cand]] = {s: [] for s in quotas}
+    pending_chars = dict.fromkeys(quotas, 0)
+
+    def full(s: str) -> bool:
+        return tokens[s] >= quotas[s]
+
+    def flush(s: str) -> None:
+        batch, pending[s], pending_chars[s] = pending[s], [], 0
+        if not batch or full(s):
+            return
+        for c, ids in zip(batch, encode(batch), strict=True):
+            if full(s):
+                break
+            selected[s].append(Sel(c.ordinal, c.group_id, ids))
+            tokens[s] += int(ids.size) + 1  # +1: EOS appended by the packer
+
+    for c in cands:
+        s = c.split
+        if s not in quotas or full(s):
+            continue
+        pending[s].append(c)
+        pending_chars[s] += len(c.text)
+        # flush when the pending text could plausibly fill the remaining quota (>= 1 token per
+        # 3 chars is a trigger heuristic only; correctness never depends on it)
+        if len(pending[s]) >= max_pending or tokens[s] + pending_chars[s] // 3 >= quotas[s]:
+            flush(s)
+            if all(full(x) for x in quotas):
+                return selected, True
+    for s in quotas:
+        flush(s)
+    return selected, all(full(x) for x in quotas)
+
+
+def text_candidates(
+    texts: Iterable[str], spec: dict[str, Any], stats: dict[str, int]
+) -> Iterator[Cand]:
+    f = spec["domains"]["text"]["filters"]
+    seed = spec["seed"]
+    seen: set[str] = set()
+    for ordinal, raw in enumerate(texts):
+        stats["scanned"] += 1
+        t = dedup.normalize_text(raw)
+        if not dedup.is_valid_utf8(t):
+            stats["dropped_invalid_utf8"] += 1
+            continue
+        if not f["min_chars"] <= len(t) <= f["max_chars"]:
+            stats["dropped_length"] += 1
+            continue
+        h = dedup.content_hash(t)
+        if h in seen:
+            stats["dropped_exact_dup"] += 1
+            continue
+        seen.add(h)
+        split = split_of_group(h)
+        if split == "train" and is_probe_group(h, seed):
+            split = "probe"
+        stats["kept"] += 1
+        yield Cand(ordinal, h, split, t)
+
+
+# --- per-domain builds --------------------------------------------------------------------------
+
+
+def build_text(
+    spec: dict[str, Any], provider: Provider, encoder: Encoder, log: LOG
+) -> tuple[dict[str, list[Sel]], dict[str, Any]]:
+    stats = {
+        "scanned": 0,
+        "dropped_invalid_utf8": 0,
+        "dropped_length": 0,
+        "dropped_exact_dup": 0,
+        "kept": 0,
+    }
+    quotas = quotas_for(spec, "text")
+    cands = text_candidates(
+        provider.text_documents(spec["domains"]["text"]["dataset"]), spec, stats
+    )
+    selected, complete = select_docs(
+        cands, quotas, lambda cs: encoder.encode_batch([c.text for c in cs])
+    )
+    if not complete:
+        raise BuildError(f"text source exhausted before quotas were met: {quotas}")
+    log(f"text: scanned {stats['scanned']} docs, kept {stats['kept']}")
+    return selected, {
+        **stats,
+        "files_used": [e["name"] for e in spec["domains"]["text"]["dataset"]["files"]],
+    }
+
+
+def build_code(
+    spec: dict[str, Any], provider: Provider, encoder: Encoder, log: LOG, procs: int
+) -> tuple[dict[str, list[Sel]], dict[str, Any]]:
+    dom = spec["domains"]["code"]
+    ds = dom["dataset"]
+    f = dom["filters"]
+    nd = dom["near_dup"]
+    quotas = quotas_for(spec, "code")
+    stats = {
+        "scanned": 0,
+        "dropped_invalid_utf8": 0,
+        "dropped_autogenerated": 0,
+        "dropped_length": 0,
+        "dropped_exact_dup": 0,
+        "kept": 0,
+        "near_dup_pairs": 0,
+        "audit_rounds": 0,
+        "audit_pairs_found": 0,
+        "audit_unions": 0,
+    }
+    seen: set[str] = set()
+    docs: list[tuple[int, str, str]] = []  # (ordinal, repo, content) in fixed order
+    index = dedup.NearDupIndex(
+        nd["jaccard"], nd["num_perm"], nd["hash_seed"], nd["lsh_bands"], nd["lsh_rows"]
+    )
+    uf = dedup.UnionFind()
+    repo_of: dict[int, str] = {}
+    cache: dict[int, np.ndarray] = {}
+
+    def encode(cs: Sequence[Cand]) -> list[np.ndarray]:
+        miss = [c for c in cs if c.ordinal not in cache]
+        if miss:
+            for c, ids in zip(miss, encoder.encode_batch([c.text for c in miss]), strict=True):
+                cache[c.ordinal] = ids
+        return [cache[c.ordinal] for c in cs]
+
+    def select() -> tuple[dict[str, list[Sel]], bool]:
+        # Groups (hence splits) can change whenever a union is added, so selection is recomputed
+        # from scratch over everything scanned so far; tokenisation is cached by ordinal.
+        cands = (Cand(o, uf.find(r), split_of_group(uf.find(r)), c) for o, r, c in docs)
+        return select_docs(cands, quotas, encode)
+
+    ordinal = 0
+    files_used: list[str] = []
+    selected: dict[str, list[Sel]] = {}
+    complete = False
+    for entry in ds["files"]:
+        new: list[tuple[int, str, str]] = []
+        for repo, _path, content, autogen in provider.code_records(ds, entry):
+            ordinal += 1
+            stats["scanned"] += 1
+            if not dedup.is_valid_utf8(content) or not dedup.is_valid_utf8(repo):
+                stats["dropped_invalid_utf8"] += 1
+            elif f.get("drop_autogenerated") and autogen:
+                stats["dropped_autogenerated"] += 1
+            elif not f["min_chars"] <= len(content) <= f["max_chars"]:
+                stats["dropped_length"] += 1
+            else:
+                h = dedup.content_hash(content)
+                if h in seen:
+                    stats["dropped_exact_dup"] += 1
+                    continue
+                seen.add(h)
+                stats["kept"] += 1
+                new.append((ordinal, repo, content))
+        files_used.append(entry["name"])
+        t0 = time.time()
+        prints = dedup.doc_prints(
+            [c for _, _, c in new], nd["num_perm"], nd["shingle_tokens"], nd["hash_seed"], procs
+        )
+        for (o, repo, _), pr in zip(new, prints, strict=True):
+            uf.find(repo)
+            for other in index.add(o, pr):
+                stats["near_dup_pairs"] += 1
+                uf.union(repo, repo_of[other])
+            repo_of[o] = repo
+        docs.extend(new)
+        log(
+            f"code: {entry['name']}: {len(new)} kept files, minhash+union {time.time() - t0:.1f}s, "
+            f"{stats['near_dup_pairs']} near-dup pairs so far"
+        )
+        # Audit before publishing: every pair of *selected* documents is compared exactly; a pair
+        # with Jaccard >= threshold whose repositories are in different groups (so possibly in
+        # different splits) unites them, and selection is redone until no such pair is left.
+        while True:
+            selected, complete = select()
+            if not complete:
+                break
+            stats["audit_rounds"] += 1
+            chosen = {d.ordinal for v in selected.values() for d in v}
+            pairs = dedup.audit_pairs({o: index.shingles_of(o) for o in chosen}, nd["jaccard"])
+            stats["audit_pairs_found"] += len(pairs)
+            united = 0
+            for a, b in pairs:
+                if uf.find(repo_of[a]) != uf.find(repo_of[b]):
+                    uf.union(repo_of[a], repo_of[b])
+                    united += 1
+            stats["audit_unions"] += united
+            if not united:
+                break
+            log(f"code: audit united {united} group pair(s); reselecting")
+        if complete:
+            break
+    if not complete:
+        raise BuildError(
+            f"code source files exhausted before quotas were met ({quotas}); "
+            "add fixed source files to the spec"
+        )
+    repos = {r for _, r, _ in docs}
+    groups = {uf.find(r) for r in repos}
+    stats.update(
+        n_repos=len(repos),
+        n_groups=len(groups),
+        n_repos_merged_by_near_dup=len(repos) - len(groups),
+        files_used=files_used,
+    )
+    return selected, stats
+
+
+# --- packing / writing --------------------------------------------------------------------------
+
+
+@dataclass
+class Packed:
+    tokens: np.ndarray  # uint16 flat, EOS after every document
+    offsets: np.ndarray  # int64 [n_docs + 1], start of each doc in ``tokens``
+    group_idx: np.ndarray  # int32 [n_docs] into ``groups``
+    src_ordinal: np.ndarray  # int64 [n_docs] position of the doc in the scan order
+    groups: list[str]
+
+
+def pack(selected: Sequence[Sel], seed: int, domain_id: int, split: str, eos_id: int) -> Packed:
+    rng = np.random.Generator(
+        np.random.PCG64(np.random.SeedSequence([seed, domain_id, SPLIT_CODES[split]]))
+    )
+    order = rng.permutation(len(selected))
+    docs = [selected[i] for i in order]
+    groups = sorted({d.group_id for d in docs})
+    gidx = {g: i for i, g in enumerate(groups)}
+    lengths = np.array([d.ids.size + 1 for d in docs], dtype=np.int64)
+    offsets = np.zeros(len(docs) + 1, dtype=np.int64)
+    np.cumsum(lengths, out=offsets[1:])
+    tokens = np.empty(int(offsets[-1]), dtype=np.uint16)
+    for d, start, n in zip(docs, offsets[:-1], lengths, strict=True):
+        tokens[start : start + n - 1] = d.ids
+        tokens[start + n - 1] = eos_id
+    return Packed(
+        tokens=tokens,
+        offsets=offsets,
+        group_idx=np.array([gidx[d.group_id] for d in docs], dtype=np.int32),
+        src_ordinal=np.array([d.ordinal for d in docs], dtype=np.int64),
+        groups=groups,
+    )
+
+
+ARRAY_PARTS = ("tokens", "offsets", "group_idx", "src_ordinal")
+
+
+def split_paths(domain: str, split: str) -> dict[str, str]:
+    base = f"{domain}/{split}"
+    return {**{p: f"{base}.{p}.npy" for p in ARRAY_PARTS}, "groups": f"{base}.groups.json"}
+
+
+def write_split(
+    out_dir: Path, domain: str, split: str, packed: Packed
+) -> dict[str, dict[str, Any]]:
+    import json
+
+    paths = split_paths(domain, split)
+    (out_dir / domain).mkdir(parents=True, exist_ok=True)
+    for part in ARRAY_PARTS:
+        np.save(out_dir / paths[part], getattr(packed, part), allow_pickle=False)
+    (out_dir / paths["groups"]).write_text(
+        json.dumps(packed.groups, ensure_ascii=False, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    return {
+        part: {
+            "path": rel,
+            "bytes": (out_dir / rel).stat().st_size,
+            "sha256": sha256_file(out_dir / rel),
+        }
+        for part, rel in paths.items()
+    }
+
+
+def sequence_counts(n_tokens: int, seq_lens: Sequence[int]) -> dict[str, dict[str, int]]:
+    out = {}
+    for L in seq_lens:
+        n_seq = max(0, (n_tokens - 1) // L)
+        out[str(L)] = {
+            "n_sequences": n_seq,
+            "predict_tokens": n_seq * L,
+            "tail_tokens_dropped": max(0, n_tokens - 1) - n_seq * L,
+        }
+    return out
+
+
+# --- orchestration ------------------------------------------------------------------------------
+
+
+class OutputMismatch(BuildError):
+    """A rebuild from a recorded manifest produced different output bytes; nothing was replaced."""
+
+    def __init__(self, diffs: list[str]):
+        super().__init__(
+            f"rebuilt outputs differ from the recorded manifest in {len(diffs)} file(s)"
+        )
+        self.diffs = diffs
+
+
+@contextlib.contextmanager
+def _version_lock(out_root: Path, version: str) -> Iterator[None]:
+    """One build of a version at a time (advisory flock; skipped where the filesystem has none)."""
+    with open(out_root / f".{version}.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise BuildError(f"another build of version {version!r} is running") from e
+        except OSError:
+            pass  # no locking on this filesystem: staging is still private per build
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _check_manifest_target(path: Path) -> None:
+    """Fail early (before any work) if the external manifest cannot be replaced."""
+    if path.exists() and not os.access(path, os.W_OK):
+        raise PermissionError(f"manifest {path} is not writable")
+    anchor = path.parent
+    while not anchor.exists() and anchor != anchor.parent:
+        anchor = anchor.parent  # directories that do not exist yet are created by save_manifest
+    if not os.access(anchor, os.W_OK):
+        raise PermissionError(f"directory {anchor} is not writable")
+
+
+def _publish(
+    staging: Path,
+    final_dir: Path,
+    force: bool,
+    manifest_path: Path | None = None,
+    manifest: dict[str, Any] | None = None,
+) -> None:
+    """Install ``staging`` as ``final_dir`` and, together with it, the external manifest.
+
+    Order: (1) stage the manifest next to its target, (2) swap the directory in with the previous
+    one set aside, (3) atomically replace the manifest, (4) drop the old directory. A failure in
+    (2) or (3) rolls back to the previous directory and manifest, so the data directory and the
+    manifest that describes it never end up out of step.
+    """
+    tmp_manifest = None
+    old = None
+    try:
+        if manifest_path is not None:
+            assert manifest is not None
+            tmp_manifest = manifest_path.with_name(
+                f".{manifest_path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+            )
+            save_manifest(manifest, tmp_manifest)  # nothing is published yet if this fails
+        if final_dir.exists():
+            if not force:  # re-checked here, under the lock, at the moment of publication
+                raise BuildError(f"{final_dir} exists; pass --force to replace it")
+            old = final_dir.with_name(f".{final_dir.name}.old-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+            final_dir.rename(old)
+        try:
+            staging.rename(final_dir)
+        except BaseException:
+            if old is not None:
+                old.rename(final_dir)
+            raise
+        if tmp_manifest is not None:
+            try:
+                os.replace(tmp_manifest, manifest_path)
+            except BaseException:
+                final_dir.rename(staging)  # the caller removes the staged copy
+                if old is not None:
+                    old.rename(final_dir)
+                raise
+        if old is not None:
+            shutil.rmtree(old, ignore_errors=True)
+    finally:
+        if tmp_manifest is not None and tmp_manifest.exists():
+            tmp_manifest.unlink()
+
+
+def build(
+    spec: dict[str, Any],
+    *,
+    version: str,
+    out_root: Path,
+    provider: Provider,
+    encoder: Encoder | None = None,
+    procs: int | None = None,
+    force: bool = False,
+    expect: dict[str, Any] | None = None,
+    manifest_path: Path | None = None,
+    log: LOG = print,
+) -> dict[str, Any]:
+    """Run the full pipeline and install it as ``out_root/version``; return the manifest.
+
+    Everything is staged in a private directory and installed only at the end. With ``expect`` (a
+    recorded manifest) the staged outputs must have identical checksums, otherwise
+    :class:`OutputMismatch` is raised and the installed version is left untouched. With
+    ``manifest_path`` the manifest file is written as part of the same installation: either both
+    the data directory and the manifest are replaced or neither is.
+    """
+    validate_version(version)
+    out_root = Path(out_root)
+    final_dir = out_root / version
+    if final_dir.exists() and not force:
+        raise BuildError(f"{final_dir} exists; pass --force to rebuild it")
+    if manifest_path is not None:
+        manifest_path = Path(manifest_path)
+        _check_manifest_target(manifest_path)
+    out_root.mkdir(parents=True, exist_ok=True)
+    with _version_lock(out_root, version):
+        staging = Path(tempfile.mkdtemp(prefix=f".{version}.staging-", dir=out_root))
+        try:
+            manifest = _build_into(
+                staging,
+                spec,
+                version=version,
+                provider=provider,
+                encoder=encoder,
+                procs=procs,
+                log=log,
+            )
+            if expect is not None:
+                diffs = compare_outputs(expect, manifest)
+                if diffs:
+                    raise OutputMismatch(diffs)
+            _publish(staging, final_dir, force, manifest_path, manifest)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)  # no-op once renamed into place
+    return manifest
+
+
+def _build_into(
+    staging: Path,
+    spec: dict[str, Any],
+    *,
+    version: str,
+    provider: Provider,
+    encoder: Encoder | None,
+    procs: int | None,
+    log: LOG,
+) -> dict[str, Any]:
+    t_start = time.time()
+    procs = procs or min(32, os.cpu_count() or 1)
+    tok_dir = provider.tokenizer_dir(spec["tokenizer"])
+    (staging / "tokenizer").mkdir()
+    tok_files = {}
+    for name in TOKENIZER_FILES:
+        shutil.copyfile(Path(tok_dir) / name, staging / "tokenizer" / name)
+        tok_files[name] = {
+            "path": f"tokenizer/{name}",
+            "bytes": (staging / "tokenizer" / name).stat().st_size,
+            "sha256": sha256_file(staging / "tokenizer" / name),
+        }
+    if encoder is None:
+        encoder = load_encoder(staging / "tokenizer")
+    eos_id = encoder.eos_id
+    tok_spec = spec["tokenizer"]
+    if (
+        eos_id != tok_spec["eos_id"]
+        or getattr(encoder, "vocab_size", tok_spec["vocab_size"]) != tok_spec["vocab_size"]
+    ):
+        raise BuildError("tokenizer does not match spec['tokenizer'] (vocab size / EOS id)")
+
+    result: dict[str, Any] = {"tokenizer_files": tok_files, "domains": {}}
+    timings = {}
+    for domain in spec["domains"]:
+        t0 = time.time()
+        if domain == "text":
+            selected, scan = build_text(spec, provider, encoder, log)
+        elif domain == "code":
+            selected, scan = build_code(spec, provider, encoder, log, procs)
+        else:
+            raise BuildError(f"unknown domain {domain!r}")
+        quotas = quotas_for(spec, domain)
+        splits = {}
+        for split in quotas:
+            packed = pack(selected[split], spec["seed"], DOMAIN_IDS[domain], split, eos_id)
+            n_tokens = int(packed.tokens.size)
+            splits[split] = {
+                "n_docs": len(packed.group_idx),
+                "n_groups": len(packed.groups),
+                "n_tokens": n_tokens,
+                "quota_tokens": quotas[split],
+                "sequences": sequence_counts(n_tokens, spec["seq_lens"]),
+                "files": write_split(staging, domain, split, packed),
+            }
+            log(f"{domain}/{split}: {len(packed.group_idx)} docs, {n_tokens} tokens")
+        result["domains"][domain] = {"scan": scan, "splits": splits}
+        timings[domain] = round(time.time() - t0, 1)
+
+    # shrink the recorded source file lists to the files actually consumed
+    spec = _with_used_files(spec, result)
+    manifest: dict[str, Any] = {
+        "schema": SCHEMA,
+        "version": version,
+        "spec": spec,
+        "result": result,
+    }
+    manifest["build_info"] = {
+        "seconds_total": round(time.time() - t_start, 1),
+        "seconds_by_domain": timings,
+        "disk_bytes": sum(p.stat().st_size for p in staging.rglob("*") if p.is_file()),
+        "host": platform.node(),
+        "procs": procs,
+        "fingerprint": fingerprint(manifest),
+    }
+    save_manifest(manifest, staging / "manifest.json")
+    return manifest
+
+
+def _with_used_files(spec: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    import copy
+
+    spec = copy.deepcopy(spec)
+    for domain, d in result["domains"].items():
+        used = d["scan"]["files_used"]
+        ds = spec["domains"][domain]["dataset"]
+        ds["files"] = [e for e in ds["files"] if e["name"] in used]
+    return spec
+
+
+def compare_outputs(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
+    """Differences between the output checksums of two manifests (empty list = identical)."""
+
+    def flat(m: dict[str, Any]) -> dict[str, str]:
+        out = {}
+        for domain, d in m["result"]["domains"].items():
+            for split, s in d["splits"].items():
+                for part, rec in s["files"].items():
+                    out[f"{domain}/{split}/{part}"] = rec["sha256"]
+        for name, rec in m["result"]["tokenizer_files"].items():
+            out[f"tokenizer/{name}"] = rec["sha256"]
+        return out
+
+    fa, fb = flat(a), flat(b)
+    return sorted(k for k in fa.keys() | fb.keys() if fa.get(k) != fb.get(k))
+
+
+def resolve_default_spec(
+    provider: Any,
+    *,
+    targets: Mapping[str, Mapping[str, int]] | None = None,
+    seq_lens: Sequence[int] = DEFAULT_SEQ_LENS,
+    seed: int = DEFAULT_SEED,
+) -> dict[str, Any]:
+    """Pin today's Hub commit SHAs and file checksums into a fresh v1 spec (needs network)."""
+    from physopt.data import sources as S
+
+    tok_rev = provider.resolve_revision(S.TOKENIZER_REPO, "model")
+    text_rev = provider.resolve_revision(S.TEXT_REPO, "dataset")
+    code_rev = provider.resolve_revision(S.CODE_REPO, "dataset")
+    tok_entries = S.file_entries(provider, S.TOKENIZER_REPO, "model", tok_rev, TOKENIZER_FILES)
+    tokenizer = {
+        "repo": S.TOKENIZER_REPO,
+        "revision": tok_rev,
+        "files": {e["name"]: {"bytes": e["bytes"], "sha256": e["sha256"]} for e in tok_entries},
+        "vocab_size": 32000,
+        "unk_id": 0,
+        "bos_id": 1,
+        "eos_id": 2,
+        "bos_added": False,
+        "control_tokens_in_text": "tokenised as ordinary text (added-token table dropped in memory)",
+    }
+    text_ds = {
+        "repo": S.TEXT_REPO,
+        "revision": text_rev,
+        "files": S.file_entries(provider, S.TEXT_REPO, "dataset", text_rev, S.TEXT_FILES),
+    }
+    code_ds = {
+        "repo": S.CODE_REPO,
+        "revision": code_rev,
+        "files": S.file_entries(provider, S.CODE_REPO, "dataset", code_rev, S.CODE_CANDIDATE_FILES),
+    }
+    return make_spec(
+        tokenizer=tokenizer,
+        text_dataset=text_ds,
+        code_dataset=code_ds,
+        targets=targets,
+        seq_lens=seq_lens,
+        seed=seed,
+    )

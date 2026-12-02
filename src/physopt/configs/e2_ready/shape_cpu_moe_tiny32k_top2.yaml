@@ -1,0 +1,26 @@
+# CPU test shape: tiny MoE (4 layers, hidden 64, 8 experts top-2) with the 32k vocabulary, learned top-2 routing
+# (auxiliary loss microbatch-local: aux_microbatch_size == runtime.microbatch_size).
+model:
+  name: moe_tiny32k
+  precision: fp32
+  routing_policy: learned_top2
+  aux_loss_coef: 0.01
+  z_loss_coef: 0.001
+  aux_microbatch_size: 2
+data:
+  sequence_length: 128
+  global_batch_sequences: 8  # 1,024 target tokens per update
+runtime:
+  device: cpu
+  microbatch_size: 2
+  autocast: none
+  find_unused_parameters: true  # the routing graph is not static
+protocol:
+  steps: 4
+  target_main_tokens: 4096
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.25
+  max_gpu_hours: 0.25
+  max_main_tokens: 4096
+  max_trials: 3

@@ -1,0 +1,43 @@
+# Base layer: synthetic data, AdamW, runner-owned accumulation. Every limit below is a smoke-test
+# value; experiments override all of resources.* explicitly (REQUIRED is not an acceptable value).
+experiment:
+  seed: 0
+  tag: synthetic
+model:
+  name: tiny
+  precision: fp32_params_bf16_autocast
+data:
+  kind: synthetic
+  sequence_length: 32
+  global_batch_sequences: 8
+  num_sequences: 512
+optimizer:
+  name: adamw
+  lr: 0.003
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.1
+  decay_rule: ndim_lt_2
+  warmup_fraction: 0.02
+  min_lr_ratio: 0.1
+  clip_policy: global
+  clip_norm: 1.0
+runtime:
+  device: auto
+  backend: single
+  microbatch_size: 2
+  nonfinite_policy: fail_run
+  accumulation_owner: runner
+  schedule_clock: committed_main_tokens
+  resume_mode: resume
+protocol:
+  steps: 8
+  target_main_tokens: 2000  # LR horizon: always explicit, never derived from resources.*
+  final_checkpoint: true
+  log_every: 1
+resources:
+  max_gpus: 1
+  max_wall_hours: 0.25
+  max_gpu_hours: 0.25
+  max_main_tokens: 100000
+  max_trials: 3

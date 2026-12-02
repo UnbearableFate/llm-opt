@@ -1,0 +1,824 @@
+{
+ "arms": [
+  "clipping",
+  "cpu_contracts",
+  "expert_refresh_cpu",
+  "grouping",
+  "l4_resume_dense_soap_det",
+  "l4_resume_m67_hash_muon_det",
+  "l4_runs",
+  "owner_resume_w2",
+  "owner_w2",
+  "recipes",
+  "routing_counts",
+  "stock_adapter_cpu",
+  "stock_adapter_l4"
+ ],
+ "criteria": {
+  "C0_one_clean_commit": {
+   "arms": [
+    "clipping",
+    "cpu_contracts",
+    "expert_refresh_cpu",
+    "grouping",
+    "l4_resume_dense_soap_det",
+    "l4_resume_m67_hash_muon_det",
+    "l4_runs",
+    "owner_resume_w2",
+    "owner_w2",
+    "recipes",
+    "routing_counts",
+    "stock_adapter_cpu",
+    "stock_adapter_l4"
+   ],
+   "pass": true,
+   "shas": [
+    "37ed04e11283fa2ea08d313bda927c35053d1b4d"
+   ]
+  },
+  "C10_l4_runs": {
+   "pass": true,
+   "runs": {
+    "dense110m_adamw_torch": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true
+    },
+    "dense110m_muon_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true
+    },
+    "dense110m_soap_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true,
+     "soap_refresh_events": true
+    },
+    "dense42m_adamw_torch": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true
+    },
+    "dense42m_muon_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true
+    },
+    "dense42m_soap_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true,
+     "soap_refresh_events": true
+    },
+    "m67_hash_adamw_torch": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "routing_telemetry_every_step": true,
+     "run_is_the_planned_one": true
+    },
+    "m67_hash_muon_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "routing_telemetry_every_step": true,
+     "run_is_the_planned_one": true
+    },
+    "m67_hash_soap_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "routing_telemetry_every_step": true,
+     "run_is_the_planned_one": true,
+     "soap_refresh_events": true
+    },
+    "m67_top2_adamw_torch": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "routing_telemetry_every_step": true,
+     "run_is_the_planned_one": true
+    },
+    "m67_top2_muon_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "routing_telemetry_every_step": true,
+     "run_is_the_planned_one": true
+    },
+    "m67_top2_soap_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "routing_telemetry_every_step": true,
+     "run_is_the_planned_one": true,
+     "soap_refresh_events": true
+    },
+    "ref_kaggle_t4_adamw": {
+     "bias_updated_every_successful_step": true,
+     "clip_metrics_every_step": true,
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true
+    },
+    "ref_kaggle_t4_muon_eo_stock": {
+     "bias_updated_every_successful_step": true,
+     "clip_metrics_every_step": true,
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "run_is_the_planned_one": true
+    }
+   }
+  },
+  "C11_expert_refresh_rule": {
+   "layers_from_size_table": true,
+   "pass": true,
+   "variants_complete": true,
+   "w1_mb2/count_check_every_step": true,
+   "w1_mb2/counter_follows_tokens": true,
+   "w1_mb2/evidence_pack": true,
+   "w1_mb2/final_checkpoint_finite": true,
+   "w1_mb2/idle_and_active_seen": true,
+   "w1_mb2/topology_as_planned": true,
+   "w2_mb2/count_check_every_step": true,
+   "w2_mb2/counter_follows_tokens": true,
+   "w2_mb2/evidence_pack": true,
+   "w2_mb2/final_checkpoint_finite": true,
+   "w2_mb2/idle_and_active_seen": true,
+   "w2_mb2/topology_as_planned": true
+  },
+  "C1_contract_tests": {
+   "collected": {
+    "n": 608,
+    "required_present": {
+     "tests/optim/test_optim_integration.py::test_driver_runs_saves_and_resumes_with_owner_state[ddp-2]": true,
+     "tests/optim/test_optim_registry.py::test_only_eo_adapter_imports_emerging_optimizers": true
+    }
+   },
+   "errors": 0,
+   "expected_tests": 608,
+   "failures": 0,
+   "pass": true,
+   "returncode": 0,
+   "skipped": 0,
+   "tests": 608
+  },
+  "C2_stock_equals_adapter": {
+   "pass": true,
+   "stock_adapter_cpu": {
+    "_complete": true,
+    "adamw_torch": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "kl_shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "kl_soap_v3_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "muon_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "soap_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    }
+   },
+   "stock_adapter_l4": {
+    "_complete": true,
+    "adamw_torch": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "kl_shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "kl_soap_v3_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "muon_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    },
+    "soap_eo_stock": {
+     "all_steps_accepted": true,
+     "case_is_the_planned_one": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true,
+     "stock_class_upstream": true
+    }
+   }
+  },
+  "C3_unique_grouping": {
+   "cases": {
+    "dense_110m/adamw_torch": true,
+    "dense_110m/muon_eo_stock": true,
+    "dense_110m/shampoo_eo_stock": true,
+    "dense_110m/soap_eo_stock": true,
+    "dense_42m/adamw_torch": true,
+    "dense_42m/muon_eo_stock": true,
+    "dense_42m/shampoo_eo_stock": true,
+    "dense_42m/soap_eo_stock": true,
+    "m67_hash/adamw_torch": true,
+    "m67_hash/muon_eo_stock": true,
+    "m67_hash/shampoo_eo_stock": true,
+    "m67_hash/soap_eo_stock": true,
+    "m67_top2/adamw_torch": true,
+    "m67_top2/muon_eo_stock": true,
+    "m67_top2/soap_eo_stock": true,
+    "ref_kaggle_t4/adamw": true,
+    "ref_kaggle_t4/muon_eo_stock:muon": true,
+    "ref_kaggle_t4/muon_eo_stock:muon_except_router": true,
+    "ref_kaggle_t4/muon_eo_stock:muon_experts": true,
+    "ref_mechanism/adamw": true,
+    "ref_mechanism/muon_eo_stock:muon_except_router": true
+   },
+   "pass": true
+  },
+  "C4_recipes_apart": {
+   "common_loads_no_vendor_code": true,
+   "identities_differ": true,
+   "pass": true,
+   "probes_ran": true,
+   "reference_loads_tfg_from_vendor": true,
+   "vendor_at_pin": true
+  },
+  "C5_owner_w2_equals_w1": {
+   "cases": {
+    "dense_adamw_torch_fp64": true,
+    "dense_kl_shampoo_eo_stock_fp64": true,
+    "dense_kl_soap_v3_eo_stock_fp64": true,
+    "dense_muon_eo_stock_fp32_highest": true,
+    "dense_shampoo_eo_stock_fp64": true,
+    "dense_soap_eo_stock_fp64": true,
+    "moe_hash_adamw_torch_fp64": true,
+    "moe_hash_muon_eo_stock_fp32_highest": true,
+    "moe_top2_soap_eo_stock_fp64": true
+   },
+   "pass": true
+  },
+  "C6_owner_resume_w2": {
+   "cases": {
+    "dense_muon_eo_stock": true,
+    "dense_soap_eo_stock": true,
+    "moe_hash_muon_eo_stock": true,
+    "moe_top2_soap_eo_stock": true
+   },
+   "pass": true
+  },
+  "C7_routing_counts": {
+   "cases": {
+    "hash": true,
+    "top2_fp64": true
+   },
+   "pass": true
+  },
+  "C8_clipping_rules": {
+   "cases": {
+    "common_hash_adamw_torch": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "some_step_does_not_bind": true,
+     "tight_unit_binds": true
+    },
+    "common_hash_muon_eo_stock": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "some_step_does_not_bind": true,
+     "tight_unit_binds": true
+    },
+    "reference_legacy_adamw": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "hook_units_match": true,
+     "tight_unit_binds": true
+    },
+    "reference_muon_adamw_unit_tight": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "coefficients_differ_between_units": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "hook_units_match": true,
+     "tight_unit_binds": true
+    },
+    "reference_muon_matrix_unit_tight": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "coefficients_differ_between_units": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "hook_units_match": true,
+     "tight_unit_binds": true
+    }
+   },
+   "pass": true
+  },
+  "C9_l4_resume": {
+   "arms": {
+    "l4_resume_dense_soap_det": {
+     "all_values_finite": true,
+     "clock_equal": true,
+     "cold_reload_holds_the_split_state": true,
+     "cursor_steps_ok": true,
+     "data_cursor_equal": true,
+     "deterministic_repeats_bitwise": true,
+     "dtypes_equal": true,
+     "evidence_packs": true,
+     "first_resumed_loss_bitwise": true,
+     "inprocess_resume_at_split_bitwise": true,
+     "module_layout_and_counters_equal": true,
+     "next_ids_absolute_ok": true,
+     "next_ids_equal": true,
+     "optimizer_class_composite_structure_equal": true,
+     "optimizer_hyper_equal": true,
+     "optimizer_scalars_equal": true,
+     "private_layout_scalars_structure_equal": true,
+     "replicated_layout_equal": true,
+     "rng_equal": true,
+     "same_tensor_keys": true,
+     "schedule_equal": true,
+     "soap_refresh_crosses_split": true,
+     "split_at_50": true,
+     "split_state_equals_continuous_at_split": true
+    },
+    "l4_resume_m67_hash_muon_det": {
+     "all_values_finite": true,
+     "clock_equal": true,
+     "cold_reload_holds_the_split_state": true,
+     "count_check_every_step": true,
+     "cursor_steps_ok": true,
+     "data_cursor_equal": true,
+     "deterministic_repeats_bitwise": true,
+     "dtypes_equal": true,
+     "evidence_packs": true,
+     "first_resumed_loss_bitwise": true,
+     "inprocess_resume_at_split_bitwise": true,
+     "module_layout_and_counters_equal": true,
+     "next_ids_absolute_ok": true,
+     "next_ids_equal": true,
+     "optimizer_class_composite_structure_equal": true,
+     "optimizer_hyper_equal": true,
+     "optimizer_scalars_equal": true,
+     "private_layout_scalars_structure_equal": true,
+     "replicated_layout_equal": true,
+     "rng_equal": true,
+     "same_tensor_keys": true,
+     "schedule_equal": true,
+     "split_at_50": true,
+     "split_state_equals_continuous_at_split": true
+    }
+   },
+   "pass": true
+  },
+  "pass": true
+ },
+ "report": {
+  "idle_experts": {
+   "m67_hash_adamw_torch": {
+    "idle_expert_steps": {
+     "L1": 0,
+     "L3": 0,
+     "L5": 0,
+     "L7": 0
+    },
+    "last_step_with_idle_expert": null
+   },
+   "m67_hash_muon_eo_stock": {
+    "idle_expert_steps": {
+     "L1": 0,
+     "L3": 0,
+     "L5": 0,
+     "L7": 0
+    },
+    "last_step_with_idle_expert": null
+   },
+   "m67_hash_soap_eo_stock": {
+    "idle_expert_steps": {
+     "L1": 0,
+     "L3": 0,
+     "L5": 0,
+     "L7": 0
+    },
+    "last_step_with_idle_expert": null
+   },
+   "m67_top2_adamw_torch": {
+    "idle_expert_steps": {
+     "L1": 153,
+     "L3": 163,
+     "L5": 175,
+     "L7": 204
+    },
+    "last_step_with_idle_expert": 84
+   },
+   "m67_top2_muon_eo_stock": {
+    "idle_expert_steps": {
+     "L1": 0,
+     "L3": 0,
+     "L5": 2,
+     "L7": 1
+    },
+    "last_step_with_idle_expert": 21
+   },
+   "m67_top2_soap_eo_stock": {
+    "idle_expert_steps": {
+     "L1": 36,
+     "L3": 68,
+     "L5": 57,
+     "L7": 61
+    },
+    "last_step_with_idle_expert": 39
+   }
+  },
+  "stock_adapter_bitwise": {
+   "stock_adapter_cpu/adamw_torch": true,
+   "stock_adapter_cpu/kl_shampoo_eo_stock": true,
+   "stock_adapter_cpu/kl_soap_v3_eo_stock": true,
+   "stock_adapter_cpu/muon_eo_stock": true,
+   "stock_adapter_cpu/shampoo_eo_stock": true,
+   "stock_adapter_cpu/soap_eo_stock": true,
+   "stock_adapter_l4/adamw_torch": true,
+   "stock_adapter_l4/kl_shampoo_eo_stock": true,
+   "stock_adapter_l4/kl_soap_v3_eo_stock": true,
+   "stock_adapter_l4/muon_eo_stock": true,
+   "stock_adapter_l4/shampoo_eo_stock": true,
+   "stock_adapter_l4/soap_eo_stock": true
+  },
+  "timing": {
+   "dense110m_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 76,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.595728874206543,
+    "lifetime_peak_reserved_gib": 5.8359375,
+    "median_step_seconds": 0.6393806234118529,
+    "segments": {
+     "clip": 0.00643301756030673,
+     "data": 0.0015333535744705134,
+     "forward_backward": 0.5742173783448783,
+     "optimizer": 0.05648772405111231,
+     "other": 0.0001443484080179284
+    },
+    "tokens_per_second": 25647.45492726695
+   },
+   "dense110m_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 78,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.282496452331543,
+    "lifetime_peak_reserved_gib": 5.8359375,
+    "median_step_seconds": 0.6693684094934724,
+    "segments": {
+     "clip": 0.006385465310369101,
+     "data": 0.0015316209102618611,
+     "forward_backward": 0.5764144522331965,
+     "optimizer": 0.08567601076986951,
+     "other": 0.00013953601656895544
+    },
+    "tokens_per_second": 24448.3641887749
+   },
+   "dense110m_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 213,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 7.351874351501465,
+    "lifetime_peak_reserved_gib": 7.96875,
+    "median_step_seconds": 1.8659389640088193,
+    "segments": {
+     "clip": 0.006504956885732503,
+     "data": 0.001550606904654867,
+     "forward_backward": 0.5643437689318994,
+     "optimizer": 1.294282386776629,
+     "other": 0.00015583839655543367
+    },
+    "tokens_per_second": 8776.339393166087
+   },
+   "dense42m_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 40,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.923266410827637,
+    "lifetime_peak_reserved_gib": 6.685546875,
+    "median_step_seconds": 0.31918465602211654,
+    "segments": {
+     "clip": 0.0028686682687192743,
+     "data": 0.0012827320968628758,
+     "forward_backward": 0.29159566193185227,
+     "optimizer": 0.02301289366571129,
+     "other": 8.181859221723345e-05
+    },
+    "tokens_per_second": 51385.98925077529
+   },
+   "dense42m_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 45,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.830065727233887,
+    "lifetime_peak_reserved_gib": 6.654296875,
+    "median_step_seconds": 0.3325396684813313,
+    "segments": {
+     "clip": 0.0028653045993350034,
+     "data": 0.0013106441118806186,
+     "forward_backward": 0.2938412007584702,
+     "optimizer": 0.03440564508459324,
+     "other": 8.183686424874597e-05
+    },
+    "tokens_per_second": 49274.50162153456
+   },
+   "dense42m_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 94,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 6.457427024841309,
+    "lifetime_peak_reserved_gib": 6.857421875,
+    "median_step_seconds": 0.7463523389305919,
+    "segments": {
+     "clip": 0.0029396826356080257,
+     "data": 0.0013087841656265987,
+     "forward_backward": 0.2887654994834318,
+     "optimizer": 0.45333815461749005,
+     "other": 0.00010389408432982034
+    },
+    "tokens_per_second": 21949.04946984266
+   },
+   "m67_hash_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 44,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.887010097503662,
+    "lifetime_peak_reserved_gib": 4.234375,
+    "median_step_seconds": 0.33776357799069956,
+    "segments": {
+     "clip": 0.0046255163984217995,
+     "data": 0.0014893983645985524,
+     "forward_backward": 0.29462035766207717,
+     "optimizer": 0.03676830184025069,
+     "other": 0.00033737251974849235
+    },
+    "tokens_per_second": 48496.1937145588
+   },
+   "m67_hash_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 45,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.700500011444092,
+    "lifetime_peak_reserved_gib": 4.203125,
+    "median_step_seconds": 0.3599269549595192,
+    "segments": {
+     "clip": 0.004653913012265952,
+     "data": 0.0015008641141725496,
+     "forward_backward": 0.29607366158355336,
+     "optimizer": 0.05831088351034042,
+     "other": 0.0003517459987455772
+    },
+    "tokens_per_second": 45398.74062511888
+   },
+   "m67_hash_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 133,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 4.7613115310668945,
+    "lifetime_peak_reserved_gib": 5.0625,
+    "median_step_seconds": 1.162951830017846,
+    "segments": {
+     "clip": 0.0047394737420189716,
+     "data": 0.001541345338207773,
+     "forward_backward": 0.2951900275922122,
+     "optimizer": 0.8614289087327456,
+     "other": 0.00037702830029755
+    },
+    "tokens_per_second": 14084.352262073593
+   },
+   "m67_top2_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 44,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.980297565460205,
+    "lifetime_peak_reserved_gib": 4.3359375,
+    "median_step_seconds": 0.34540878399275243,
+    "segments": {
+     "clip": 0.004640042328456831,
+     "data": 0.0015054881947839426,
+     "forward_backward": 0.3003337425820064,
+     "optimizer": 0.035742581879539,
+     "other": 0.0003551119117118004
+    },
+    "tokens_per_second": 47825.74890666851
+   },
+   "m67_top2_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 46,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.7926807403564453,
+    "lifetime_peak_reserved_gib": 4.314453125,
+    "median_step_seconds": 0.36939560051541775,
+    "segments": {
+     "clip": 0.004975753364851699,
+     "data": 0.0015064118404148354,
+     "forward_backward": 0.30479071441610966,
+     "optimizer": 0.05884455325819241,
+     "other": 0.0003763826829122586
+    },
+    "tokens_per_second": 44222.06069789839
+   },
+   "m67_top2_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 131,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 4.858528137207031,
+    "lifetime_peak_reserved_gib": 5.17578125,
+    "median_step_seconds": 1.1651709805009887,
+    "segments": {
+     "clip": 0.005004150821413431,
+     "data": 0.0015200883441139012,
+     "forward_backward": 0.29988210309400326,
+     "optimizer": 0.8556289773731907,
+     "other": 0.0003966616343758586
+    },
+    "tokens_per_second": 14094.588125612983
+   },
+   "ref_kaggle_t4_adamw": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 29,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 2.1627678871154785,
+    "lifetime_peak_reserved_gib": 2.912109375,
+    "median_step_seconds": 0.18358070094836876,
+    "segments": {
+     "clip": 0.006230722185379515,
+     "data": 0.0009111321046172331,
+     "forward_backward": 0.1396695732352479,
+     "optimizer": 0.03641900135488767,
+     "other": 0.001085918452978755
+    },
+    "tokens_per_second": 44445.32521683912
+   },
+   "ref_kaggle_t4_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 34,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 1.9497551918029785,
+    "lifetime_peak_reserved_gib": 2.640625,
+    "median_step_seconds": 0.2533169104717672,
+    "segments": {
+     "clip": 0.006354165602371924,
+     "data": 0.0009222437504730705,
+     "forward_backward": 0.1425086437866816,
+     "optimizer": 0.10344505647792378,
+     "other": 0.0010280964702057342
+    },
+    "tokens_per_second": 32219.21575729119
+   }
+  }
+ }
+}

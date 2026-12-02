@@ -1,0 +1,15 @@
+{
+ "argv": [
+  "/home/yu/workspace/llm-opt-worktrees/T-0029/src/physopt/p0/h08/run.py",
+  "--out",
+  "/home/yu/workspace/llm-opt-runs/h08-p0-d429087-20261130T034011",
+  "--workers",
+  "12"
+ ],
+ "python": "3.13.14 (main, Jun 23 2026, 15:18:27) [Clang 22.1.3 ]",
+ "numpy": "2.5.5",
+ "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+ "omp": "1",
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "dirty": false
+}

@@ -1,0 +1,697 @@
+{
+ "arms": [
+  "clipping",
+  "cpu_contracts",
+  "grouping",
+  "l4_resume_dense_soap_det",
+  "l4_resume_m67_hash_muon_det",
+  "l4_runs",
+  "owner_resume_w2",
+  "owner_w2",
+  "recipes",
+  "routing_counts",
+  "stock_adapter_cpu",
+  "stock_adapter_l4"
+ ],
+ "criteria": {
+  "C0_one_clean_commit": {
+   "arms": [
+    "clipping",
+    "cpu_contracts",
+    "grouping",
+    "l4_resume_dense_soap_det",
+    "l4_resume_m67_hash_muon_det",
+    "l4_runs",
+    "owner_resume_w2",
+    "owner_w2",
+    "recipes",
+    "routing_counts",
+    "stock_adapter_cpu",
+    "stock_adapter_l4"
+   ],
+   "pass": true,
+   "shas": [
+    "014bb3e5a3cdadf6de216619e382af61c499470a"
+   ]
+  },
+  "C10_l4_runs": {
+   "pass": false,
+   "runs": {
+    "dense110m_adamw_torch": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "dense110m_muon_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "dense110m_soap_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "soap_refresh_events": true
+    },
+    "dense42m_adamw_torch": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "dense42m_muon_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "dense42m_soap_eo_stock": {
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "soap_refresh_events": true
+    },
+    "m67_hash_adamw_torch": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "m67_hash_muon_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "m67_hash_soap_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "soap_refresh_events": true
+    },
+    "m67_top2_adamw_torch": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "m67_top2_muon_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "m67_top2_soap_eo_stock": {
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true,
+     "soap_refresh_events": false
+    },
+    "ref_kaggle_t4_adamw": {
+     "bias_updated_every_successful_step": true,
+     "clip_metrics_every_step": true,
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    },
+    "ref_kaggle_t4_muon_eo_stock": {
+     "bias_updated_every_successful_step": true,
+     "clip_metrics_every_step": true,
+     "count_check_every_step": true,
+     "evidence_pack": true,
+     "final_checkpoint_finite": true,
+     "loss_finite_and_decreased": true
+    }
+   }
+  },
+  "C1_contract_tests": {
+   "errors": 0,
+   "failures": 2,
+   "pass": false,
+   "returncode": 1,
+   "skipped": 0,
+   "tests": 550
+  },
+  "C2_stock_equals_adapter": {
+   "pass": true,
+   "stock_adapter_cpu": {
+    "_complete": true,
+    "adamw_torch": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "kl_shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "kl_soap_v3_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "muon_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "soap_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    }
+   },
+   "stock_adapter_l4": {
+    "_complete": true,
+    "adamw_torch": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "kl_shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "kl_soap_v3_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "muon_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "shampoo_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    },
+    "soap_eo_stock": {
+     "all_steps_accepted": true,
+     "equal": true,
+     "finite": true,
+     "initial_weights_equal": true,
+     "params_and_state_compared": true
+    }
+   }
+  },
+  "C3_unique_grouping": {
+   "cases": {
+    "dense_110m/adamw_torch": true,
+    "dense_110m/muon_eo_stock": true,
+    "dense_110m/shampoo_eo_stock": true,
+    "dense_110m/soap_eo_stock": true,
+    "dense_42m/adamw_torch": true,
+    "dense_42m/muon_eo_stock": true,
+    "dense_42m/shampoo_eo_stock": true,
+    "dense_42m/soap_eo_stock": true,
+    "m67_hash/adamw_torch": true,
+    "m67_hash/muon_eo_stock": true,
+    "m67_hash/shampoo_eo_stock": true,
+    "m67_hash/soap_eo_stock": true,
+    "m67_top2/adamw_torch": true,
+    "m67_top2/muon_eo_stock": true,
+    "m67_top2/soap_eo_stock": true,
+    "ref_kaggle_t4/adamw": true,
+    "ref_kaggle_t4/muon_eo_stock:muon": true,
+    "ref_kaggle_t4/muon_eo_stock:muon_except_router": true,
+    "ref_kaggle_t4/muon_eo_stock:muon_experts": true,
+    "ref_mechanism/adamw": true,
+    "ref_mechanism/muon_eo_stock:muon_except_router": true
+   },
+   "pass": true
+  },
+  "C4_recipes_apart": {
+   "common_loads_no_vendor_code": true,
+   "identities_differ": true,
+   "pass": true,
+   "probes_ran": true,
+   "reference_loads_tfg_from_vendor": true,
+   "vendor_at_pin": true
+  },
+  "C5_owner_w2_equals_w1": {
+   "cases": {
+    "dense_adamw_torch_fp64": true,
+    "dense_kl_shampoo_eo_stock_fp64": true,
+    "dense_kl_soap_v3_eo_stock_fp64": true,
+    "dense_muon_eo_stock_fp32_highest": true,
+    "dense_shampoo_eo_stock_fp64": true,
+    "dense_soap_eo_stock_fp64": true,
+    "moe_hash_adamw_torch_fp64": true,
+    "moe_hash_muon_eo_stock_fp32_highest": true,
+    "moe_top2_soap_eo_stock_fp64": true
+   },
+   "pass": true
+  },
+  "C6_owner_resume_w2": {
+   "cases": {
+    "dense_muon_eo_stock": true,
+    "dense_soap_eo_stock": true,
+    "moe_hash_muon_eo_stock": true,
+    "moe_top2_soap_eo_stock": true
+   },
+   "pass": true
+  },
+  "C7_routing_counts": {
+   "cases": {
+    "hash": true,
+    "top2_fp64": true
+   },
+   "pass": true
+  },
+  "C8_clipping_rules": {
+   "cases": {
+    "common_hash_adamw_torch": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "some_step_does_not_bind": true,
+     "tight_unit_binds": true
+    },
+    "common_hash_muon_eo_stock": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "some_step_does_not_bind": true,
+     "tight_unit_binds": true
+    },
+    "reference_legacy_adamw": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "hook_units_match": true,
+     "tight_unit_binds": true
+    },
+    "reference_muon_adamw_unit_tight": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "coefficients_differ_between_units": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "hook_units_match": true,
+     "tight_unit_binds": true
+    },
+    "reference_muon_matrix_unit_tight": {
+     "all_params_covered": true,
+     "all_steps_accepted": true,
+     "coefficients_differ_between_units": true,
+     "formula_every_step": true,
+     "gradient_presence_kept": true,
+     "hook_units_match": true,
+     "tight_unit_binds": true
+    }
+   },
+   "pass": true
+  },
+  "C9_l4_resume": {
+   "arms": {
+    "l4_resume_dense_soap_det": {
+     "all_values_finite": true,
+     "clock_equal": true,
+     "cold_reload_holds_the_split_state": true,
+     "cursor_steps_ok": true,
+     "data_cursor_equal": true,
+     "deterministic_repeats_bitwise": true,
+     "dtypes_equal": true,
+     "evidence_packs": true,
+     "first_resumed_loss_bitwise": true,
+     "inprocess_resume_at_split_bitwise": true,
+     "module_layout_and_counters_equal": true,
+     "next_ids_absolute_ok": true,
+     "next_ids_equal": true,
+     "optimizer_class_composite_structure_equal": true,
+     "optimizer_hyper_equal": true,
+     "optimizer_scalars_equal": true,
+     "private_layout_scalars_structure_equal": true,
+     "replicated_layout_equal": true,
+     "rng_equal": true,
+     "same_tensor_keys": true,
+     "schedule_equal": true,
+     "soap_refresh_crosses_split": true,
+     "split_at_50": true,
+     "split_state_equals_continuous_at_split": true
+    },
+    "l4_resume_m67_hash_muon_det": {
+     "all_values_finite": true,
+     "clock_equal": true,
+     "cold_reload_holds_the_split_state": true,
+     "count_check_every_step": true,
+     "cursor_steps_ok": true,
+     "data_cursor_equal": true,
+     "deterministic_repeats_bitwise": true,
+     "dtypes_equal": true,
+     "evidence_packs": true,
+     "first_resumed_loss_bitwise": true,
+     "inprocess_resume_at_split_bitwise": true,
+     "module_layout_and_counters_equal": true,
+     "next_ids_absolute_ok": true,
+     "next_ids_equal": true,
+     "optimizer_class_composite_structure_equal": true,
+     "optimizer_hyper_equal": true,
+     "optimizer_scalars_equal": true,
+     "private_layout_scalars_structure_equal": true,
+     "replicated_layout_equal": true,
+     "rng_equal": true,
+     "same_tensor_keys": true,
+     "schedule_equal": true,
+     "split_at_50": true,
+     "split_state_equals_continuous_at_split": true
+    }
+   },
+   "pass": true
+  },
+  "pass": false
+ },
+ "report": {
+  "stock_adapter_bitwise": {
+   "stock_adapter_cpu/adamw_torch": true,
+   "stock_adapter_cpu/kl_shampoo_eo_stock": true,
+   "stock_adapter_cpu/kl_soap_v3_eo_stock": true,
+   "stock_adapter_cpu/muon_eo_stock": true,
+   "stock_adapter_cpu/shampoo_eo_stock": true,
+   "stock_adapter_cpu/soap_eo_stock": true,
+   "stock_adapter_l4/adamw_torch": true,
+   "stock_adapter_l4/kl_shampoo_eo_stock": true,
+   "stock_adapter_l4/kl_soap_v3_eo_stock": true,
+   "stock_adapter_l4/muon_eo_stock": true,
+   "stock_adapter_l4/shampoo_eo_stock": true,
+   "stock_adapter_l4/soap_eo_stock": true
+  },
+  "timing": {
+   "dense110m_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 77,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.595728874206543,
+    "lifetime_peak_reserved_gib": 5.8359375,
+    "median_step_seconds": 0.6392400345066562,
+    "segments": {
+     "clip": 0.00641896239701762,
+     "data": 0.0015098630935729792,
+     "forward_backward": 0.5741809581108909,
+     "optimizer": 0.056446185197112045,
+     "other": 0.0001404190985744612
+    },
+    "tokens_per_second": 25652.250913681186
+   },
+   "dense110m_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 78,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.282496452331543,
+    "lifetime_peak_reserved_gib": 5.8359375,
+    "median_step_seconds": 0.6693591270013712,
+    "segments": {
+     "clip": 0.006391842857313653,
+     "data": 0.0015172257379163056,
+     "forward_backward": 0.5761732764231662,
+     "optimizer": 0.08573384540892827,
+     "other": 0.00014531663813007376
+    },
+    "tokens_per_second": 24455.136343227703
+   },
+   "dense110m_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 214,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 7.351874351501465,
+    "lifetime_peak_reserved_gib": 7.96875,
+    "median_step_seconds": 1.8655107640079223,
+    "segments": {
+     "clip": 0.006525224255811837,
+     "data": 0.0015285849157306883,
+     "forward_backward": 0.563911703384171,
+     "optimizer": 1.2938112600143843,
+     "other": 0.00015348480988500846
+    },
+    "tokens_per_second": 8780.606850228873
+   },
+   "dense42m_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 39,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.923266410827637,
+    "lifetime_peak_reserved_gib": 6.685546875,
+    "median_step_seconds": 0.31905799196101725,
+    "segments": {
+     "clip": 0.0028382675961539563,
+     "data": 0.0012912150711700734,
+     "forward_backward": 0.29134229545791945,
+     "optimizer": 0.023008877891374544,
+     "other": 8.197718869066901e-05
+    },
+    "tokens_per_second": 51431.01635978996
+   },
+   "dense42m_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 40,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 5.830065727233887,
+    "lifetime_peak_reserved_gib": 6.654296875,
+    "median_step_seconds": 0.3299453965155408,
+    "segments": {
+     "clip": 0.0028632971115358586,
+     "data": 0.0012770726047973667,
+     "forward_backward": 0.29169371285048934,
+     "optimizer": 0.03403280873575972,
+     "other": 8.164247976512544e-05
+    },
+    "tokens_per_second": 49656.22914635471
+   },
+   "dense42m_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 87,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 6.457427024841309,
+    "lifetime_peak_reserved_gib": 6.857421875,
+    "median_step_seconds": 0.7454043499892578,
+    "segments": {
+     "clip": 0.002918439205839402,
+     "data": 0.0013112745616429796,
+     "forward_backward": 0.2886238379475091,
+     "optimizer": 0.4522649251519599,
+     "other": 0.000106097677619093
+    },
+    "tokens_per_second": 21985.319002681525
+   },
+   "m67_hash_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 44,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.887010097503662,
+    "lifetime_peak_reserved_gib": 4.234375,
+    "median_step_seconds": 0.33828276698477566,
+    "segments": {
+     "clip": 0.004733007192973876,
+     "data": 0.001502187753794715,
+     "forward_backward": 0.29471269293119096,
+     "optimizer": 0.03677016138163809,
+     "other": 0.00035590429195306365
+    },
+    "tokens_per_second": 48462.769248804936
+   },
+   "m67_hash_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 45,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.700500011444092,
+    "lifetime_peak_reserved_gib": 4.203125,
+    "median_step_seconds": 0.36046858597546816,
+    "segments": {
+     "clip": 0.004821181587047047,
+     "data": 0.0015167850399545083,
+     "forward_backward": 0.29676506373539774,
+     "optimizer": 0.05821378462003647,
+     "other": 0.00036548387724906207
+    },
+    "tokens_per_second": 45299.42452714888
+   },
+   "m67_hash_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 133,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 4.7613115310668945,
+    "lifetime_peak_reserved_gib": 5.0625,
+    "median_step_seconds": 1.1600667660241015,
+    "segments": {
+     "clip": 0.004674142694178348,
+     "data": 0.0015198026641478968,
+     "forward_backward": 0.29407501012772425,
+     "optimizer": 0.8597344757115934,
+     "other": 0.00037959032536794744
+    },
+    "tokens_per_second": 14119.475807648298
+   },
+   "m67_top2_adamw_torch": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 44,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.9810099601745605,
+    "lifetime_peak_reserved_gib": 4.33984375,
+    "median_step_seconds": 0.3453976290184073,
+    "segments": {
+     "clip": 0.0045369185112778924,
+     "data": 0.0015081601689517913,
+     "forward_backward": 0.30039723147767494,
+     "optimizer": 0.03582816656109773,
+     "other": 0.0003461013063012312
+    },
+    "tokens_per_second": 47820.2196006697
+   },
+   "m67_top2_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 45,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 3.7866592407226562,
+    "lifetime_peak_reserved_gib": 4.314453125,
+    "median_step_seconds": 0.3675902785616927,
+    "segments": {
+     "clip": 0.004720257089421567,
+     "data": 0.0014998430806574309,
+     "forward_backward": 0.303771879066739,
+     "optimizer": 0.058555946682786776,
+     "other": 0.0003465855067285399
+    },
+    "tokens_per_second": 44413.780884543776
+   },
+   "m67_top2_soap_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 130,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 4.8628339767456055,
+    "lifetime_peak_reserved_gib": 5.1796875,
+    "median_step_seconds": 1.1661234400235116,
+    "segments": {
+     "clip": 0.00464036485257869,
+     "data": 0.001538941824886327,
+     "forward_backward": 0.29895808189434725,
+     "optimizer": 0.8362456154207596,
+     "other": 0.00038072243268187677
+    },
+    "tokens_per_second": 14349.728950749417
+   },
+   "ref_kaggle_t4_adamw": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 29,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 2.1627678871154785,
+    "lifetime_peak_reserved_gib": 2.912109375,
+    "median_step_seconds": 0.18594363000011072,
+    "segments": {
+     "clip": 0.0064256261051115066,
+     "data": 0.0010282097959942703,
+     "forward_backward": 0.14052305361256004,
+     "optimizer": 0.03640515256880058,
+     "other": 0.0010375728125735703
+    },
+    "tokens_per_second": 44180.870533234716
+   },
+   "ref_kaggle_t4_muon_eo_stock": {
+    "gpu_contended": false,
+    "gpu_sampling": {
+     "interval_seconds": 2.0,
+     "n_failed_queries": 0,
+     "n_samples": 34,
+     "window": "the whole run (launch to exit)"
+    },
+    "lifetime_peak_allocated_gib": 1.9497551918029785,
+    "lifetime_peak_reserved_gib": 2.640625,
+    "median_step_seconds": 0.2526177180116065,
+    "segments": {
+     "clip": 0.006023923744214699,
+     "data": 0.000923794897324923,
+     "forward_backward": 0.14068688445388236,
+     "optimizer": 0.10530883334835785,
+     "other": 0.0010182785924472328
+    },
+    "tokens_per_second": 32256.83051806226
+   }
+  }
+ }
+}

@@ -1,0 +1,6 @@
+# Pinned v1 text data (FineWeb-Edu, TinyLlama 32k tokenizer): the E-1 data layer.
+data:
+  kind: fixed_tokens
+  domain: text
+  split: train
+  manifest: src/physopt/configs/data/v1.json  # relative to the repository root (launch from there)

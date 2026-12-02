@@ -1,0 +1,6 @@
+# E-2: M67 hash routing x EO SOAP on the L4 (the e2_ready layers have no M67 x SOAP example).
+# Smoke hyper-parameters of optim_soap_eo_stock.yaml (EO legacy_soap.SOAP defaults, T-0008 section 4); not tuned.
+extends: [../e2_ready/base_adamw.yaml, ../e2_ready/data_text.yaml, ../e2_ready/shape_l4_moe_m67_hash.yaml, ../e2_ready/optim_soap_eo_stock.yaml]
+experiment:
+  tag: e2-l4-moe-m67-hash-soap_eo_stock
+  recipe: common_hypotheses

@@ -1,0 +1,65 @@
+# H06-P0 (H-0022) experiment manifest. Code: src/physopt/p0/h06/{core,run}.py
+# Design and pre-registered decision rule: src/physopt/configs/h06_p0/DESIGN.md. Pure numpy float64 on CPU.
+experiment: E-0010
+hypothesis: H-0022
+system: >-
+  L_D = (theta - c_D)^T H_D (theta - c_D)/2; H_A = Q diag(kappa^{k/(d-1)}) Q^T; H_B = R H_A R^T, R rotates eigen-slot k
+  with k + d/2 by phi for even k < d/2; c_A, c_B unit Gaussian; L = (1 - lambda) L_A + lambda L_B, theta*(lambda) exact;
+  lambda_t = 0.2 + 0.6 clip((u_t - (1 - w/T)/2)/(w/T), 0, 1), u_t = (t - 0.5)/T, T = 1024; GD eta = 1/kappa from
+  theta*(0.2); g~_D = g_D + sigma ||g_D|| xi_D, xi_D ~ N(0, I/d); control delta_t = -alpha (lambda_{t+1} - lambda_t) v_t
+  (a parameter displacement, alpha = 1)
+metric: "E = sum_{t=449}^{1024} ||theta_t - theta*(lambda_t)||^2 (window from the first ramp step of w = 128)"
+instances: "seeds = instance index i; the same system (Q, centres) and noise draws for every kappa, phi, w, sigma and arm"
+arms:
+  - name: main
+    what: doc § 4 grid, d = 32 (54 cells)
+    seeds: [0, 1, 2, 3, 4]
+    split: none (synthetic)
+    config: {set: main, d: 32, kappa: [10, 100, 1000], phi: ["0", "pi/4"], w: [8, 32, 128], sigma: [0, 0.01, 0.1],
+             cells: 54}
+  - name: d128
+    what: reported only - d = 128 at the medium noise (18 cells)
+    seeds: [0, 1, 2, 3, 4]
+    split: none (synthetic)
+    config: {set: d128, d: 128, kappa: [10, 100, 1000], phi: ["0", "pi/4"], w: [8, 32, 128], sigma: [0.01], cells: 18}
+  - name: d2
+    what: reported only - d = 2 trajectories (npz) for base, exact, lr8, xramp8, kry8 (36 cells x instance 0)
+    seeds: [0]
+    split: none (synthetic)
+    config: {set: d2, d: 2, kappa: [10, 100, 1000], phi: ["0", "pi/4"], w: [8, 32, 128], sigma: [0, 0.01], cells: 36}
+treatments:
+  primary: {base: "plain GD", exact: "H_lambda^{-1} h every step (oracle)", diag: "h / diag(H_lambda) every step (oracle)",
+            lr4: "doc § 2 low-rank control, r = 4", lr8: "doc § 2 low-rank control, r = 8 (PRIMARY)",
+            xsync4: "extra GD steps at lr4's used refresh steps (its products)", xramp4: "lr4's used products spread over the ramp",
+            xsync8: "as xsync4 for lr8", xramp8: "as xramp4 for lr8"}
+  secondary: {lr8_cmu1: "c_mu = 1", lr8_cap: "lr8 with ||delta|| <= 0.3 EMA_0.9(||base step||)", exact_cap: "exact with the cap",
+              kry8: "Arnoldi basis span[h, Hh, ..., H^7 h] (2r - 1 products per refresh)", xsync_kry8: "matched to kry8",
+              xramp_kry8: "matched to kry8", rnd8: "fresh random 8-dim basis per refresh",
+              xall8: "lr8's products of every refresh (calls_all) spread over the ramp"}
+low_rank: {K: 32, history: "last 2r refresh differences h", sv_threshold: "1e-3 x max", c_mu: 0.1, mu: "c_mu max(tr(C)/r_eff, 1e-8)",
+           residual_max: 1.0e-3, alpha: 1, cap: none, cost: "r_eff Hessian-vector products per refresh"}
+call_accounting: >-
+  base step (paired g_A, g_B) = 1 call, extra plain update = 1, Hessian-vector product = 1; the control is charged the
+  products of refreshes whose Ua was applied on a step with dlambda != 0 (calls_used; calls_all reported)
+metrics:
+  - "per instance x arm: E, E_ramp, E_post, e_end, diverged, align, resid, n_ctrl, cap_frac, max_ratio, n_refresh, n_refresh_used, calls_used, calls_all, r_eff_used_min/max, n_disabled, disabled_reasons, n_extra, exact_products"
+  - "per cell x arm: median E, median ratio to base and wins of 5, medians of the diagnostics"
+criteria:
+  better: "median over 5 instances of E_X/E_Y <= 0.9 and E_X < E_Y in >= 4 of 5"
+  gate_cells: "sigma = 0.01 and w in {8, 32}: 12 cells (kappa x phi x w)"
+  G1: "lr8 better than base in >= 8 of 12 gate cells covering >= 2 kappa values"
+  G2: "lr8 better than xsync8 and better than xramp8 (each paired criterion) in >= 8 of 12 gate cells covering >= 2 kappa"
+  as_good: "Y at least as good as X: median over 5 instances of E_Y/E_X <= 1 and E_Y < E_X in >= 3 of 5"
+  G3: >-
+    A_w = median_i (E_base,i(w) - E_lr8,i(w)) / E_base,i(8) per (kappa, phi) at sigma = 0.01; qualifying pairs = lr8 better
+    than base at w = 8; >= 2 qualify and in >= ceil(2/3) of them A_8 > A_32 > A_128 and A_8 - A_128 >= 0.1 A_8
+  status: >-
+    G1 and G2 and G3 -> supported; else exact meets the G1 count and none of lr8, lr4, diag meets it -> challenged (a, only exact
+    meets G1 among exact, diag, lr4 and lr8); else G1 and, in more than half of the gate cells where lr8 beats base,
+    xsync8 or xramp8 is at least as good as lr8 -> challenged (b, matched calls remove the advantage); otherwise
+    inconclusive with the failed conditions named
+stop_when: "all three sets ran once (one retry for an infrastructure failure, all three again in a new OUT); then summarize"
+output: >-
+  a fresh OUT outside the repository per attempt (BRIEF.md); copy summary.json, summary.md, per_cell.csv.gz and each set's
+  runs.csv.gz (as runs_<set>.csv.gz) into research/work/T-0028/e10/ (the d2 trajectory npz files stay under OUT)
+estimate: "0.05 cpu·h (dev dry run: main 26 s, d128 16 s, d2 3 s wall with 3 workers)"

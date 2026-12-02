@@ -1,0 +1,3 @@
+[submodule "vendor/muon-moe-routing"]
+	path = vendor/muon-moe-routing
+	url = https://github.com/marcoshernanz/muon-moe-routing

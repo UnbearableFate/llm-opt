@@ -1,0 +1,6 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=2:mpiprocs=1
+#PBS -l walltime=00:20:00
+set -euo pipefail
+exec bash "${PBS_O_WORKDIR:?}/ops/miyabi_e3_common.sh" 2

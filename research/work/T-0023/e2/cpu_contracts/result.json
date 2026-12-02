@@ -1,0 +1,16 @@
+{
+ "arm": "cpu_contracts",
+ "commit": {
+  "dirty": false,
+  "sha": "014bb3e5a3cdadf6de216619e382af61c499470a"
+ },
+ "pytest": {
+  "errors": 0,
+  "failures": 2,
+  "returncode": 1,
+  "skipped": 0,
+  "tests": 550
+ },
+ "seconds": 1888.2085008621216,
+ "started": 1795995281.844732
+}

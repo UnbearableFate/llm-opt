@@ -1,0 +1,46 @@
+{
+  "commit": "0b4717f6cbc05feaa21f3edc25fb5eaff381d982",
+  "limits": {
+    "loss_abs": 1e-06,
+    "parameter_max_abs": 1e-06,
+    "parameter_rel_l2": 1e-06
+  },
+  "observed": {
+    "repeat": {
+      "loss_abs": 0.0,
+      "parameter_max_abs": 0.0,
+      "parameter_rel_l2": 0.0
+    },
+    "reverse": {
+      "loss_abs": 2.384185791015625e-07,
+      "parameter_max_abs": 2.2351741790771484e-08,
+      "parameter_rel_l2": 9.858632499286126e-09
+    }
+  },
+  "pair": "adamw",
+  "profile": "cpu-contract",
+  "rule": {
+    "bounds": {
+      "loss_abs": [
+        1e-06,
+        0.001
+      ],
+      "parameter_max_abs": [
+        1e-06,
+        0.001
+      ],
+      "parameter_rel_l2": [
+        1e-06,
+        0.0001
+      ]
+    },
+    "multiplier": 4
+  },
+  "schema": 1,
+  "seed": 0,
+  "sources": {
+    "adamw_w1": "blake2b:7d2f2acaf31e28b21c70a0b45a4bd27ef95f952638c7d68797e21ac5eae6acb1",
+    "adamw_w1_repeat": "blake2b:0309ad17b9057c99b31ca86f40d4345f4885946227de40c6a61d4c39f482cbd4",
+    "adamw_w1_reverse": "blake2b:e0a3eb49708b0ae1ef4c545b743cde15e34a0a2f07a297c80d4cec82d6643622"
+  }
+}

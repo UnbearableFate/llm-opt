@@ -1,0 +1,48 @@
+{
+ "status": "complete",
+ "arm": "U_kalman",
+ "seed": 100,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {
+  "a": [
+   0.98,
+   1.02
+  ],
+  "p": [
+   0,
+   0.01,
+   0.02,
+   0.04,
+   0.08,
+   0.16,
+   0.5,
+   1
+  ],
+  "T": 5000
+ },
+ "split": "synthetic",
+ "metrics": {
+  "gate_pass": 1,
+  "U1_min": 1.0093712718484045,
+  "U1_max": 1.071560090953697,
+  "U2_max_relerr": 0.0,
+  "U3_max_relerr": 2.156053113822054e-13
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}

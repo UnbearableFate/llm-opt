@@ -1,0 +1,30 @@
+{
+ "status": "complete",
+ "arm": "B_anchors",
+ "seed": 100,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {},
+ "split": "synthetic",
+ "metrics": {
+  "n_cells": 556,
+  "tuned_eta_cells": 76,
+  "median_loss_ratio_eta0.2": 8.260198466229287
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}

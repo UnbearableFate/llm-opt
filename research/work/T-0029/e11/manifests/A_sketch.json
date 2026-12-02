@@ -1,0 +1,48 @@
+{
+ "status": "complete",
+ "arm": "A_sketch",
+ "seed": 100,
+ "commit": "d429087036ecaa0baa459665ce6d13b44ce7711a",
+ "config": {
+  "sigma": 0.01,
+  "T": 10000,
+  "r_over_d": [
+   0.0625,
+   0.25,
+   1.0
+  ],
+  "p": "p_c(r/d) * 2^(k/8), k = -4..4, p_c = {1/16: 0.38, 1/4: 0.113, 1: 0.067} (pilot_A2 centres)",
+  "fit": "d in {64, 128, 256} x omega in {0, 1e-3}",
+  "heldout_omega": "d 64, omega 3e-3 (seeds 300-319)",
+  "heldout_d": "d 512, omega 0 (all r/d; seeds 300-319); d 1024, omega 0, r/d = 1 only (seeds 300-309)",
+  "reference": "p = 1, r = d at every (d, omega) (the first 5 seeds of the cell's seeds)",
+  "negative": "p = 0, r = d at every (d, omega) (first 5 seeds): no learning, must not diverge",
+  "held_out_instances": "held-out seeds 300+ never coincide with calibration seeds 100-119 (RV-0031 F4)"
+ },
+ "split": "synthetic",
+ "metrics": {
+  "setting_A": 0,
+  "setting_A_sharp_families": 0,
+  "setting_A_families": 3,
+  "setting_B": 0,
+  "setting_B_sharp_families": 0,
+  "reference_diverged": 0
+ },
+ "artifacts": [
+  {
+   "path": "research/work/T-0029/e11/result.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/summary.md"
+  },
+  {
+   "path": "research/work/T-0029/e11/provenance.json"
+  },
+  {
+   "path": "research/work/T-0029/e11/b_windows.csv.gz"
+  },
+  {
+   "path": "research/work/T-0029/e11/a_runs.csv.gz"
+  }
+ ]
+}

@@ -1,0 +1,51 @@
+# E-0014 draft. The scientist seals this manifest after prep acceptance.
+arms:
+  - name: doctor
+    seeds: [0]
+    split: text.train
+    config: {kind: doctor, world_size: 1}
+  - name: timing_dense42m
+    seeds: [0]
+    split: text.train
+    config: {kind: timing, case: dense42m, world_size: 1, warmup: 20, steps: 100}
+  - name: timing_dense110m
+    seeds: [0]
+    split: text.train
+    config: {kind: timing, case: dense110m, world_size: 1, warmup: 20, steps: 100}
+  - name: timing_m67_hash
+    seeds: [0]
+    split: text.train
+    config: {kind: timing, case: m67_hash, world_size: 1, warmup: 20, steps: 100}
+  - name: adamw_w1
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: dense42m, order: forward, role: reference, world_size: 1, steps: 4}
+  - name: adamw_w1_repeat
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: dense42m, order: forward, role: repeat, world_size: 1, steps: 4}
+  - name: adamw_w1_reverse
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: dense42m, order: reverse, role: reverse, world_size: 1, steps: 4}
+  - name: adamw_w2
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: dense42m, order: forward, role: distributed, world_size: 2, steps: 4}
+  - name: muon_w1
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: m67_hash, order: forward, role: reference, world_size: 1, steps: 4}
+  - name: muon_w1_repeat
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: m67_hash, order: forward, role: repeat, world_size: 1, steps: 4}
+  - name: muon_w1_reverse
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: m67_hash, order: reverse, role: reverse, world_size: 1, steps: 4}
+  - name: muon_w2
+    seeds: [0]
+    split: text.train
+    config: {kind: pair, case: m67_hash, order: forward, role: distributed, world_size: 2, steps: 4}
+metrics: [tokens_per_second, peak_allocated_bytes, peak_reserved_bytes, passed, max_differences]

@@ -1,0 +1,30 @@
+sigma 0
+ k  1 g0.1: eigM[0.95,1.00|1.02] rhoPsi 0.905 |K0|/|Om| 0.000 | ana D5 med: h0 2.9e-02 h1 2.9e-02 h4 2.9e-02 h8 2.8e-02 hfull 2.6e-02
+ k  1 g0.5: eigM[0.70,0.96|1.03] rhoPsi 0.904 |K0|/|Om| 0.002 | ana D5 med: h0 1.8e-01 h1 1.7e-01 h4 1.5e-01 h8 1.2e-01 hfull 9.9e-02
+ k  1 g1.0: eigM[0.47,0.88|1.04] rhoPsi 0.903 |K0|/|Om| 0.008 | ana D5 med: h0 4.3e-01 h1 3.9e-01 h4 2.7e-01 h8 1.7e-01 hfull 1.3e-01
+ k 10 g0.1: eigM[1.00,1.00|10.00] rhoPsi 0.368 |K0|/|Om| 0.000 | ana D5 med: h0 1.3e-04 h1 3.5e-05 h4 1.5e-06 h8 3.0e-08 hfull 3.0e-10
+ k 10 g0.5: eigM[0.98,1.00|10.02] rhoPsi 0.367 |K0|/|Om| 0.001 | ana D5 med: h0 3.3e-03 h1 8.9e-04 h4 3.1e-05 h8 5.0e-07 hfull 1.7e-09
+ k 10 g1.0: eigM[0.93,0.99|10.05] rhoPsi 0.366 |K0|/|Om| 0.002 | ana D5 med: h0 1.3e-02 h1 3.2e-03 h4 9.0e-05 h8 1.3e-06 hfull 3.4e-09
+ k100 g0.1: eigM[1.00,1.00|100.00] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.6e-06 h1 2.6e-11 h4 5.8e-16 h8 5.8e-16 hfull 5.8e-16
+ k100 g0.5: eigM[1.00,1.00|100.02] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 3.8e-05 h1 9.9e-10 h4 5.9e-16 h8 5.9e-16 hfull 5.9e-16
+ k100 g1.0: eigM[0.99,1.00|100.06] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.5e-04 h1 8.7e-09 h4 6.2e-16 h8 6.2e-16 hfull 6.2e-16
+sigma 0.01
+ k  1 g0.1: eigM[0.95,1.00|1.02] rhoPsi 0.905 |K0|/|Om| 0.000 | ana D5 med: h0 3.2e-02 h1 3.2e-02 h4 3.2e-02 h8 3.1e-02 hfull 3.1e-02
+ k  1 g0.5: eigM[0.70,0.96|1.03] rhoPsi 0.904 |K0|/|Om| 0.002 | ana D5 med: h0 1.7e-01 h1 1.7e-01 h4 1.4e-01 h8 1.2e-01 hfull 1.1e-01
+ k  1 g1.0: eigM[0.47,0.88|1.04] rhoPsi 0.903 |K0|/|Om| 0.008 | ana D5 med: h0 4.3e-01 h1 3.9e-01 h4 2.6e-01 h8 1.8e-01 hfull 1.3e-01
+ k 10 g0.1: eigM[1.00,1.00|10.00] rhoPsi 0.368 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-02 h1 1.4e-02 h4 1.4e-02 h8 1.4e-02 hfull 1.4e-02
+ k 10 g0.5: eigM[0.98,1.00|10.02] rhoPsi 0.367 |K0|/|Om| 0.001 | ana D5 med: h0 1.5e-02 h1 1.4e-02 h4 1.4e-02 h8 1.4e-02 hfull 1.4e-02
+ k 10 g1.0: eigM[0.93,0.99|10.05] rhoPsi 0.366 |K0|/|Om| 0.002 | ana D5 med: h0 2.0e-02 h1 1.5e-02 h4 1.4e-02 h8 1.4e-02 hfull 1.4e-02
+ k100 g0.1: eigM[1.00,1.00|100.00] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-02 h1 1.4e-02 h4 1.4e-02 h8 1.4e-02 hfull 1.4e-02
+ k100 g0.5: eigM[1.00,1.00|100.02] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-02 h1 1.4e-02 h4 1.4e-02 h8 1.4e-02 hfull 1.4e-02
+ k100 g1.0: eigM[0.99,1.00|100.06] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-02 h1 1.4e-02 h4 1.4e-02 h8 1.4e-02 hfull 1.4e-02
+sigma 0.1
+ k  1 g0.1: eigM[0.95,1.00|1.02] rhoPsi 0.905 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-01 h1 1.4e-01 h4 1.4e-01 h8 1.4e-01 hfull 1.4e-01
+ k  1 g0.5: eigM[0.70,0.96|1.03] rhoPsi 0.904 |K0|/|Om| 0.002 | ana D5 med: h0 2.3e-01 h1 2.3e-01 h4 2.1e-01 h8 2.0e-01 hfull 1.9e-01
+ k  1 g1.0: eigM[0.47,0.88|1.04] rhoPsi 0.903 |K0|/|Om| 0.008 | ana D5 med: h0 4.4e-01 h1 4.0e-01 h4 3.1e-01 h8 2.8e-01 hfull 2.6e-01
+ k 10 g0.1: eigM[1.00,1.00|10.00] rhoPsi 0.368 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-01 h1 1.4e-01 h4 1.4e-01 h8 1.4e-01 hfull 1.4e-01
+ k 10 g0.5: eigM[0.98,1.00|10.02] rhoPsi 0.367 |K0|/|Om| 0.001 | ana D5 med: h0 1.4e-01 h1 1.4e-01 h4 1.4e-01 h8 1.4e-01 hfull 1.4e-01
+ k 10 g1.0: eigM[0.93,0.99|10.05] rhoPsi 0.366 |K0|/|Om| 0.002 | ana D5 med: h0 1.5e-01 h1 1.4e-01 h4 1.4e-01 h8 1.4e-01 hfull 1.4e-01
+ k100 g0.1: eigM[1.00,1.00|100.00] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-01 h1 1.4e-01 h4 1.4e-01 h8 1.4e-01 hfull 1.4e-01
+ k100 g0.5: eigM[1.00,1.00|100.02] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-01 h1 1.4e-01 h4 1.4e-01 h8 1.4e-01 hfull 1.4e-01
+ k100 g1.0: eigM[0.99,1.00|100.06] rhoPsi 0.000 |K0|/|Om| 0.000 | ana D5 med: h0 1.4e-01 h1 1.4e-01 h4 1.4e-01 h8 1.4e-01 hfull 1.4e-01

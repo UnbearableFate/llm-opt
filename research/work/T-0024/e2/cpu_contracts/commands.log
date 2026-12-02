@@ -1,0 +1,60 @@
+$ /home/yu/workspace/llm-opt-worktrees/T-0024/.venv/bin/python -m pytest --collect-only -q -p no:cacheprovider tests/optim tests/moe tests/driver tests/e2 (rc 0)
+ss.py::test_grouping_rule_disagrees_with_a_different_partition
+tests/e2/test_e2_harness.py::test_hidden_matrix_rule_excludes_routers_tables_and_norms
+tests/e2/test_e2_harness.py::test_clip_check_on_short_runs[common_hash_muon_eo_stock]
+tests/e2/test_e2_harness.py::test_clip_check_on_short_runs[reference_muon_matrix_unit_tight]
+tests/e2/test_e2_harness.py::test_clip_check_detects_a_wrong_threshold
+tests/e2/test_e2_harness.py::test_recipe_probes
+tests/e2/test_e2_harness.py::test_recipe_probe_detects_a_shadowed_tfg
+tests/e2/test_e2_harness.py::test_soap_refresh_counts_follow_the_steps
+tests/e2/test_e2_harness.py::test_owner_arm_end_to_end
+tests/e2/test_e2_harness.py::test_owner_resume_arm_end_to_end
+tests/e2/test_e2_harness.py::test_routing_arm_end_to_end
+tests/e2/test_e2_harness.py::test_result_files_are_written
+tests/e2/test_e2_harness.py::test_assemble_matches_the_driver_initialisation
+tests/e2/test_e2_harness.py::test_inprocess_resume_is_bitwise_on_cpu[cpu_dense_tiny32k_soap_eo_stock]
+tests/e2/test_e2_harness.py::test_inprocess_resume_is_bitwise_on_cpu[cpu_moe_tiny32k_hash_adamw_torch]
+tests/e2/test_e2_harness.py::test_inprocess_resume_detects_a_lost_optimizer_state
+tests/e2/test_e2_harness.py::test_reload_state_holds_the_full_state_and_detects_a_loss
+tests/e2/test_e2_harness.py::test_resume_structure_sees_a_removed_private_entry
+tests/e2/test_e2_harness.py::test_resume_structure_reports_private_values
+tests/e2/test_e2_harness.py::test_routing_rows_are_bound_to_the_case
+tests/e2/test_e2_harness.py::test_compare_tensors_rejects_nonfinite_and_signed_zero
+tests/e2/test_e2_harness.py::test_clip_unit_errors_never_skip_a_nan
+tests/e2/test_e2_harness.py::test_gpu_sampler_distinguishes_failure_from_an_empty_gpu
+tests/e2/test_e2_harness.py::test_l4_resume_arm_end_to_end_on_cpu
+tests/e2/test_e2_harness.py::test_l4_runs_arm_end_to_end_on_cpu
+tests/e2/test_e2_harness.py::test_expert_refresh_arm_end_to_end_on_cpu_and_its_negative_control
+tests/e2/test_e2_harness.py::test_contract_collection_ignores_pytest_addopts
+tests/e2/test_e2_harness.py::test_soap_refresh_counts_is_strict
+tests/e2/test_e2_harness.py::test_expert_activity_counts_idle_experts_and_requires_every_step
+tests/e2/test_e2_harness.py::test_a_nan_from_the_last_update_is_caught
+tests/e2/test_e2_harness.py::test_resume_structure_sees_cleared_module_counters
+tests/e2/test_e2_harness.py::test_recipe_probe_detects_a_copied_checkout_on_pythonpath
+tests/e2/test_e2_harness.py::test_module_state_same_sees_a_type_change
+
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/torch/jit/_script.py:365: 14 warnings
+  /home/yu/workspace/llm-opt-worktrees/T-0024/.venv/lib/python3.13/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+608 tests collected in 4.68s
+
+$ /home/yu/workspace/llm-opt-worktrees/T-0024/.venv/bin/python -m pytest -q -p no:cacheprovider tests/optim tests/moe tests/driver tests/e2 --junitxml=/home/yu/workspace/llm-opt-runs/e2-out-37ed04e/cpu_contracts/junit.xml
+........................................................................ [ 11%]
+........................................................................ [ 23%]
+........................................................................ [ 35%]
+........................................................................ [ 47%]
+........................................................................ [ 59%]
+........................................................................ [ 71%]
+........................................................................ [ 82%]
+........................................................................ [ 94%]
+................................                                         [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/torch/jit/_script.py:365: 14 warnings
+  /home/yu/workspace/llm-opt-worktrees/T-0024/.venv/lib/python3.13/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+608 passed, 14 warnings in 2609.31s (0:43:29)

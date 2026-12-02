@@ -1,0 +1,5 @@
+# E-2 ready, CPU test: tiny MoE, hash routing x adamw_torch (exact document keys from the fixed_tokens data).
+extends: [base_adamw.yaml, data_text.yaml, shape_cpu_moe_tiny32k_hash.yaml, optim_adamw_torch.yaml]
+experiment:
+  tag: e2-cpu-moe-tiny32k-hash-adamw_torch
+  recipe: common_hypotheses

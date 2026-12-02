@@ -1,0 +1,9 @@
+# E-2: reference recipe, tier kaggle_t4, EO Muon on tfg's muon_except_router partition (router, tables and
+# norms on AdamW; two clip units adamw / matrix at tfg's default threshold 1.0). EO Muon, not tfg's own Muon
+# (T-0008 section 2); smoke hyper-parameters of optim_muon_eo_stock.yaml.
+extends: [../e2_ready/base_adamw.yaml, ../e2_ready/data_tfg_shards.yaml, ../e2_ready/shape_l4_ref_kaggle_t4.yaml, ../e2_ready/optim_muon_eo_stock.yaml]
+experiment:
+  tag: e2-l4-ref-kaggle-t4-muon_eo_stock
+reference:
+  partition: muon_except_router
+  muon_clip: 1.0

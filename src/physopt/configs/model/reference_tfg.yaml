@@ -1,0 +1,23 @@
+# reference_reproduction: the vendored muon-moe-routing model, adapted not rewritten.
+# Tier shapes come from vendor/muon-moe-routing/code/tfg/tier.py (commit 7c5c66a); nothing here redefines them.
+recipe: reference_reproduction
+vendor:
+  repo: https://github.com/marcoshernanz/muon-moe-routing
+  commit: 7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d
+  license: MIT (Copyright (c) 2026 Marcos Hernanz Anton)
+tier: mechanism  # tfg.tier.TIERS: laptop | kaggle_t4 | mechanism | confirmation
+vocab: 16384
+data:
+  kind: tfg_shards
+  dir: /home/yu/workspace/bb-muon/.local-data/timing  # read-only; revision 62fe597...
+  recipe_only: true  # only serves this recipe's tokenizer
+partition: adamw  # tfg.optim.PARTITIONS
+balanced: true  # loss-free bias on (tfg default)
+balance_loss: 0.0  # sequence-wise balance loss: not supported by the Runner (no second loss hook); tfg default is 0
+router_lr_multiplier: 1.0
+clip:
+  policy: per_optimizer  # tfg train.py clip_norms[kind]; ReferenceClipHook, Runner clipping off
+  adamw_clip: 1.0
+  muon_clip: 1.0
+runtime:
+  find_unused_parameters: true

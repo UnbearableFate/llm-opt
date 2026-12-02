@@ -1,0 +1,10 @@
+{
+  "commit": "61a71c363c25b940eeeb7e49018ada91c02847af",
+  "dirty": false,
+  "numpy": "2.5.5",
+  "wall_seconds": 1354.2404203414917,
+  "cpu_seconds": 16190.603293895721,
+  "workers": 12,
+  "n_runs": 34020,
+  "omp_num_threads": "1"
+}
