@@ -20,10 +20,18 @@ def _gain(response):
     return float(np.mean(response[rows, cols] - response.mean(axis=1)))
 
 
-def window(observations):
+def window(observations, common_assignment):
     responses = np.stack([obs.responses for obs in observations])
+    mean_response = responses.mean(axis=0)
+    rows, columns = common_assignment
+    assignments = np.stack([obs.specialization_assignment for obs in observations])
+    # Count each pair of distinct probe times once, comparing the same unit row.
+    first, second = np.triu_indices(len(observations), k=1)
+    retention = np.mean(assignments[first] == assignments[second])
     return {
-        "persistent": _gain(responses.mean(axis=0)),
+        "persistent": _gain(mean_response),
+        "common_gain": float(np.mean(mean_response[rows, columns] - mean_response.mean(axis=1))),
+        "identity_retention": float(retention),
         "instantaneous": float(np.mean([obs.specialization for obs in observations])),
         "rms_norm": float(np.sqrt(np.mean([obs.row_norms**2 for obs in observations]))),
         "mean_defects": float(np.mean([obs.defect for obs in observations])),
@@ -31,7 +39,7 @@ def window(observations):
     }
 
 
-def label_windows(early, late):
+def label_windows(early, late, size):
     """Conservative candidate screen. Ambiguous or drifting windows remain unresolved."""
     for name in ("persistent", "instantaneous"):
         if abs(late[name] - early[name]) > 0.075:
@@ -40,9 +48,11 @@ def label_windows(early, late):
         return "unresolved"
     if abs(np.log(late["rms_norm"] / early["rms_norm"])) > np.log(1.2):
         return "unresolved"
-    if min(early["persistent"], late["persistent"]) >= 0.70:
+    if min(early["common_gain"], late["common_gain"]) >= 0.70:
         return "ordered"
-    if max(early["instantaneous"], late["instantaneous"]) <= 0.55:
+    weak_alignment = max(early["instantaneous"], late["instantaneous"]) <= 0.55
+    mixed_identities = max(early["identity_retention"], late["identity_retention"]) <= 2 / size
+    if weak_alignment and mixed_identities:
         return "disordered"
     return "unresolved"
 
@@ -77,8 +87,15 @@ def run_cell(sim, eta, steps, destination):
     np.savez_compressed(destination, **arrays)
     if not all(finite):
         return {"label": "unresolved", "reason": "nonfinite"}
-    early, late = window(observations[17:25]), window(observations[25:33])
-    return {"label": label_windows(early, late), "early": early, "late": late}
+    return classify_late_probes(observations[17:25], observations[25:33])
+
+
+def classify_late_probes(early_probes, late_probes):
+    mean_response = np.mean([obs.responses for obs in early_probes + late_probes], axis=0)
+    common_assignment = linear_sum_assignment(mean_response, maximize=True)
+    early = window(early_probes, common_assignment)
+    late = window(late_probes, common_assignment)
+    return {"label": label_windows(early, late, len(mean_response)), "early": early, "late": late}
 
 
 def run_arm(name, seed, config, output):
