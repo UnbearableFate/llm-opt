@@ -43,7 +43,11 @@ def test_s_blend_equals_the_hand_computation_for_j_1_to_5(device):
             alpha = min(1.0, j / q)
             want = d_new if alpha >= 1 else (1 - alpha) * d_old + alpha * d_new
             want = want * (m.shape[0] * m.shape[1]) ** 0.25  # spectral scale, p_root_inv = 4
-            torch.testing.assert_close(applied[r0:r1, c0:c1], want, rtol=2e-5, atol=2e-6)
+            # ``applied`` is read back from p in FP32, (before - after) / lr, so it cannot resolve better than about
+            # one ulp of |p| over lr (here 4e-6 to 6e-6; the GH200 gate of E-0017 missed atol 2e-6 at 2.4e-6).
+            # A wrong blend (alpha one step off) differs by about 1, far above this.
+            readback = torch.finfo(torch.float32).eps * float(before[r0:r1, c0:c1].abs().max()) / lr
+            torch.testing.assert_close(applied[r0:r1, c0:c1], want, rtol=2e-5, atol=2e-6 + readback)
         if j < q:  # blending: old factors held, bytes counted
             assert st["blend_j"] == j and len(st["PL_old"]) == len(grid)
             assert opt.counters.old_p_bytes == sum(x.numel() * 4 for pair in old for x in pair) > 0

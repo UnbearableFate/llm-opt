@@ -19,8 +19,10 @@ arms:
     seeds: []
     split: none
     pass: >
-      returncode 0, passed > 0, failed 0, errors 0; counts recorded (local L4 at f120492 - 18 of 176 selected,
-      17 passed, 1 skipped by design (FP64-on-CUDA case), 158 deselected)
+      returncode 0, passed > 0, failed 0, errors 0; counts recorded (18 of 183 selected, 165 deselected; expected
+      17 passed, 1 skipped by design (FP64-on-CUDA case)). Revision 2: the job script uses the system GCC for
+      torch Inductor (revision 1 failed this gate on the GH200 with nvc++ from the nvidia module, ATT-0368-1), and
+      the S-blend test's tolerance includes the FP32 read-back resolution of its applied update.
   - name: lr_<value>
     what: from scratch, 1221 updates (20,004,864 tokens), matrix LR = value; dev NLL after 0, 305, 610, 916, 1221 updates
     values: [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]   # the ladder; which ones run is the rule below

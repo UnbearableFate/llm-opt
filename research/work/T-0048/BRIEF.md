@@ -19,6 +19,12 @@ block the task and say what.
 3. Output root `H02_OUT=/work/xg24i002/x10041/llm-opt/runs/e0017-<commit12>` (one directory for all arms; every arm
    writes `H02_OUT/<arm>/`). `H02_WORKSPACE=/work/xg24i002/x10041/llm-opt`.
 
+Revision 2 (after the gate failure of ATT-0368-1, see GATE_FAILURE.md): `ops/miyabi_h02_p1_common.sh` now exports
+`CC=/usr/bin/gcc CXX=/usr/bin/g++` after the module load (it prints both versions into the job log), and
+`test_s_blend_equals_the_hand_computation_for_j_1_to_5` allows the FP32 read-back resolution of the applied update.
+Stage the new sealed commit and start again from `gpu_tests` (a new run of revision 2; the revision-1 attempt stays as
+it is). Same output root naming (`e0017-<commit12>` of the new commit).
+
 ## Order (one arm per job, one GH200 each, at most 4 jobs at once)
 
 1. `gpu_tests` alone. It must pass (returncode 0, passed > 0, failed 0, errors 0). Record its counts (passed,
