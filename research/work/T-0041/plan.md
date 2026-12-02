@@ -33,7 +33,9 @@ prediction. Hence:
 
 ## 1. What H07 needs from R1 (sent to the coordinator for scientist-H1.8.1)
 
-- Exactly `src/physopt/configs/p1_prefix/r1.yaml` (T-0034, frozen: 3e-4 peak, 5 % warmup, cosine to 10 %,
+- R1 runs on data v2 (RQ-0004, user chose A, 2026-12-02: text.train 0.5B, dev/test unchanged), so 200M is single-epoch;
+  research/work/T-0041/r1-repetition.md (v1 repetition) is superseded. Otherwise exactly
+  `src/physopt/configs/p1_prefix/r1.yaml` (T-0034, frozen: 3e-4 peak, 5 % warmup, cosine to 10 %,
   16 × 1024 tokens/step, seed 0) at a recorded commit; no module that changes the trajectory (passive observers
   only if the trajectory stays bitwise that of r1.yaml).
 - The scheduled checkpoints, all kept until H-0039 has a final verdict: early 2731 / 5783 / 8834 (replay starts)

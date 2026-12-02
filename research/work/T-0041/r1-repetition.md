@@ -1,5 +1,7 @@
 # How sensitive is H07-P1 (H-0039) to R1's data repetition under v1? (for RQ-0004, 2026-12-02)
 
+> Superseded 2026-12-02: the user chose data v2 (RQ-0004, A); R1 runs single-epoch. Kept as the record of the v1 assessment.
+
 Facts (data v1, r1.yaml): text.train = 24,417 sequences of 1024 → 1,526.06 steps per epoch at 16 sequences/step.
 R1's forks fall at epoch boundaries: fork 3052 is 2 sequences before the end of epoch 2, 6104 is 4 before the end
 of epoch 4, 9155 is 22 before the end of epoch 6. So every H07 branch trains on data seen 2, 4 or 6 times, and
