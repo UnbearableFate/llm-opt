@@ -1,0 +1,17 @@
+{
+ "early": 8834,
+ "fork": 9155,
+ "steps_compared": 321,
+ "missing": [],
+ "n_missing": 0,
+ "n_diff": 0,
+ "first_diffs": [],
+ "keys": [
+  "loss",
+  "lr",
+  "grad_norm",
+  "update_norm",
+  "clip_coef"
+ ],
+ "equal": true
+}

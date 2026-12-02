@@ -51,6 +51,7 @@ def run_replay_for(
     env: DistEnv,
     ledger: RunLedger | None = None,
     on_runner: Any = None,
+    l4_fixed_bases: Path | None = None,
 ) -> dict[str, Any]:
     fork = cfg.fork_named(fork_name)
     return run_replay(
@@ -60,6 +61,7 @@ def run_replay_for(
         env=env,
         ledger=ledger,
         on_runner=on_runner,
+        l4_fixed_bases=l4_fixed_bases,
     )
 
 

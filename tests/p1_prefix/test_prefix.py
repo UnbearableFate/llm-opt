@@ -24,7 +24,6 @@ def test_frozen_recipes_and_committed_checkpoint_steps():
         assert spec.optimizer.name == "adamw_torch"
         assert spec.experiment.seed == spec.data_seed == 0
         assert spec.data.split == "train"
-        assert spec.data.manifest == "src/physopt/configs/data/v1.json"
         assert (spec.data.sequence_length, spec.data.global_batch_sequences) == (1024, 16)
         assert spec.optimizer.lr == 3e-4
         assert (spec.optimizer.warmup_fraction, spec.optimizer.min_lr_ratio) == (0.05, 0.1)
@@ -34,6 +33,8 @@ def test_frozen_recipes_and_committed_checkpoint_steps():
         assert spec.protocol.steps == budget // 16_384
         assert RunSpec.from_dict(spec.to_dict()).digest() == spec.digest()
     assert (r1.data.kind, r1.data.domain) == ("fixed_tokens", "text")
+    assert r1.data.manifest == "src/physopt/configs/data/v2.json"  # RQ-0004 option A
+    assert r4.data.manifest == "src/physopt/configs/data/v1.json"  # R4 belongs to H06; re-pointed there
     steps = r1.protocol.checkpoint_steps
     assert len(steps) == 6
     for nominal, early, fork in zip(
