@@ -137,6 +137,15 @@ arm in E, decided when E is designed.
     remaining E-0017 arms (debug-g), runs `summarize`; I accept T-0048, merge into T-0051, set LR, cap and walltimes,
     `rl experiment set E-0019`, `rl task test T-0051`, design review, dispatch. Stages E, F follow (plan § 4).
 
+- 2026-12-02 · Coordinator authorized resumption. E-0017 accepted at 6b19ffa (EV-0019,
+  EV-0020). Five LR arms selected matrix LR 0.001 at final dev NLL 4.25337. Four timing
+  arms estimate 1.246 GH200 h of training for C+D and 6.968 for C–F. Allocation for E-0017
+  including both gate runs and the QR timeout was 0.374 GH200 h. MSG-0215 records retention.
+  The calibration archive is in the main checkout at `research/work/T-0048/e0017/` with
+  report `research/work/T-0048/REPORT.md`. T-0051 design 4f8c9c3 uses the selected LR,
+  18 min for the prefix and 25 min per row. Local semantic checks covered 28 CPU cases
+  and the CUDA case separately. RV-0071 reviews the design before dispatch (D-0053).
+
 ## 6. Known limits of the design
 
 - The QR control removes basis staleness and also shrinks the refresh jumps. A P/J difference that vanishes under QR
