@@ -30,6 +30,8 @@ from emerging_optimizers import __version__ as EO_VERSION
 from emerging_optimizers.legacy_soap import SOAP
 from emerging_optimizers.orthogonalized_optimizers import Muon
 from emerging_optimizers.shampoo import KlShampoo, KlSoapV3, Shampoo
+from emerging_optimizers.shampoo.shampoo import get_shampoo_scale_factor
+from emerging_optimizers.utils.eig import orthogonal_iteration
 
 from physopt.optim.registry import OptimizerConfigError
 
@@ -139,6 +141,22 @@ def build_eo(
     ]
     check_dtypes(name, flat)
     return cls(param_groups, **kwargs)
+
+
+# ---------------------------------------------------------------------------------------------
+# EO math pieces used by the research optimizers (physopt.methods): re-exported here because this
+# is the only module that may import ``emerging_optimizers``. They are EO's functions, unchanged.
+# ---------------------------------------------------------------------------------------------
+def shampoo_scale_factor(
+    L: torch.Tensor, R: torch.Tensor, p_root_inv: float, mode: str, *, eps: float
+) -> float | torch.Tensor:
+    """EO's ``get_shampoo_scale_factor`` for the (not KL-corrected) Shampoo factors ``L``, ``R``."""
+    return get_shampoo_scale_factor(L, R, p_root_inv, mode, kl_corrected=False, eps=eps)  # type: ignore[arg-type]
+
+
+# ``orthogonal_iteration`` (imported above) is EO's ``utils.eig.orthogonal_iteration``: ``Q <- QR(L Q).Q``
+# ``power_iter_steps`` times, eigenvalue estimates ``diag(Q^T L Q)``, both sorted descending (the
+# update behind ``soap_utils.get_eigenbasis_qr``). Re-exported, unchanged.
 
 
 def describe() -> dict[str, Any]:

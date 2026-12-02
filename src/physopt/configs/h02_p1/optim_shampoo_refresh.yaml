@@ -1,0 +1,22 @@
+# shampoo_refresh (physopt research, math after EO v0.5.0 Shampoo): the prefix arm F with K = 10, a value
+# outside the fork grid (SOAP's reference frequency). Every key is explicit (no defaults anywhere).
+# lr 0.01 is a PLACEHOLDER (the matrix LR screen is stage B).
+optimizer:
+  name: shampoo_refresh
+  owner_rule: greedy_numel
+  matrix:
+    lr: 0.01
+    momentum: 0.9          # beta1
+    shampoo_beta: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.1
+    p_root_inv: 4
+    scale_mode: spectral
+    block_size: 1024       # 1376 -> 1024 + 352
+    arm: F
+    K: 10
+    delta: null            # K/4 for P / J / Pbal (F, S and every do not read it)
+    window: 1024
+    q: 4
+    schedule_seed: 0       # independent of the model / data seed
+    repair: none

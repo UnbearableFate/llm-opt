@@ -136,14 +136,11 @@ def build_optimizer(adapter: ModelAdapter, plan: OptimizerPlan, env: DistEnv) ->
             "clip_norm": plan.clip_norm,
             "group_name": "matrix",
         }
-        parts.append(
-            SubOptimizer(
-                plan.matrix_name,
-                "matrix",
-                registry.construct(plan.matrix_name, [group], cfg),
-                cfg,
-            )
-        )
+        matrix_opt = registry.construct(plan.matrix_name, [group], cfg)
+        attach = getattr(matrix_opt, "attach_names", None)
+        if attach is not None:  # research optimizers that report per layer / role
+            attach({id(adapter.parameter(n)): (n, adapter.spec(n).role) for n in matrix_names})
+        parts.append(SubOptimizer(plan.matrix_name, "matrix", matrix_opt, cfg))
 
     if adamw_names:
         cfg = registry.normalise_config(registry.ADAMW, plan.adamw)
