@@ -95,6 +95,12 @@ arm in E, decided when E is designed.
   LR within 0.01 nats of the best dev NLL at 20M; timing of F K=8, F K=64, every, qr_full K=16. Runs on v1 (20M < one
   epoch), so it does not wait on RQ-0004. Design review RV-0052 requested.
 
+- 2026-12-02 · RQ-0004 answered by the user: option A, widened (text.train 0.5B, code.train >= 100M from the same two
+  codeparrot files; dev/test/probe byte-identical to v1; R1/R2/R4 and later P1 use v2). D-0043. Prep T-0049 builds v2
+  and copies it to Miyabi. R2 (stage C) and every H02 fork use v2.
+- 2026-12-02 · E-0017 design review RV-0052 passed at 531c52a after fixes (bugs inside the optimizer no longer count as an
+  unstable LR; at_edge flag). T-0048 dispatched, design sealed.
+
 ## 6. Known limits of the design
 
 - The QR control removes basis staleness and also shrinks the refresh jumps. A P/J difference that vanishes under QR
