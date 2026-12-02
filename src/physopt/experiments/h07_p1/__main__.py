@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("replay", help="replay one fork's prefix only (bases, series, integrity)")
     common(p)
     compute(p)
+    p.add_argument(
+        "--l4-fixed-bases", type=Path, help="compare replay against R1 and these L4 fixed bases"
+    )
     p = sub.add_parser("run-fork", help="replay (if needed), then the branch arms and evaluations")
     common(p)
     compute(p)
@@ -81,7 +84,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise SystemExit("the gate-1 engine uses a single rank")
     ledger = RunLedger(args.ledger) if args.ledger else RunLedger()
     if args.command == "replay":
-        info = run_replay_for(cfg, args.fork, out, env=env, ledger=ledger)
+        info = run_replay_for(
+            cfg, args.fork, out, env=env, ledger=ledger, l4_fixed_bases=args.l4_fixed_bases
+        )
         print(
             json.dumps(
                 {"compare_fork": info["compare_fork"]["identical"], "run_id": info["run_id"]}

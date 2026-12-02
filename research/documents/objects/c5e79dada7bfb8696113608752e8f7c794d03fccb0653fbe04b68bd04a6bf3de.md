@@ -1,0 +1,75 @@
+# E-0021 · H06-P1 evidence (H-0036)
+
+Scientist: scientist-H1.6.2.1 (T-0040). Execute task T-0053. Code: src/physopt/experiments/h06_p1_evidence.py
+on the T-0046 driver src/physopt/experiments/h06_p1.py; job ops/miyabi_h06_p1.{pbs,sh}. Manifest arms.yaml;
+run instructions BRIEF.md; tests tests/h06_p1_evidence (rule, configs, test-split path) and tests/h06_p1 (driver).
+
+## Question
+
+From the shared R4 checkpoint (data v2, 100M tokens at λ = 0.2), does the Krylov/Lanczos low-rank
+counterdiabatic control (r = 8, every refresh that serves the ramp kept, GGN products charged) make the fast
+λ ramp end better than the fast ramp alone, than the same number of extra plain updates, and than a random
+direction in the same basis, and at equal wall time come close to or beat the slow ramp?
+
+## Inputs (fixed before this experiment)
+
+- **R4**: E-0020's step-006103 checkpoint of `p1_prefix/r4_v2.yaml` (built once on the local L4, copied to
+  Miyabi unchanged; the driver checks its RunSpec digest and clock). Every arm starts from it.
+- **frozen.json** from E-0020 (T-0052), copied unchanged: fork peak LR, margin m, V_target, control
+  (c_μ, α, cap, r = 8, K = 32). The job writes the five arm configs from it (`configs`); `decide` refuses a run
+  whose recorded config differs from that derivation.
+- Data v2 (`src/physopt/configs/data/v2.json`, fingerprint 59c327ffc4cf); dev for the rule, test once (below).
+
+## Arms (one GH200 node, one process at a time, in this order)
+
+| arm | λ ramp | method | config |
+|---|---|---|---|
+| slow | w = 0.6 (steps 610–2441) | AdamW | h06_p1/slow.yaml + frozen |
+| fast | w = 0.1 (steps 1373–1678) | AdamW | h06_p1/fast.yaml + frozen |
+| ctrl | w = 0.1 | AdamW + control δ = −α·Δλ·U(C+μI)⁻¹Uᵀh on layers.3.mlp.up_proj, 11 refreshes 1345…1665 | ctrl.yaml + frozen |
+| rand | w = 0.1 | ctrl's basis and refreshes, coefficients ‖a‖·z/‖z‖ | rand.yaml + frozen |
+| extra | w = 0.1 | per ctrl refresh, as many extra AdamW updates on the probe sequences as ctrl's charged units | extra.yaml + frozen, `--match-control ctrl` |
+
+Each fork: 3051 steps × 16,384 tokens (49.99M), re-warm 5 % to the peak, cosine to 10 %; evaluations of the full
+dev A and B splits every 305 steps and at 3051. All arms see the same sample sequence (the driver's summary
+checks it, and that extra's units equal ctrl's).
+
+## Rule (code: `decide`, `value_at_wall`)
+
+V_end = 0.2·V_A + 0.8·V_B at step 3051 (H06 doc § 5). m = frozen margin.
+
+1. ctrl better than X ⇔ V_end(ctrl) ≤ V_end(X) − m, for X = fast, extra, rand (dev).
+2. Equal time with slow: W = slow's elapsed wall time at its step-3051 evaluation; V_ctrl(W) = ctrl's V_end
+   linear in elapsed wall time between its bracketing evaluations (its final value if it finished within W).
+   Condition: V_ctrl(W) ≤ V_end(slow) + m (dev).
+3. If 1–2 all hold: the final test split, opened once on the local L4 from the five step-3051 checkpoints
+   through the driver's own evaluator (`test-eval`), must give V_test(ctrl) < V_test(X) for X = fast, extra, rand.
+
+**supported** ⇔ 1, 2 and 3 hold. **challenged** otherwise; a dev failure decides without opening the test
+split. The verdict names the failed conditions and reads the diagnostics (below); a challenge is diagnosed, not
+scaled up (H-0036).
+
+Secondary (never set the status): the driver summary (time to V_target, excess-loss area, F_A, overhead,
+units), the ramp-window evaluations at 1525 and 1830, and for ctrl and rand on the ramp steps the cap-active
+share, mean cos(δ, −g) and mean |δ|/EMA; ctrl's control-time share of its wall time.
+
+## Choices and their reasons
+
+- **One node, sequential arms** (the draft had one node per arm): the equal-time condition compares wall times,
+  so slow and ctrl run on the same GPU in the same job. Each arm is its own process; order puts extra after ctrl
+  (it reads ctrl's records).
+- **Wall time includes the evaluations and the step-1344 checkpoint**: every arm does the same 11 evaluations
+  and checkpoint, so they add the same cost; control overhead is what differs.
+- **R4 from the L4, forks on GH200**: the comparisons are among forks of one parent on one platform. The L4
+  calibration chose LR, m and V_target as loss values; the GH200 forks may differ from the L4 ones in rounding,
+  which is why m includes a measured noise floor and the comparisons are within this job.
+- **Test split only after a dev pass, once**: the method is frozen (frozen.json); a dev failure already decides,
+  so the split stays closed for later work. The access is logged (`final_test_access` events).
+- **Trials before the formal job**: a local L4 smoke of the five smoke configs (96 steps, K 8; two refreshes on
+  the ramp) and a GH200 smoke job of the same, which also measures the per-arm time that sizes the formal
+  walltime. Neither is evidence.
+
+## Limits
+
+One seed, one data order, one parent; m rests on one paired perturbation (E-0020). A supported result says the
+control beats these controls at this scale on this lineage, not that the margin holds across seeds.
