@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import asdict
 from itertools import pairwise
 
@@ -176,7 +177,19 @@ def summarize(cells: list[dict]) -> dict:
 
     applicable = [row for row in cells if row["relative_error"] is not None]
     worst = max(applicable, key=lambda row: row["relative_error"]["value"], default=None)
+    counts = Counter(row["relative_error"]["status"] for row in applicable)
+    upper = max((row["relative_error"]["interval"][1] for row in applicable), default=None)
     return {
+        "metrics": {
+            "max_relative_error": worst["relative_error"]["value"] if worst else None,
+            "max_relative_error_upper": upper,
+            "within_cells": counts["within"],
+            "outside_cells": counts["outside"],
+            "unresolved_cells": counts["unresolved"],
+            "resolved_richardson_pairs": sum(
+                pair["resolved"] for group in series for pair in group["pairs"]
+            ),
+        },
         "reference_relative_error_threshold": REFERENCE_THRESHOLD,
         "max_relative_error": (
             {"cell": worst["cell"], **worst["relative_error"]} if worst is not None else None
