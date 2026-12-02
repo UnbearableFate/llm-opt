@@ -5,7 +5,8 @@ PBS job 4359969.opbs on debug-g: queued 12:33:31 JST, started 13:34:49, walltime
 Command (driver): `python -m pytest -q -rs -p no:cacheprovider --basetemp=<out>/gpu_tests/pytest tests/methods/h02_refresh -k cuda`.
 
 Counts: 6 failed, 11 passed, 1 skipped, 165 deselected, 0 errors (18 selected). Skip: test_h02_equivalence.py:52, FP64 on CUDA
-(by design, as on the L4). The manifest note quoted 158 deselected at f120492; 7 more tests exist at 531c52a (not checked).
+(by design, as on the L4). The manifest note quoted 158 deselected (176 collected) at f120492; at 531c52a a local CPU
+`pytest --collect-only tests/methods/h02_refresh` collects 183 = 18 selected + 165 deselected, the same as the job.
 
 Failures (log: research/work/T-0048/e0017/gpu_tests/pytest.log):
 1. `test_h02_blend_repair.py::test_s_blend_equals_the_hand_computation_for_j_1_to_5[cuda]` (line 46): 1 of 48 elements outside
