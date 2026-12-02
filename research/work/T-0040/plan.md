@@ -79,3 +79,9 @@ a larger code train split needs the user's decision (constraints: data file list
   local evaluation. Both estimates now price refresh-grid steps (11) and the ramp end (1) apart (RV-0062#F2).
   Estimate to the coordinator: E-0020 1-1.5 GH200·h (cap 2.5), E-0021 0.7-1 (cap 1.5). Reviews RV-0067 and
   RV-0062 (recheck) open.
+- 06:20 RV-0067 (E-0020 rev 2): F1 (L4 smoke gated on GH200 limits) and F3 (cumulative GH200 budget) fixed at
+  4db96de (PLANNED_LIMIT_S 8100 protected; E-0020 rev 3). F2 (smoke records before formal runs) left open:
+  the brief gates r4/calib on both smoke records. GH200 smoke: small-g estimated a 15 h wait, so 4361607 was
+  deleted unstarted (ATT-0380-1 cancelled) and resubmitted to debug-g (4361783, ATT-0386-1, formal H06_OUT).
+  T-0052 dispatched with F2 flagged; the researcher records the smokes (L4 after the coordinator's OK).
+  small-g backlog (~1100 queued) may delay r4/calib and E-0021 by many hours.
