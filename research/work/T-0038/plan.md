@@ -146,6 +146,17 @@ arm in E, decided when E is designed.
   18 min for the prefix and 25 min per row. Local semantic checks covered 28 CPU cases
   and the CUDA case separately. RV-0071 reviews the design before dispatch (D-0053).
 
+- 2026-12-02 · E-0019 accepted (T-0051, mainline 5bccb35). The four main momentum rows and
+  the alternate-cursor replicate completed all 25 paired forks. The maximum disagreement on the
+  replicate row gave τ = 0.000685955226. No main row had an intermediate peak at K = 8, 16 or
+  32. EV-0033 records `no_fingerprint`; Stage E has no candidate bands. The C1 stop rule
+  ended the sweep before P/J, QR repair or independent-seed confirmation. D-0071 is the draft
+  verdict challenging H-0007 on the tested Dense42M configuration, submitted for review RV-0096.
+- The permanent local archive is `/home/yu/workspace/llm-opt-runs/T-0051/e0019-6ecc76bdd595`.
+  Its 228 SHA256SUMS entries and the 15 declared artifact digests were checked at acceptance.
+  The archive contains the report, both analyses, all seven job directories and PBS logs.
+  Raw checkpoints remain on Miyabi. MSG-0305 and MSG-0308 record retention and release authority.
+
 ## 6. Known limits of the design
 
 - The QR control removes basis staleness and also shrinks the refresh jumps. A P/J difference that vanishes under QR
