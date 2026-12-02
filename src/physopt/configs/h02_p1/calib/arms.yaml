@@ -15,6 +15,9 @@ common:
   seed: 0 (init and data order), schedule_seed 0
 # Revision 3: concrete arm names (rl matches a run's arm name exactly; revision 2 had the templates lr_<value> and
 # timing_<mode>), and gpu_tests without a seeds key (it takes no seed). No code changed.
+# Revision 3, after review RV-0066: every arm declares the config its result manifest reports (calib.arm_identity: matrix_lr, mode; the
+# full run configuration is the manifest's run_config), the result manifests report the arm's split, and their
+# artifacts are repository paths under research/work/T-0048/e0017/<arm>/ with blake2b digests (the fetched copies).
 lr_ladder: [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]   # one arm per value; which ones run is lr_rule
 lr_rule: >
     Round 1: 3e-4, 3e-3, 3e-2. Then, repeatedly, the untested ladder neighbours of the LR with the lowest final dev
@@ -38,46 +41,57 @@ arms:
   - name: lr_1e-4
     what: &lr_what from scratch, 1221 updates (20,004,864 tokens), matrix LR = the value in the arm name; dev NLL after 0, 305, 610, 916, 1221 updates; run only when lr_rule asks for it
     seeds: [0]
+    config: {matrix_lr: 1.0e-4}
     split: train (updates), dev (evaluation)
   - name: lr_3e-4
     what: *lr_what
     seeds: [0]
+    config: {matrix_lr: 3.0e-4}
     split: train (updates), dev (evaluation)
   - name: lr_1e-3
     what: *lr_what
     seeds: [0]
+    config: {matrix_lr: 1.0e-3}
     split: train (updates), dev (evaluation)
   - name: lr_3e-3
     what: *lr_what
     seeds: [0]
+    config: {matrix_lr: 3.0e-3}
     split: train (updates), dev (evaluation)
   - name: lr_1e-2
     what: *lr_what
     seeds: [0]
+    config: {matrix_lr: 1.0e-2}
     split: train (updates), dev (evaluation)
   - name: lr_3e-2
     what: *lr_what
     seeds: [0]
+    config: {matrix_lr: 3.0e-2}
     split: train (updates), dev (evaluation)
   - name: lr_1e-1
     what: *lr_what
     seeds: [0]
+    config: {matrix_lr: 1.0e-1}
     split: train (updates), dev (evaluation)
   - name: timing_F_K8
     what: &timing_what smoke.run_mode on the GH200 config, 20 untimed + 200 timed updates, timing and R_t on
     seeds: [0]
+    config: {mode: F_K8}
     split: train
   - name: timing_F_K64
     what: *timing_what
     seeds: [0]
+    config: {mode: F_K64}
     split: train
   - name: timing_every
     what: *timing_what
     seeds: [0]
+    config: {mode: every}
     split: train
   - name: timing_qr_full_K16
     what: *timing_what
     seeds: [0]
+    config: {mode: qr_full_K16}
     split: train
 metrics:
   primary: final dev NLL (1221 updates) per LR arm

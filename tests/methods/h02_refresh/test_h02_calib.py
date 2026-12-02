@@ -4,6 +4,7 @@ the arm configuration, the dev evaluator, an LR arm end to end on CPU, pytest-co
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+import yaml
 
 from physopt.experiments.h02_p1 import calib
 from physopt.experiments.runspec import load_runspec
@@ -155,6 +157,100 @@ def test_dev_evaluator_gives_log_vocab_for_a_uniform_model():
     assert model.training  # restored
 
 
+# --- result manifests as rl run import-result reads them ----------------------------------------------
+MANIFEST = calib.REPO / "src/physopt/configs/h02_p1/calib/arms.yaml"
+
+
+def _canonical(
+    arm, seed, split, config
+):  # rl's manifest.config_digest input (no allowed overrides here)
+    return json.dumps(
+        {
+            "arm": str(arm),
+            "seed": None if seed is None else str(seed),
+            "split": split,
+            "config": config,
+        },
+        sort_keys=True,
+    )
+
+
+def assert_importable(man: dict, out_dir: Path) -> None:
+    """What rl compares on import: the arm exists in the manifest, the seed is one of its seeds, and (arm, seed,
+    split, config) equal the arm's; every artifact is a repository path under ARTIFACT_ROOT/<arm>/ whose blake2b
+    digest is the file's (the fetched copy is checked the same way)."""
+    arms = {a["name"]: a for a in yaml.safe_load(MANIFEST.read_text())["arms"]}
+    arm = arms[man["arm"]]
+    seeds = arm.get("seeds")
+    if seeds is not None:
+        assert str(man["seed"]) in {str(x) for x in seeds}
+    assert _canonical(man["arm"], man.get("seed"), man["split"], man["config"]) == _canonical(
+        arm["name"], man.get("seed"), arm["split"], arm.get("config") or {}
+    )
+    assert man["status"] in ("complete", "partial") and man["artifacts"]
+    prefix = f"{calib.ARTIFACT_ROOT}/{out_dir.name}/"
+    for art in man["artifacts"]:
+        assert art["path"].startswith(prefix) and not Path(art["path"]).is_absolute()
+        local = out_dir / art["path"].removeprefix(prefix)
+        assert art["digest"] == calib.file_digest(local)
+        h = hashlib.blake2b(local.read_bytes(), digest_size=32).hexdigest()
+        assert art["digest"] == f"blake2b:{h}"
+
+
+def test_every_manifest_arm_declares_what_its_results_report():
+    arms = yaml.safe_load(MANIFEST.read_text())["arms"]
+    assert [a["name"] for a in arms] == calib.all_arms()
+    for a in arms:
+        ident = calib.arm_identity(a["name"])
+        assert (a.get("config") or {}) == ident["config"] and a["split"] == ident["split"]
+        assert (a.get("seeds") is None) == (ident["seed"] is None)
+    assert [float(v) for v in yaml.safe_load(MANIFEST.read_text())["lr_ladder"]] == list(LADDER)
+
+
+def test_timing_arm_manifest_is_importable(tmp_path: Path, monkeypatch):
+    from physopt.methods.h02_refresh import smoke
+
+    def fake_run_mode(mode, out, **kw):
+        (out / mode).mkdir(parents=True)
+        (out / mode / "result.json").write_text("{}")
+        (out / mode / "steps.jsonl").write_text("{}\n")
+        return {
+            "tokens_per_second": 1.0,
+            "step_seconds_mean": 0.1,
+            "events": {
+                "seconds_per_event": 0.2,
+                "seconds_per_repair_step": None,
+                "event_steps": 3,
+                "repair_steps": 0,
+            },
+            "cuda_peak_allocated_mb": 0.0,
+            "losses": {"all_finite": True},
+        }
+
+    monkeypatch.setattr(smoke, "run_mode", fake_run_mode)
+    calib.run_timing_arm("every", tmp_path)
+    man = json.loads((tmp_path / "timing_every" / "manifest.json").read_text())
+    assert man["config"] == {"mode": "every"} and man["split"] == "train" and man["seed"] == 0
+    assert len(man["artifacts"]) == 3
+    assert_importable(man, tmp_path / "timing_every")
+
+
+def test_gpu_tests_manifest_is_importable(tmp_path: Path, monkeypatch):
+    import subprocess
+
+    def fake_run(cmd, **kw):
+        return subprocess.CompletedProcess(
+            cmd, 0, "17 passed, 1 skipped, 165 deselected in 9.0s\n", ""
+        )
+
+    monkeypatch.setattr(calib.subprocess, "run", fake_run)
+    res = calib.run_gpu_tests(tmp_path)
+    man = json.loads((tmp_path / "gpu_tests" / "manifest.json").read_text())
+    assert res["status"] == "complete" and "seed" not in man and man["config"] == {}
+    assert man["split"] == "none" and man["run_config"]["command"][-1] == "cuda"
+    assert_importable(man, tmp_path / "gpu_tests")
+
+
 # --- an LR arm end to end on CPU (tiny model, synthetic data, stub evaluator) ------------------------
 TINY = "src/physopt/configs/h02_p1/cpu_tiny_shampoo_refresh.yaml"
 
@@ -190,6 +286,8 @@ def test_lr_arm_runs_and_writes_result_and_manifest(tmp_path: Path):
         and man["arm"] == "lr_1e-2"
         and man["metrics"]["dev_nll_final"] == 4.5
     )
+    assert man["outcome"] == "complete" and man["run_config"]["matrix"]["lr"] == 1e-2
+    assert_importable(man, d)
     assert len((d / "steps.jsonl").read_text().splitlines()) == 4
     assert calib.lr_results(tmp_path) == {1e-2: 4.5}
 
@@ -205,7 +303,13 @@ def test_lr_arm_with_non_finite_dev_nll_is_a_failed_run(tmp_path: Path):
     )
     assert res["status"] == "failed" and res["failure"]["step"] == 2 and res["steps_done"] == 2
     man = json.loads((tmp_path / "lr_1e-2" / "manifest.json").read_text())
-    assert man["status"] == "failed" and man["metrics"]["failed"] == 1.0
+    # an instability is a result of the LR screen: importable (status complete), outcome failed, never best
+    assert (
+        man["status"] == "complete"
+        and man["outcome"] == "failed"
+        and man["metrics"]["failed"] == 1.0
+    )
+    assert_importable(man, tmp_path / "lr_1e-2")
     assert calib.lr_results(tmp_path) == {1e-2: None}
 
 
