@@ -1,0 +1,24 @@
+experiment: E-0030
+hypothesis: H-0046
+arms:
+  - name: gh200_pilot
+    seeds: [7301]
+    split: text.train
+    config:
+      steps: [6104, 12207]
+      sequences_per_cell: 24
+      tokens_per_sequence: 1024
+      invocations_per_checkpoint:
+        - {grid: pilot, mode: serial, directions: 2, fp32_reference: true}
+        - {grid: pilot, mode: vmap, directions: 2, fp32_reference: true}
+        - {grid: wide4, mode: vmap, directions: 4, fp32_reference: false}
+        - {grid: wide8, mode: vmap, directions: 8, fp32_reference: false}
+      direction_origin: generated_timing_only
+      full_sequences_per_checkpoint: 32768
+      full_directions_per_checkpoint: 96
+      pbs_minutes: 7
+      gpu_count: 1
+      training_tokens: 0
+metrics: [directional_tokens_per_second, jvp_only_directional_tokens_per_second, vram, fp32_reference_error, projected_jvp_hours, remaining_gh200_hours]
+allowed: []
+stop_when: One seven-minute single-GH200 job or the end of the registered grid, whichever comes first. Retain every status and partial journal. No retries in this experiment.

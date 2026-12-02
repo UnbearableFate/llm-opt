@@ -1,0 +1,45 @@
+experiment: E-0027
+hypothesis: H-0046
+arms:
+  - name: momentum16
+    seeds: [69001]
+    split: synthetic_heldout
+    config:
+      dimension: 16
+      optimizer: momentum
+      wall_seconds: 1800
+      design: &grid
+        condition_numbers: [10, 100, 1000]
+        signal_fractions: [0, 0.01, 0.05, 0.1, 0.3]
+        curvature_contrasts: [0, 0.4]
+        instances: 20
+        cell:
+          buffers: 1
+          batches_per_buffer: 256
+          batch_size: 8
+          band_periods: [16, 128]
+          gradient_scale: 1.0
+          residual_law: fixed-buffer-mean
+          beta1: 0.9
+          beta2: 0.999
+          epsilon: 1.0e-8
+          learning_rate: null
+          initial_displacement: 0.0
+          probe_displacement: 0.0
+          predictor_replicates: 128
+          outcome_replicates: 128
+  - name: momentum128
+    seeds: [69002]
+    split: synthetic_heldout
+    config: {dimension: 128, optimizer: momentum, wall_seconds: 3600, design: *grid}
+  - name: adam16
+    seeds: [69003]
+    split: synthetic_heldout
+    config: {dimension: 16, optimizer: adam, wall_seconds: 4800, design: *grid}
+  - name: adam128
+    seeds: [69004]
+    split: synthetic_heldout
+    config: {dimension: 128, optimizer: adam, wall_seconds: 6000, design: *grid}
+metrics: [band_reduction, loss_reduction, sign_accuracy, prediction_error_loss, prediction_error_variance, red_reversal, shuffled_and_zero_controls]
+allowed: []
+stop_when: One run per shape; stop an arm at its wall limit, first numerical or audit error, or after 600 cells. No retries. Incomplete coverage cannot support the gate.
