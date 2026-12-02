@@ -51,3 +51,7 @@ a larger code train split needs the user's decision (constraints: data file list
 - 2026-12-02 00:26 task received. 00:36 pilot S0 started (RUN-0350, trial, L4). 00:5x T-0046 (prep) dispatched.
 - 01:16 pilot prefix done: code dev NLL plateaus after ~9 epochs, train/dev gap 0.67 (pilot/r4-repetition.md).
   Forks held for T-0046's L4 smoke (coordinator MSG-0074). Formal R4 waits for RQ-0004 (data version).
+- 01:40 T-0046 accepted (a1af00d): driver + configs src/physopt/configs/h06_p1/; smoke: refresh = 12 units
+  (8 GGN products + 4 for h), ~3.2 s on L4; ctrl overhead/extra-update time 3.07×; on the compressed smoke
+  path the cap binds ~100×, on the formal path (Δλ ≈ 0.002/step) about 2× at α 1, c_μ 0.1.
+  Design draft (rules for LR, margin, V_target, tuning, decision): design-draft.md. Waiting for RQ-0004.
