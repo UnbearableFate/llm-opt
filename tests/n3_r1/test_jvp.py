@@ -216,3 +216,51 @@ def test_pilot_precision_reference_uses_identical_rows_and_handles_zero(tiny):
     assert summary["relative_error_row_major"][::2] == [None] * len(batch.sample_ids)
     values = torch.tensor(summary["timed_policy_values"])
     assert torch.isfinite(values).all() and 0 <= summary["relative_l2_error"] < 0.25
+
+
+def test_completed_rate_survives_cutoff_during_later_cell(tiny, tmp_path):
+    import runpy
+
+    from physopt.experiments.n3_r1.__main__ import _write_json
+
+    adapter, batch = tiny
+    kernel = SequenceJVP(adapter)
+    output = tmp_path / "step-6104-serial-pilot"
+    output.mkdir()
+    args = SimpleNamespace(direction_seed=7301, direction_matrix=None, directions=2, output=output)
+    source = DirectionSource(args, kernel)
+    fields = ("input_ids", "targets", "loss_mask", "sample_id")
+    tensors = (batch.input_ids, batch.targets, batch.loss_mask, batch.sample_ids)
+
+    class CutoffReader:
+        reads = 0
+
+        def read(self, ids):
+            self.reads += 1
+            # First cell: warmup + 3 samples x 2 directions. The second cell
+            # completes its warmup and first measured tile before the cutoff.
+            if self.reads == 10:
+                raise SystemExit("PBS cutoff")
+            rows = [batch.sample_ids.tolist().index(i) for i in ids]
+            return {name: tensor[rows].numpy() for name, tensor in zip(fields, tensors, strict=True)}
+
+    report = {"status": "running", "grid": [], "resolved_config": {
+        "step": 6104, "grid": "pilot", "direction_mode": "serial", "directions": 2,
+        "sequences": 3, "direction_seed": 7301, "direction_origin": "generated_timing_only",
+    }}
+    _write_json(output / "report.json", report)
+    with (output / "tiles.jsonl").open("x") as journal, pytest.raises(SystemExit, match="PBS cutoff"):
+        time_grid(args, report, kernel, source, CutoffReader(), [703, 852], [852, 703, 901],
+                  [(1, 1), (2, 1)], journal, hashlib.blake2b(digest_size=16))
+    assert report["grid"][1]["measured_tiles"] == 1
+    # Analyze only what is on disk, bypassing the orderly invocation teardown.
+    arm = {"seeds": [7301], "config": {
+        "steps": [6104], "invocations_per_checkpoint": [{"grid": "pilot", "mode": "serial", "directions": 2}],
+        "sequences_per_cell": 3, "tokens_per_sequence": 5,
+        "full_sequences_per_checkpoint": 32768, "full_directions_per_checkpoint": 96,
+    }}
+    summary = runpy.run_path("research/work/T-0074/pilot.py")["summarize"](arm, tmp_path)
+    saved, = summary["invocations"][output.name]["complete_cells"]
+    assert saved["measured_tiles"] == 6 and saved["measured_directional_tokens"] == 30
+    assert summary["peak_rates"][6104]["tile"] == saved["measured_directional_tokens_per_second"]
+    assert summary["optimistic_jvp_hours"]["kernel"] > 0

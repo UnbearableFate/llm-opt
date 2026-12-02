@@ -293,6 +293,8 @@ def time_grid(
         )
         cell["end_to_end_seconds"] = perf_counter() - cell_start
         cell["vram"] = _vram(kernel.device)
+        # PBS can end the process before the invocation-level finalizer runs.
+        _write_json(args.output / "report.json", report)
         if kernel.device.type == "cuda":
             torch.cuda.reset_peak_memory_stats(kernel.device)
 
