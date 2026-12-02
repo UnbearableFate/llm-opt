@@ -1,0 +1,6 @@
+extends: base.yaml
+arm: extra
+width: 0.1
+# One unit per GGN product plus one per probe-sized group of h forward/reverse tokens.
+# The actual products and h tokens come from the paired ctrl run at each refresh.
+extra_rule: ceil_products_plus_h_tokens_over_probe_tokens

@@ -238,6 +238,47 @@ class CompositeOptimizer:
         self._last_comm = time.perf_counter() - t0
         self._comm_seconds += self._last_comm
 
+    # ---- research optimizers (h08_rowcol): metrics, events, observer files, requests ---------------
+    def metrics(self) -> dict[str, Any]:
+        """What the sub-optimizers report about their state (persistent bytes, modes); empty for
+        the stock optimizers."""
+        out: dict[str, Any] = {}
+        for part in self.parts:
+            fn = getattr(part.opt, "metrics", None)
+            if fn is not None:
+                out[part.name] = fn()
+        return out
+
+    def drain_events(self) -> list[dict[str, Any]]:
+        """Events the sub-optimizers queued (refreshes, mode changes), oldest first; cleared."""
+        out: list[dict[str, Any]] = []
+        for part in self.parts:
+            fn = getattr(part.opt, "drain_events", None)
+            if fn is not None:
+                out += [{"optimizer": part.name, **e} for e in fn()]
+        return out
+
+    def flush_observer(self, directory: Any, committed_steps: int) -> list[str]:
+        """Write buffered observer rows of updates ``< committed_steps`` under ``directory``."""
+        out: list[str] = []
+        for part in self.parts:
+            fn = getattr(part.opt, "flush_observer", None)
+            if fn is not None:
+                out += fn(directory, committed_steps)
+        return out
+
+    def request_history(
+        self, name: str, mode: str, rank: int = 0, *, from_zero: bool | None = None
+    ) -> None:
+        """Ask the research optimizer for a history mode / rank on a selected matrix (takes effect
+        at its next refresh step)."""
+        for part in self.parts:
+            fn = getattr(part.opt, "request", None)
+            if fn is not None:
+                fn(name, mode, rank, from_zero=from_zero)
+                return
+        raise ValueError("no sub-optimizer takes history requests")
+
     def pop_comm_seconds(self) -> float:
         """Broadcast + wait time since the last call (the Runner books it as ``communication``)."""
         out, self._comm_seconds = self._comm_seconds, 0.0
