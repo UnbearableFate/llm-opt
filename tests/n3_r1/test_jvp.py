@@ -199,3 +199,20 @@ def test_timing_counts_short_axes_and_order(tiny, tmp_path):
         assert artifact["sample_ids"].tolist() == [901]
         assert artifact["direction_indices"].tolist() == [2]
         assert artifact["derivatives"].shape == (1, 1)
+
+
+def test_pilot_precision_reference_uses_identical_rows_and_handles_zero(tiny):
+    from physopt.experiments.n3_r1.__main__ import compare_precision
+
+    adapter, batch = tiny
+    adapter.model.float()
+    kernel = SequenceJVP(adapter, bf16=True, batch_directions=True)
+    rows = torch.randn(2, kernel.width, generator=torch.Generator().manual_seed(74))
+    rows[0].zero_()
+    summary = compare_precision(adapter, kernel, rows, batch)
+    oracle = SequenceJVP(adapter).project_chunk(batch, rows, layout=kernel.layout)
+    assert summary["reference"] == oracle.derivatives.tolist()
+    assert summary["sample_ids"] == batch.sample_ids.tolist()
+    assert summary["relative_error_row_major"][::2] == [None] * len(batch.sample_ids)
+    values = torch.tensor(summary["timed_policy_values"])
+    assert torch.isfinite(values).all() and 0 <= summary["relative_l2_error"] < 0.25

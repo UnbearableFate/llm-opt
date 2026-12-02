@@ -31,7 +31,8 @@ R1_STATE_DIGESTS = {
 }
 V2_FINGERPRINT = "59c327ffc4cf89970eb88f185a3593469d7af4c53103d20d3f1de41c18917c72"
 PILOT_GRID = ((1, 1), (2, 1), (4, 2), (8, 2))
-GRIDS = {"first": PILOT_GRID[:1], "pair": ((1, 2),), "pilot": PILOT_GRID}
+GRIDS = {"first": PILOT_GRID[:1], "pair": ((1, 2),), "pilot": PILOT_GRID,
+         "wide4": ((4, 4),), "wide8": ((8, 8),)}
 FULL_DIRECTIONAL_TOKENS = 2 * 32_768 * 96 * SEQ_LEN
 
 
@@ -139,6 +140,22 @@ class DirectionSource:
             generator = torch.Generator(device="cpu").manual_seed(self.seed + index)
             row.normal_(std=self.width**-0.5, generator=generator)
         return rows
+
+
+def compare_precision(adapter, kernel: SequenceJVP, directions: torch.Tensor,
+                      batch: SequenceBatch) -> dict:
+    reference = SequenceJVP(adapter, bf16=False, batch_directions=False)
+    expected = reference.project_chunk(batch, directions, layout=kernel.layout).derivatives.double()
+    observed = kernel.project_chunk(batch, directions, layout=kernel.layout).derivatives.double()
+    error = (observed - expected).abs()
+    relative = [float(e / abs(x)) if x != 0 else None
+                for e, x in zip(error.flatten(), expected.flatten(), strict=True)]
+    norm = expected.norm().item()
+    return {"sample_ids": batch.sample_ids.tolist(), "direction_indices": list(range(len(directions))),
+            "reference_policy": "FP32 serial, math SDPA, autocast and TF32 disabled",
+            "reference": expected.tolist(), "timed_policy_values": observed.tolist(),
+            "absolute_error": error.tolist(), "relative_error_row_major": relative,
+            "relative_l2_error": error.norm().item() / norm if norm else None}
 
 
 def _vram(device: torch.device) -> dict | None:
@@ -305,6 +322,8 @@ def _args() -> argparse.Namespace:
         default="serial",
         help="project directions serially or batch multi-direction blocks with vmap",
     )
+    p.add_argument("--fp32-reference", action="store_true",
+                   help="also compare the first two timing directions to FP32 serial forward AD")
     p.add_argument("--direction-seed", type=int, default=7301)
     p.add_argument(
         "--direction-matrix", type=Path, help="optional FP32 .npy matrix [direction, parameter]"
@@ -319,6 +338,8 @@ def _args() -> argparse.Namespace:
         p.error("expected 1–32,768 sequences and 1–96 directions")
     if not 0 <= args.direction_seed <= 2**64 - 96:
         p.error("--direction-seed is out of bounds")
+    if args.fp32_reference and args.directions < 2:
+        p.error("--fp32-reference requires at least two directions")
     for name in ("checkpoint", "data_root", "output", "direction_matrix", "direction_layout"):
         value = getattr(args, name)
         if value is not None:
@@ -404,6 +425,10 @@ def main() -> None:
             source.read(0, 1)[0],
         )
         report["ordinary_sdpa_agreement"]["sample_id"] = ids[0]
+        if args.fp32_reference:
+            report["derivative_reference"] = compare_precision(
+                adapter, kernel, source.read(0, 2), read_batch(reader, ids[:1])
+            )
         report["reference_seconds"] = perf_counter() - ref_start
         report["setup_and_reference_vram"] = _vram(device)
         report["active"] = {"phase": "grid"}
