@@ -1,4 +1,18 @@
-# T-0040 handoff (H-0036, H06-P1): paused by the user 2026-12-02 ~06:30 UTC
+# T-0040 handoff (H-0036, H06-P1)
+
+## 09:03 UTC update, 2026-12-02
+
+The user pause in MSG-0174 remains in effect. Both E-0020 smoke runs at
+`4db96de` are complete. L4 RES-0360 and GH200 RES-0361 each show R4 at step
+100, fast/ctrl/extra at 96 steps each, seven passing checks, and 24 units each
+for ctrl and extra. PBS 4361783 used 133 seconds (U-0036). No T-0052 job is in
+flight. The GH200 walltime requests calculated from the smoke are 20 minutes
+for R4 and 45 minutes for calibration.
+
+On the coordinator's resume signal, submit both results for independent review
+of RV-0067#F2, then redispatch T-0052 after review and recheck the remaining
+budget before submission. E-0021 still waits for calibration. The sections
+below record the earlier handoff, before the smoke results arrived.
 
 Session scientist-H1.6.2.1. Pause instruction MSG-0174; handoff request after it. The running log is `plan.md`
 in this directory. Times are UTC unless marked JST.
