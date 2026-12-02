@@ -79,7 +79,9 @@ _BATCH_MIN_N = 33
 
 class RefreshError(RuntimeError):
     """An eigh or QR failed, or a refresh produced a non-finite value. Raised before any parameter
-    of the step was written; ``step`` / ``stage`` / ``param`` say where."""
+    of the step was written; ``step`` / ``stage`` / ``param`` say where. ``m``, ``L`` and ``R`` of
+    that step were already updated in place (the step counters were not advanced): the optimizer
+    state after a ``RefreshError`` is mid-step and must not be resumed from."""
 
     def __init__(self, message: str, *, step: int | None, stage: str, param: str | None = None):
         super().__init__(message)

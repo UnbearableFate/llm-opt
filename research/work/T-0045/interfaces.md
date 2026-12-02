@@ -115,6 +115,13 @@ report = run_h02_forks([ckpt_a, ckpt_a], arms, root="runs/forks", fork_seeds=[No
 
 * The first event of a run/fork never blends (no old preconditioner); `S` with `q = 1` is `F`.
 * `S` holds the old preconditioners only while it blends (`old_p_bytes`, `old_p_bytes_peak`); every event stores the eigenbasis `Q` and eigenvalues `lam` per block next to `P` (the `qr_*` repairs start from them).
+* **Cost records**: the optimizer's counters reach a cost record only for forks (`ForkSetup` registers `track_work("h02_refresh", ...)`); the driver prefix run does not
+  record them. `eigh_seconds`, `qr_seconds`, `factor_seconds` and `apply_seconds` stay 0 unless `timing=True` (`ForkSetup(timing=False)` by default): turn timing on for every
+  fork grid whose cost is compared. Without timing the optimizer still does a few host syncs (finite checks of the eigenpairs / QR results at events and repair steps, the
+  `R_t` read-back at events); they add to the per-step cost of `qr_full` / `qr_basis` in a timing comparison, and are present in every arm.
+* **`RefreshError` leaves a mid-step state**: it is raised before any parameter is written, but `m`, `L` and `R` of that step were already updated in place, and only the
+  eigenpairs are checked for non-finite values. A state saved after the failure (for example by the driver's failed-run save) is therefore mid-step: parameters untouched,
+  `m`, `L`, `R` advanced by one step, `step` / `sched_step` not advanced. Treat a failed run as failed; do not resume from that state.
 * TF32 is off for the optimizer's matmuls; the model keeps its own precision policy.
 * Heavy checkpoint-producing runs belong under `/home/yu/workspace/llm-opt-runs`; the tests use `tmp_path`.
 
