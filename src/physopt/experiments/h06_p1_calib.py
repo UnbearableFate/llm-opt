@@ -277,10 +277,20 @@ WALL_LIMIT_S = {"r4": 3600, "calib": 7200}  # E-0020 budget per job
 JOB_PRELUDE_S = 120  # module load and imports per job
 
 
+def event_classes(spec: ForkSpec) -> tuple[set[int], set[int]]:
+    """The two kinds of step with extra work in the driver, priced separately: on w = 0.1 arms the refresh-grid
+    steps that serve the ramp (block snapshot; ctrl/rand refresh, extra updates) and the ramp end when it is
+    not one of them (snapshot only); both empty on slow. Pooling them would misprice a formal arm (11 grid
+    steps, 1 ramp end) from a smoke arm (2 and 1)."""
+    if spec.width != 0.1:
+        return set(), set()
+    grid = spec.refresh_steps()
+    return grid, {spec.ramp_end()} - grid
+
+
 def event_steps(spec: ForkSpec) -> set[int]:
-    """Steps with per-refresh work in the driver: on w = 0.1 arms the refresh-grid steps that serve the ramp
-    (block snapshot; ctrl/rand refresh, extra updates) and the ramp end (snapshot); none on slow."""
-    return spec.refresh_steps() | {spec.ramp_end()} if spec.width == 0.1 else set()
+    grid, end = event_classes(spec)
+    return grid | end
 
 
 def eval_cadence(spec: ForkSpec) -> list[int]:
@@ -288,14 +298,16 @@ def eval_cadence(spec: ForkSpec) -> list[int]:
 
 
 def arm_counts(spec: ForkSpec, start: int, stop: int) -> dict[str, int]:
-    """Steps, event steps, evaluations and checkpoints a fork run from `start` (0 = fresh, evaluated at 0;
-    otherwise a branch whose earlier records are copied) to `stop` executes."""
+    """Steps, refresh-grid steps, ramp-end steps, evaluations and checkpoints a fork run from `start` (0 =
+    fresh, evaluated at 0; otherwise a branch whose earlier records are copied) to `stop` executes."""
     def within(steps):
         return sum(1 for t in steps if start < t <= stop)
 
+    grid, end = event_classes(spec)
     return {
         "steps": stop - start,
-        "events": within(event_steps(spec)),
+        "grid": within(grid),
+        "ramp_end": within(end),
         "evals": within(eval_cadence(spec)) + (start == 0),
         "checkpoints": within(set(spec.checkpoint_steps) | {stop}),
     }
@@ -313,23 +325,29 @@ def step_walls(rows: list[dict], start: float) -> dict[int, float]:
 
 
 def fork_costs(run: Path) -> dict[str, float]:
-    """Unit costs of one smoke fork: setup, ordinary step, extra cost of an event step, evaluation, checkpoint."""
+    """Unit costs of one smoke fork: setup, ordinary step, extra cost of a refresh-grid step and of the ramp-end
+    step (each from its own steps), evaluation, checkpoint."""
     result = json.loads((run / "result.json").read_text())
     spec = ForkSpec(**result["config"])
     rows, ev = _jsonl(run / "metrics.jsonl"), _jsonl(run / "eval.jsonl")
     walls = step_walls(rows, ev[0]["wall_seconds"])
-    events = event_steps(spec)
-    ordinary = [w for t, w in walls.items() if t not in events]
+    grid, end = event_classes(spec)
+    ordinary = [w for t, w in walls.items() if t not in grid | end]
     step_s = sum(ordinary) / len(ordinary)
-    extra = [w - step_s for t, w in walls.items() if t in events]
     ckpts = [r["times_s"]["checkpoint"] for r in rows if r["times_s"].get("checkpoint")]
     return {
         "setup_s": ev[0]["wall_seconds"] - ev[0]["times_s"]["eval"],
         "step_s": step_s,
-        "event_s": sum(extra) / len(extra) if extra else 0.0,
+        "grid_s": _mean_extra(walls, grid, step_s),
+        "ramp_end_s": _mean_extra(walls, end, step_s),
         "eval_s": sum(e["times_s"]["eval"] for e in ev) / len(ev),
         "checkpoint_s": sum(ckpts) / len(ckpts) if ckpts else 0.0,
     }
+
+
+def _mean_extra(walls: dict[int, float], steps: set[int], step_s: float) -> float:
+    extra = [walls[t] - step_s for t in steps]
+    return sum(extra) / len(extra) if extra else 0.0
 
 
 def r4_costs(r4_root: Path) -> dict[str, float]:
@@ -353,7 +371,8 @@ def smoke_check(out: Path) -> dict:
     """Checks of OUT/smoke (the smoke stage) and the walltimes of the r4 and calib jobs on its platform: the R4
     runs SMOKE_PREFIX_STEPS steps and checkpoints there; fast, ctrl and extra complete their 96 smoke steps;
     ctrl refreshes exactly on its smoke grid and moves the block only on ramp steps; extra runs ctrl's units.
-    Estimates scale each measured unit cost by its count in the formal job (arm_counts), not by step ratio."""
+    Estimates scale each measured unit cost by its count in the formal job (arm_counts), not by step ratio;
+    refresh-grid steps and the ramp end are priced apart."""
     smoke = out / "smoke"
     checks: dict[str, bool] = {}
     r4 = r4_costs(smoke / "r4")
@@ -377,8 +396,8 @@ def smoke_check(out: Path) -> dict:
     for name, (base, start, stop) in CALIB_ARMS.items():
         n = arm_counts(ForkSpec.load(CONFIGS / f"{base}.yaml"), start, stop)
         c = costs["ctrl" if base == "ctrl" else "fast"]
-        arms[name] = {**n, "estimate_s": c["setup_s"] + n["steps"] * c["step_s"] + n["events"] * c["event_s"]
-                      + n["evals"] * c["eval_s"] + n["checkpoints"] * c["checkpoint_s"]}
+        arms[name] = {**n, "estimate_s": c["setup_s"] + n["steps"] * c["step_s"] + n["grid"] * c["grid_s"]
+                      + n["ramp_end"] * c["ramp_end_s"] + n["evals"] * c["eval_s"] + n["checkpoints"] * c["checkpoint_s"]}
     r4_est = JOB_PRELUDE_S + r4["setup_s"] + R4_STEPS * r4["step_s"] + costs["fast"]["checkpoint_s"]
     calib_est = JOB_PRELUDE_S + sum(a["estimate_s"] for a in arms.values())
     jobs = {}

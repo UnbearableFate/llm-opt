@@ -174,10 +174,11 @@ def test_choose_and_freeze_flow(tmp_path, cap_active, cap1_better):
 
 # ---- revision 2: smoke check and walltime estimates ---------------------------------------------------------------
 def test_arm_counts_match_the_formal_schedule():
-    full = {"steps": 3051, "events": 12, "evals": 12, "checkpoints": 2}
-    expected = {"fast_1e-4": full, "fast_3e-4": full, "fast_6e-4": full, "slow": {**full, "events": 0},
-                "fastpert": {"steps": 1707, "events": 12, "evals": 7, "checkpoints": 1},
-                **{n: {"steps": 486, "events": 12, "evals": 2, "checkpoints": 1} for n in [*C.TUNE_GRID, "tune_cap1"]}}
+    full = {"steps": 3051, "grid": 11, "ramp_end": 1, "evals": 12, "checkpoints": 2}
+    expected = {"fast_1e-4": full, "fast_3e-4": full, "fast_6e-4": full, "slow": {**full, "grid": 0, "ramp_end": 0},
+                "fastpert": {"steps": 1707, "grid": 11, "ramp_end": 1, "evals": 7, "checkpoints": 1},
+                **{n: {"steps": 486, "grid": 11, "ramp_end": 1, "evals": 2, "checkpoints": 1}
+                   for n in [*C.TUNE_GRID, "tune_cap1"]}}
     for name, (base, start, stop) in C.CALIB_ARMS.items():
         assert C.arm_counts(ForkSpec.load(C.CONFIGS / f"{base}.yaml"), start, stop) == expected[name], name
     ctrl = ForkSpec.load(C.CONFIGS / "ctrl.yaml")
@@ -196,20 +197,20 @@ def test_smoke_configs_are_compressed_formal_arms():
     assert f"--stop-after-steps {C.SMOKE_PREFIX_STEPS}" in script
 
 
-STEP, EVENT, EVAL, CKPT, SETUP = 0.2, 1.0, 2.0, 0.5, 7.0
+STEP, EVENT, END, EVAL, CKPT, SETUP = 0.2, 1.0, 0.25, 2.0, 0.5, 7.0
 
 
 def _smoke_fork(root: Path, arm: str, units: int = 24, moves: bool = True):
     from dataclasses import asdict
 
     spec = ForkSpec.load(C.CONFIGS / "calib" / "smoke" / f"{arm}.yaml")
-    events = C.event_steps(spec)
+    grid, end = C.event_classes(spec)
     root.mkdir(parents=True)
     wall = SETUP + EVAL
     evals = [{"step": 0, "V_end": 3.0, "wall_seconds": wall, "times_s": {"eval": EVAL}}]
     rows = []
     for t in range(1, spec.steps + 1):
-        times = {"main": STEP + (EVENT if t in events else 0.0), "eval": 0.0, "checkpoint": 0.0}
+        times = {"main": STEP + (EVENT if t in grid else END if t in end else 0.0), "eval": 0.0, "checkpoint": 0.0}
         wall += times["main"] + 0.0
         if t in C.eval_cadence(spec):
             times["eval"] = EVAL
@@ -243,12 +244,13 @@ def test_smoke_check_recovers_unit_costs_and_sizes_the_jobs(tmp_path):
     assert out["passed"] and all(out["checks"].values()), out["checks"]
     for arm in ("fast", "ctrl"):
         c = out["costs"][arm]
-        assert c["step_s"] == pytest.approx(STEP) and c["event_s"] == pytest.approx(EVENT)
+        assert c["step_s"] == pytest.approx(STEP) and c["grid_s"] == pytest.approx(EVENT)
+        assert c["ramp_end_s"] == pytest.approx(END)  # priced apart from the grid steps
         assert (c["eval_s"], c["checkpoint_s"], c["setup_s"]) == (pytest.approx(EVAL), pytest.approx(CKPT), pytest.approx(SETUP))
     assert out["costs"]["r4"]["step_s"] == pytest.approx(0.1) and out["costs"]["r4"]["setup_s"] == pytest.approx(5.0)
-    fast = SETUP + 3051 * STEP + 12 * EVENT + 12 * EVAL + 2 * CKPT
+    fast = SETUP + 3051 * STEP + 11 * EVENT + END + 12 * EVAL + 2 * CKPT
     assert out["arms"]["fast_1e-4"]["estimate_s"] == pytest.approx(fast)
-    tune = SETUP + 486 * STEP + 12 * EVENT + 2 * EVAL + CKPT
+    tune = SETUP + 486 * STEP + 11 * EVENT + END + 2 * EVAL + CKPT
     assert out["arms"]["tune_c1_a1"]["estimate_s"] == pytest.approx(tune)
     r4 = out["jobs"]["r4"]
     assert r4["estimate_s"] == pytest.approx(C.JOB_PRELUDE_S + 5.0 + 6103 * 0.1 + CKPT)

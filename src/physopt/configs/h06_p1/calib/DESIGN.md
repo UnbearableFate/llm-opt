@@ -69,8 +69,9 @@ choices.json, frozen.json, configs/<arm>.yaml (resolved).
   complete, ctrl refreshes exactly on its grid and moves the block only on ramp steps, extra runs ctrl's units.
   On GH200 it also sizes the two jobs' walltimes: measured unit costs (setup, ordinary step, extra cost of an
   event step, evaluation, checkpoint; R4 per-step time) times their counts in the formal jobs (`arm_counts`:
-  e.g. a full fork 3051 steps, 12 event steps, 12 evaluations, 2 checkpoints; a tuning branch 486, 12, 2, 1),
-  × 1.5; over 1 h (r4) or 2 h (calib) stops the task.
+  e.g. a full fork 3051 steps, 11 refresh-grid steps and 1 ramp-end step (each priced from its own smoke
+  steps), 12 evaluations, 2 checkpoints; a tuning branch 486, 11 + 1, 2, 1), × 1.5; over 1 h (r4) or 2 h
+  (calib) stops the task.
 
 ## Limits
 
