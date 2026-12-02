@@ -1,0 +1,3 @@
+extends: base.yaml
+arm: ctrl
+width: 0.1
