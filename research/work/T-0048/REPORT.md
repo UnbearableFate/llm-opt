@@ -42,5 +42,13 @@ Wall-time requests are 1.5 times the scheduler-reported durations above.
 | `timing_F_K64` | 4364294.opbs | ATT-0391-1 | debug-g | 00:01:18 |
 | `timing_every` | 4364295.opbs | ATT-0392-1 | debug-g | 00:01:18 |
 
-Submit `timing_qr_full_K16` when one slot frees up. Determine any further LR arms with the sealed
-`next-arms` rule after round 1 LR results have been imported.
+After `timing_F_K64` completed and freed a slot, `timing_qr_full_K16` was submitted to
+`debug-g` as 4364372.opbs (ATT-0393-1, 00:01:18 requested). This completed submission of
+the fixed round-1 and timing arms. Further LR arms follow the sealed `next-arms` rule
+after all round-1 LR results are available.
+
+| Arm | PBS job | Queue wait | Wall time used | GPU·h | Result |
+|---|---|---:|---:|---:|---|
+| `lr_3e-3` | 4364289.opbs | 00:05:56 | 00:02:53 | 0.04806 (U-0040) | RES-0365 |
+| `timing_F_K64` | 4364294.opbs | 00:07:05 | 00:00:45 | 0.01250 (U-0039) | RES-0364 |
+| `timing_every` | 4364295.opbs | 00:08:22 | 00:01:16 | 0.02111 (U-0041) | RES-0366 |
