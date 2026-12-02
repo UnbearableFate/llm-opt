@@ -1,0 +1,56 @@
+# E-0018 · H08-P1 experiment A (H-0031): R5 calibration + hold prefixes, headroom gate, risk-model holdout.
+# Design: research/work/T-0039/plan.md (sr/T-0039) and the screen research/work/T-0039/screen/REPORT.md
+# (trials RUN-0364/0365, D-0044). Analysis and every decision constant: src/physopt/experiments/h08_p1a.py.
+experiment: E-0018
+hypothesis: H-0031
+platform: Miyabi-G GH200 (aarch64), one node per arm, frozen env <ws>/envs/<uv.lock blob[:12]>-cu130
+data:
+  manifest: the one the RunSpec names (src/physopt/configs/p1_h08 -> data v2 text.train once built; v1 until then)
+  host_root: /work/xg24i002/x10041/llm-opt/data/<fingerprint[:12]> (only the text.train files the run reads)
+arms:
+  - name: r5_cal
+    seed: 1          # model init, data order, refresh bases
+    split: text.train
+    config: src/physopt/configs/p1_h08/r5_cal_gh200.yaml
+    command: bash ops/miyabi_h08_r5.sh r5_cal       # inside the rl job wrapper (rl compute steps --attempt ATT)
+  - name: r5_hold
+    seed: 2
+    split: text.train
+    config: src/physopt/configs/p1_h08/r5_hold_gh200.yaml
+    command: bash ops/miyabi_h08_r5.sh r5_hold
+  - name: analysis   # CPU, local, after both arms are fetched (observer arrays only)
+    command: >-
+      uv run --frozen python -m physopt.experiments.h08_p1a
+      --cal <r5_cal run dir> --hold <r5_hold run dir> --out research/work/T-0050/e18
+run_settings:  # identical in both arms (r5_base.yaml): 6,103 updates = 99,991,552 tokens, LR horizon 1e8 tokens
+  optimizer: h08_rowcol, lr 1e-3 (screen), betas (0.9, 0.95), wd 0.1, clip 1.0, warmup 5 %, cosine to 10 %
+  selected: layers.{1,4,7}.mlp.down_proj.weight in full mode (reference trajectory); observer ranks 8/16/32/64
+  batch: 16 x 1024 tokens per update, GH200 one microbatch of 16; deterministic; CUBLAS_WORKSPACE_CONFIG=:4096:8
+  checkpoints: [1536, 2560, 3584] and final (fork points for experiment B)
+test_arms:
+  - name: h08_tests
+    command: >-
+      env -u PYTEST_ADDOPTS OMP_NUM_THREADS=2 TMPDIR=/home/yu/workspace/llm-opt-runs/tmp/T-0050
+      uv run --frozen pytest -q tests/p1_h08
+checks:  # an arm is usable only if all hold
+  exit_reason: steps_reached
+  successful_steps: 6103
+  committed_main_tokens: 99991552
+  observer_rows: updates 0..6102 contiguous (load_observer raises on a gap)
+  data: text.train size + SHA256 of tokens/offsets/group_idx/groups match the manifest (h08_p1a check-data)
+metrics:
+  primary: headroom G_cos, G_fail per seed (oracle over budget-feasible allocations vs fixed 16)
+  secondary: label degeneracy at tau 0.8; hold-seed PR-AUC of risk / residual / size models and bootstrap CIs
+  descriptive: per (layer, rank) window cos and failure rates at 0.6/0.7/0.8; G-pred at a balanced tau
+decision:  # runner outcome (h08_p1a.outcome); the verdict is drafted from it and reviewed
+  constants: {TAU: 0.8, DELTA_COS: 0.01, DELTA_FAIL: 0.05, DEGENERATE: 0.05, N_BOOT: 2000, BOOT_SEED: 20261202}
+  no headroom on either seed: "challenged: no allocation headroom" — statement's challenged branch (a simple rule,
+    uniform = fixed rank 16, achieves the same; source § 4: no gap -> stop upgrading the boundary controller); no forks
+  headroom, hold labels degenerate: "needs decision: label not evaluable" -> advise / user before more runs
+  headroom, G-pred fails (risk - residual or risk - size CI lower bound <= 0): "challenged: risk model not better than simple"
+  headroom, G-pred passes: "continue: forks (experiment B)" — G-alloc is decided there, not here
+stop_when: steps_reached, a nonfinite step (fail_run), or wall > 20 min per arm
+budget: 2 arms x ~9 min GH200 (screen: 3,052 updates in 4.6 min incl. start-up); <= 0.5 GH200 node-h incl. retries
+outputs:
+  - research/work/T-0050/e18/{result.json,summary.md} (analysis), research/work/T-0050/RESULT.md (runs, checks, cost)
+  - per arm on Miyabi: run dir with checkpoints (kept for experiment B), observer arrays fetched to research/artifacts/ATT-x

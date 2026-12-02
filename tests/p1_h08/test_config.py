@@ -159,7 +159,7 @@ def test_the_digest_is_stable_and_follows_the_content():
     a, b = load("r5_cal"), load("r5_cal")
     assert a.digest() == b.digest()
     assert len(a.digest()) == 32 and all(c in "0123456789abcdef" for c in a.digest())
-    tweaked = load_runspec(DIR / "r5_cal.yaml", ["optimizer.lr=0.001"])
+    tweaked = load_runspec(DIR / "r5_cal.yaml", ["optimizer.lr=0.002"])
     assert tweaked.digest() != a.digest()
 
 
@@ -177,3 +177,9 @@ def test_the_selected_matrices_exist_on_dense_42m():
     assert sum(len(g["params"]) for g in opt.param_groups) == len(named)
     expected = 4 * sum(512 * 1376 + 512 + 1376 for _ in SELECTED)
     assert math.isclose(sum(opt.formula_bytes("model." + k) for k in SELECTED), expected)
+
+
+def test_r5_uses_the_screened_lr():
+    # E-0018 pre-registration: R5 peak LR 1e-3 (T-0039 screen, D-0044); screen and LR checks keep their own
+    for name in ("r5_cal", "r5_hold", "r5_cal_gh200", "r5_hold_gh200"):
+        assert load(name).optimizer.lr == 1e-3

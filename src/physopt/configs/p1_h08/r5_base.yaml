@@ -5,6 +5,8 @@
 extends: base.yaml
 experiment:
   tag: p1-h08-r5
+optimizer:
+  lr: 1.0e-3  # chosen by the T-0039 screen (D-0044): stable, lower loss at 50M than 3e-4, 1.3 % clipped steps
 protocol:
   target_main_tokens: 100000000
   steps: 6103  # last whole update within the effective-token budget
