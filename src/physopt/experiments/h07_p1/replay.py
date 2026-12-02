@@ -126,6 +126,8 @@ def run_replay(
     fork_path = cfg.checkpoint(fork, fork.fork_step).resolve()
     early_manifest, fork_manifest = read_manifest(early_path), read_manifest(fork_path)
     spec = RunSpec.from_dict(early_manifest["runspec"])
+    if l4_fixed_bases is not None and not spec.runtime.track_update_norm:
+        raise ValueError("cross-platform drift requires R1 to have tracked update norms")
     digest = spec.digest()
     if digest != early_manifest["runspec_digest"] or digest != fork_manifest["runspec_digest"]:
         raise ValueError("the early and fork checkpoints do not share one RunSpec digest")
@@ -317,7 +319,7 @@ def _replay(
                 "lr": eta,
                 "grad_norm": result.grad_norm,
                 "clip_coef": result.clip_coef,
-                "update_norm": result.update_norm,
+                **({"update_norm": result.update_norm} if spec.runtime.track_update_norm else {}),
                 "d_norm": d_norm,
                 "wall_s": wall_step,
             }
