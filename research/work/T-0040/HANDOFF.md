@@ -1,5 +1,13 @@
 # T-0040 handoff (H-0036, H06-P1)
 
+## Resumed 2026-12-02
+
+The coordinator confirmed the user's resume instruction in MSG-0207. The
+first action was to request independent review RV-0070 at `4db96de` of the
+two smoke results and the GH200 budget for the formal stages. MSG-0213
+records the acknowledgement. The next action on a passing review is to
+redispatch T-0052 for R4 and calibration on Miyabi.
+
 ## 09:03 UTC update, 2026-12-02
 
 The user pause in MSG-0174 remains in effect. Both E-0020 smoke runs at
