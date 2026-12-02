@@ -1,0 +1,4 @@
+# One GH200: microbatch 16 x 1.
+runtime:
+  device: cuda
+  microbatch_size: 16

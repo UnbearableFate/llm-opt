@@ -1,0 +1,20 @@
+# Short LR check, arm 2: 1,024 updates (16,777,216 tokens) over their own horizon, same schedule shape, observer
+# off (only the loss is compared with lr_check_3e-4).
+extends: base.yaml
+experiment:
+  tag: p1-h08-lrcheck-1e-3
+  seed: 1
+optimizer:
+  lr: 1.0e-3
+  matrix:
+    seed: 1
+    observer:
+      enabled: false
+protocol:
+  target_main_tokens: 16777216
+  steps: 1024
+resources:
+  max_main_tokens: 16777216
+  max_wall_hours: 1
+  max_gpu_hours: 1
+  max_trials: 3
