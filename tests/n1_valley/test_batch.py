@@ -7,8 +7,13 @@ import pytest
 
 from physopt.experiments.n1_valley import __main__ as cli
 from physopt.experiments.n1_valley import batch, batch_report
-from physopt.experiments.n1_valley.batch_diagnostics import calibrate, curve, prediction
-from physopt.experiments.n1_valley.diagnostics import LabelPolicy
+from physopt.experiments.n1_valley.batch_diagnostics import (
+    calibrate,
+    curve,
+    excess_statistics,
+    prediction,
+)
+from physopt.experiments.n1_valley.diagnostics import LabelPolicy, label
 from physopt.experiments.n1_valley.model import ETA, Valley
 from physopt.experiments.n1_valley.simulation import Replicate, Seed
 
@@ -147,21 +152,24 @@ def test_third_point_evaluates_frozen_line_and_negative_direction():
     c, h, q = (np.repeat((ref + k * offset)[None, :], num, axis=0) for k in (1, 2, 4))
     calibration = {"c": 2.0, "ratio": {"interval": [1.95, 2.05]}}
     validation = {"ratio_to_cold": {"value": 4.0, "interval": [3.9, 4.1]}}
-    passed = curve(valley, ref, c, h, q, calibration, validation, False, 2.0)
+    passed = curve(valley, ref, c, h, q, calibration, validation, False, 2.0, 0)
     assert passed["status"] == "passed"
     assert passed["slope"] == pytest.approx(1)
     assert passed["third_relative_residual"] == pytest.approx(0, abs=1e-12)
-    corrupted = curve(valley, ref, c, h, q + 3 * offset, calibration, validation, False, 2.0)
+    corrupted = curve(valley, ref, c, h, q + 3 * offset, calibration, validation, False, 2.0, 0)
     assert corrupted["reason"] == "curve"
     assert corrupted["slope"] == passed["slope"]
     np.testing.assert_array_equal(corrupted["third_predicted_bias"], passed["third_predicted_bias"])
-    reversed_direction = curve(valley, ref, c, h, q, calibration, validation, True, 2.0)
+    reversed_direction = curve(valley, ref, c, h, q, calibration, validation, True, 2.0, 0)
     assert reversed_direction["reason"] == "wrong_direction"
     zero = np.repeat(ref[None, :], num, axis=0)
-    assert (
-        curve(valley, ref, zero, zero, zero, calibration, validation, False, 2.0)["reason"]
-        == "zero_bias"
-    )
+    equivalent = curve(valley, ref, zero, zero, zero, calibration, validation, False, 2.0, 0)
+    assert equivalent["status"] == "rejected" and equivalent["reason"] == "zero_bias"
+    noisy = np.tile(np.stack([ref + offset, ref - offset]), (num // 2, 1))
+    noisy[: num // 2] = ref + offset  # Identifiable fitting direction, inconclusive validation.
+    unresolved = curve(valley, ref, noisy, noisy, zero, calibration, validation, False, 2.0, 0.001)
+    assert unresolved["status"] == "insufficient" and unresolved["reason"] == "unresolved_bias"
+    assert unresolved["bias_norm_intervals"]["cold"][1] > 0.001
 
 
 def test_prediction_order_and_seed_separation(monkeypatch):
@@ -192,7 +200,15 @@ def test_prediction_order_and_seed_separation(monkeypatch):
 
     monkeypatch.setattr(batch, "simulate", simulate)
     monkeypatch.setattr(batch, "branch_means", branch_means)
-    monkeypatch.setattr(batch_report, "calibrate", lambda *a: {"c": 2.0, "status": "calibrated"})
+    monkeypatch.setattr(
+        batch_report,
+        "calibrate",
+        lambda *a: {
+            "c": 2.0,
+            "status": "calibrated",
+            "ratio": {"interval": [1.95, 2.05]},
+        },
+    )
     monkeypatch.setattr(batch_report, "third_temperature", third_temperature)
     kwargs = {
         "prediction_seed": 1,
@@ -204,6 +220,7 @@ def test_prediction_order_and_seed_separation(monkeypatch):
         "mechanism_n": 4,
         "calibration_draws": 8,
         "shape_limit": 2,
+        "bias_tolerance": 0,
         "label_policy": LabelPolicy(2, 2, 0),
     }
     first = batch_report.run_instance(instance, **kwargs)
@@ -242,7 +259,12 @@ def test_bootstrap_resamples_instance_pairs_and_preserves_missing_denominator():
                     "gain": 1.0 if instance.family == "strong" else 0.2,
                     "status": "positive",
                 },
-                "excess_loss": {"denominator": 10.0, "status": "positive"},
+                "excess_loss": {
+                    "denominator": 10.0,
+                    "denominator_interval": [10.0, 10.0],
+                    "interval": [0.5, 0.5] if instance.family == "strong" else [-0.3, -0.3],
+                    "status": "positive",
+                },
             },
             "mechanism": {"status": "passed", "reason": "linear_response"},
         }
@@ -270,3 +292,77 @@ def test_bootstrap_resamples_instance_pairs_and_preserves_missing_denominator():
     assert partial["positive_sign"]["accuracy_all_planned"] == 0.5
     assert partial["positive_sign"]["bootstrap_interval"] is None
     assert partial["families"]["weak"]["excess_loss"]["status"] == "insufficient"
+
+
+def test_third_point_orthogonal_noise_and_temperature_uncertainty():
+    instance = _dev("strong")
+    valley = Valley(instance.cell, instance.structure_seed)
+    ref = valley.reference()
+    axis = np.r_[np.linalg.solve(valley.transform, [0.01, 0, 0, 0]), 0]
+    orthogonal = np.r_[np.linalg.solve(valley.transform, [0, 0.03, 0, 0]), 0]
+    c, h, q = (np.repeat((ref + k * axis)[None, :], 8, axis=0) for k in (1, 2, 4))
+    calibration = {"c": 2.0, "ratio": {"interval": [1.95, 2.05]}}
+    validation = {"ratio_to_cold": {"value": 4.0, "interval": [3.9, 4.1]}}
+    for n_positive in (5, 6):
+        third = q.copy()
+        third[:n_positive] += orthogonal
+        third[n_positive:] -= orthogonal
+        result = curve(valley, ref, c, h, third, calibration, validation, False, 2.0, 0)
+        assert result["slope"] == pytest.approx(1)
+        assert (result["third_relative_residual"] < 0.2) == (n_positive == 5)
+        low, high = result["third_relative_residual_interval"]
+        assert low < 0.2 < high
+        assert result["reason"] == "unresolved_curve_threshold"
+    wide_c = {"c": 2.0, "ratio": {"interval": [1.35, 2.5]}}
+    uncertain = curve(valley, ref, c, h, q, wide_c, validation, False, 2.0, 0)
+    assert uncertain["slope_interval"][1] > 1.3
+    assert uncertain["reason"] == "unresolved_curve_threshold"
+
+
+def test_near_tied_controls_propagate_paired_label_uncertainty():
+    policy = LabelPolicy(8, 2.0, 0)
+    rng = np.random.Generator(np.random.PCG64(17))
+    simulated = {}
+    for i, draws in enumerate(rng.choice([-0.12, 0.12], size=(20, 8))):
+        rows = []
+        for j, epsilon in enumerate(draws):
+            losses = dict.fromkeys(batch.CONTROLS, 1.5)
+            losses.update(cold_tail=1 + epsilon, hot_tail=1 - epsilon, extrapolate=0.94)
+            rows.append((Seed(i, "label", j), losses))
+        stats = label(rows, policy, controls=batch.CONTROLS, cooldowns=batch.COOLDOWNS)
+        stats["excess_loss"] = excess_statistics(rows, stats, policy)
+        simulated[str(i)] = {
+            "label": stats,
+            "prediction": {"primary": {"sign": "positive"}},
+            "mechanism": {"status": "passed", "reason": "linear_response"},
+        }
+
+    resampled = rng.integers(20, size=(2048, 20))
+    result = batch_report._instance_summary(
+        list(simulated), simulated, "positive", resampled, 0.95, policy
+    )
+    excess = result["excess_loss"]
+    assert excess["relative_reduction"] < 0.05
+    assert excess["interval"][0] < 0.05
+    assert excess["interval"][1] > 0.06
+    assert excess["status"] == "indistinguishable"
+
+
+def test_unresolved_harmonic_bias_is_not_counted_as_a_rejection():
+    records = {
+        cell: {
+            "mechanism": {"status": status, "reason": reason},
+            "label": {"primary": {"status": "insufficient"}},
+            "prediction": {"primary": {"sign": "insufficient"}},
+        }
+        for cell, status, reason in (
+            ("a", "rejected", "zero_bias"),
+            ("b", "insufficient", "unresolved_bias"),
+        )
+    }
+    report = batch_report._instance_summary(
+        list(records), records, "zero_bias", np.array([[0, 1], [0, 1]]), 0.95, LabelPolicy(2, 2, 0)
+    )
+    assert report["planned_instances"] == 2
+    assert report["correct_rejections"] == 1
+    assert report["mechanism_reason_counts"] == {"zero_bias": 1, "unresolved_bias": 1}

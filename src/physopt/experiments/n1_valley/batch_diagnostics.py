@@ -129,57 +129,60 @@ def loss_labels(
         for repeat in repeats
     ]
     result = label(rows, policy, controls=CONTROLS, cooldowns=COOLDOWNS)
-    n = len(rows)
-    result["average"] = strongest(result["pairs"], AVERAGES, result["arm_mean_losses"], n, policy)
-    if not n:
-        result["excess_loss"] = {"status": "insufficient"}
-        return result, rows
+    result["average"] = strongest(
+        result["pairs"], AVERAGES, result["arm_mean_losses"], len(rows), policy
+    )
+    result["excess_loss"] = excess_statistics(rows, result, policy)
+    # Diagnostic plug-in means from label repeats only, not a deployed mean oracle.
+    result["loss_at_empirical_mean"] = {
+        arm: float(valley.loss(np.mean([r.positions[arm] for r in repeats], axis=0)))
+        for arm in result["arm_mean_losses"]
+    }
+    return result, rows
 
-    means = result["arm_mean_losses"]
+
+def excess_statistics(
+    rows: list[tuple[Seed, dict[str, float]]], result: dict, policy: LabelPolicy
+) -> dict:
+    n = len(rows)
+    if not n:
+        return {"status": "insufficient"}
     comparator = result["primary"]["comparator"]
-    excess = means[comparator]  # V(0)=0, the common exact lower bound.
+    excess = result["arm_mean_losses"][comparator]  # V(0)=0, the common exact lower bound.
+    samples = {
+        arm: np.array([losses[arm] for _, losses in rows]) for arm in (*CONTROLS, "extrapolate")
+    }
     contrasts = {
-        arm: paired_summary(
-            np.array(
-                [(1 - EXCESS_REDUCTION) * losses[arm] - losses["extrapolate"] for _, losses in rows]
-            ),
-            policy,
-        )
+        arm: paired_summary((1 - EXCESS_REDUCTION) * samples[arm] - samples["extrapolate"], policy)
         for arm in CONTROLS
     }
-    min_interval = (
-        None if n < 2 else [min(contrasts[arm]["interval"][i] for arm in CONTROLS) for i in (0, 1)]
-    )
-    # A selected denominator is distinguishable from zero only if all candidate means are.
-    denominator_lower = (
-        None
-        if n < 2
-        else min(
-            paired_summary(np.array([losses[arm] for _, losses in rows]), policy)["interval"][0]
-            for arm in CONTROLS
-        )
-    )
+    min_interval, denominator_interval = None, None
+    if n >= 2:
+        # Simultaneous arm intervals propagate through the minimum expected loss.
+        min_interval = [min(contrasts[arm]["interval"][i] for arm in CONTROLS) for i in (0, 1)]
+        arm_intervals = [paired_summary(samples[arm], policy)["interval"] for arm in CONTROLS]
+        denominator_interval = [min(interval[i] for interval in arm_intervals) for i in (0, 1)]
     valid = (
         n >= policy.min_repeats
-        and denominator_lower is not None
-        and denominator_lower > policy.zero_tolerance
+        and denominator_interval is not None
+        and denominator_interval[0] > policy.zero_tolerance
     )
-    result["excess_loss"] = {
+    return {
         "optimal_loss": 0.0,
         "denominator": excess,
-        "denominator_lower": denominator_lower,
+        "denominator_interval": denominator_interval,
         "relative_reduction": result["primary"]["gain"] / excess if valid else None,
         "target_reduction": EXCESS_REDUCTION,
         "contrast_to_target": contrasts[comparator]["gain"],
         "interval": min_interval,
+        "paired_control_contrasts": contrasts,
         "status": policy.status(min_interval, n) if valid else "insufficient",
     }
-    # Diagnostic plug-in means from label repeats only, not a deployed mean oracle.
-    result["loss_at_empirical_mean"] = {
-        arm: float(valley.loss(np.mean([r.positions[arm] for r in repeats], axis=0)))
-        for arm in means
-    }
-    return result, rows
+
+
+def _mean_radius(samples: Array, critical: float) -> float:
+    # Simultaneous coordinate intervals give this Euclidean error bound.
+    return float(critical * np.linalg.norm(samples.std(axis=0, ddof=1)) / np.sqrt(len(samples)))
 
 
 def curve(
@@ -192,6 +195,7 @@ def curve(
     validation_temperature: dict,
     reversed_direction: bool,
     critical: float,
+    bias_tolerance: float,
 ) -> dict:
     """Use only fit repeats for the first two points and an independent third repeat pool."""
     if len(cold) < 4 or len(hot) != len(cold) or len(third) < 2:
@@ -200,58 +204,104 @@ def curve(
     b_c, b_h, b_q = (
         (values[:, :-1] - noiseless[:-1]) @ valley.transform.T for values in (cold, hot, third)
     )
+    fit_cold, fit_hot = b_c[split:], b_h[split:]
+    cold_mean, hot_mean = fit_cold.mean(axis=0), fit_hot.mean(axis=0)
+    cold_radius, hot_radius = (_mean_radius(values, critical) for values in (fit_cold, fit_hot))
+    bounds = {}
+    for name, mean, radius in (("cold", cold_mean, cold_radius), ("hot", hot_mean, hot_radius)):
+        norm = float(np.linalg.norm(mean))
+        bounds[name] = [max(0.0, norm - radius), norm + radius]
+    output = {"bias_norm_intervals": bounds, "bias_equivalence_tolerance": bias_tolerance}
+    if all(interval[1] <= bias_tolerance for interval in bounds.values()):
+        return {**output, "status": "rejected", "reason": "zero_bias"}
     direction = b_c[:split].mean(axis=0)
     norm = float(np.linalg.norm(direction))
     if norm == 0:
-        return {"status": "insufficient", "reason": "zero_bias"}
+        return {**output, "status": "insufficient", "reason": "unresolved_bias"}
     direction /= norm
     policy = LabelPolicy(2, critical, 0)
-    cold_summary = paired_summary(b_c[split:] @ direction, policy)
-    hot_summary = paired_summary(b_h[split:] @ direction, policy)
+    cold_summary = paired_summary(fit_cold @ direction, policy)
+    hot_summary = paired_summary(fit_hot @ direction, policy)
     third_summary = paired_summary(b_q @ direction, policy)
-    difference = paired_summary((b_h[split:] - b_c[split:]) @ direction, policy)
-    output = {
-        "cold_projected": cold_summary,
-        "hot_projected": hot_summary,
-        "third_projected": third_summary,
-        "hot_minus_cold_projected": difference,
-        "direction_fit_count": split,
-        "bias_fit_count": len(cold) - split,
-        "third_count": len(third),
-        "direction": direction.tolist(),
-    }
+    projected_difference = (fit_hot - fit_cold) @ direction
+    difference = paired_summary(projected_difference, policy)
+    output.update(
+        {
+            "cold_projected": cold_summary,
+            "hot_projected": hot_summary,
+            "third_projected": third_summary,
+            "hot_minus_cold_projected": difference,
+            "direction_fit_count": split,
+            "bias_fit_count": len(cold) - split,
+            "third_count": len(third),
+            "direction": direction.tolist(),
+        }
+    )
     if any(point["status"] != "positive" for point in (cold_summary, hot_summary)):
-        return {**output, "status": "insufficient", "reason": "zero_bias"}
+        return {**output, "status": "insufficient", "reason": "unresolved_bias"}
     # Wrong-direction control applies a sign-reversed extrapolation from the same C.
     orientation = -1 if reversed_direction else 1
-    alignment = paired_summary(orientation * (b_h[split:] - b_c[split:]) @ direction, policy)
+    alignment = paired_summary(orientation * projected_difference, policy)
     output["alignment_toward_noiseless"] = alignment
     if alignment["status"] == "negative":
         return {**output, "status": "rejected", "reason": "wrong_direction"}
     slope = float(np.log(hot_summary["gain"] / cold_summary["gain"]) / np.log(calibration["c"]))
     output["slope"] = slope
+    c_lower, c_upper = calibration["ratio"]["interval"]
+    hot_lower, hot_upper = hot_summary["interval"]
+    cold_lower, cold_upper = cold_summary["interval"]
+    log_bias_ratios = np.log([hot_lower / cold_upper, hot_upper / cold_lower])
+    slopes = log_bias_ratios[:, None] / np.log([c_lower, c_upper])
+    slope_interval = [float(slopes.min()), float(slopes.max())]
+    output["slope_interval"] = slope_interval
     ratio = validation_temperature["ratio_to_cold"]
     if (
         alignment["status"] != "positive"
         or third_summary["status"] != "positive"
         or ratio is None
-        or ratio["interval"][0] <= calibration["ratio"]["interval"][1]
+        or ratio["interval"][0] <= c_upper
     ):
         return {**output, "status": "insufficient", "reason": "unresolved_third_point"}
 
-    cold_mean, hot_mean, third_mean = (
-        values.mean(axis=0) for values in (b_c[split:], b_h[split:], b_q)
-    )
-    fit_third = cold_mean + (ratio["value"] - 1) / (calibration["c"] - 1) * (hot_mean - cold_mean)
+    third_mean = b_q.mean(axis=0)
+    third_radius = _mean_radius(b_q, critical)
+    weight = (ratio["value"] - 1) / (calibration["c"] - 1)
+    ratio_lower, ratio_upper = ratio["interval"]
+    weight_bounds = [(ratio_lower - 1) / (c_upper - 1), (ratio_upper - 1) / (c_lower - 1)]
+    fit_third = cold_mean + weight * (hot_mean - cold_mean)
+    error_norm = float(np.linalg.norm(third_mean - fit_third))
     denominator = float(np.linalg.norm(third_mean))
-    residual = float(np.linalg.norm(third_mean - fit_third) / denominator)
-    passed = 0.7 <= slope <= 1.3 and residual <= 0.2
-    return {
-        **output,
-        "third_predicted_bias": fit_third.tolist(),
-        "third_measured_bias": third_mean.tolist(),
-        "residual_denominator": denominator,
-        "third_relative_residual": residual,
-        "status": "passed" if passed else "rejected",
-        "reason": "linear_response" if passed else "curve",
-    }
+    output.update(
+        {
+            "third_predicted_bias": fit_third.tolist(),
+            "third_measured_bias": third_mean.tolist(),
+            "residual_denominator": denominator,
+            "residual_denominator_interval": [
+                max(0.0, denominator - third_radius),
+                denominator + third_radius,
+            ],
+            "third_relative_residual": error_norm / denominator,
+        }
+    )
+    if denominator <= third_radius:
+        return {**output, "status": "insufficient", "reason": "unresolved_residual_denominator"}
+    # Triangle bounds propagate fit, validation, and both measured noise ratios.
+    weight_error = max(abs(bound - weight) for bound in weight_bounds)
+    error_radius = (
+        third_radius
+        + max(abs(1 - bound) for bound in weight_bounds) * cold_radius
+        + max(abs(bound) for bound in weight_bounds) * hot_radius
+        + weight_error * float(np.linalg.norm(hot_mean - cold_mean))
+    )
+    residual_interval = [
+        max(0.0, error_norm - error_radius) / (denominator + third_radius),
+        (error_norm + error_radius) / (denominator - third_radius),
+    ]
+    output["third_relative_residual_interval"] = residual_interval
+    slope_lo, slope_hi = slope_interval
+    residual_lo, residual_hi = residual_interval
+    if 0.7 <= slope_lo and slope_hi <= 1.3 and residual_hi <= 0.2:
+        return {**output, "status": "passed", "reason": "linear_response"}
+    if slope_hi < 0.7 or slope_lo > 1.3 or residual_lo > 0.2:
+        return {**output, "status": "rejected", "reason": "curve"}
+    return {**output, "status": "insufficient", "reason": "unresolved_curve_threshold"}

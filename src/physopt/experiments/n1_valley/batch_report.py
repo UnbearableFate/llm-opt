@@ -75,6 +75,7 @@ def run_instance(
     mechanism_n: int,
     calibration_draws: int,
     shape_limit: float,
+    bias_tolerance: float,
     label_policy: LabelPolicy,
 ) -> dict:
     start = perf_counter()
@@ -177,6 +178,7 @@ def run_instance(
                 verification,
                 instance.reversed,
                 label_policy.critical_value,
+                bias_tolerance,
             ),
             mechanism_fit_repeats=[
                 {"seed": _seed(instance, seed), "cold": h_c.tolist(), "hot": h_h.tolist()}
@@ -238,13 +240,20 @@ def _instance_summary(
             "wrong_direction": "wrong_direction",
             "unidentifiable": "unidentifiable_ratio",
         }[expected_case]
-        rejected = np.array([mechanisms.get(i, {}).get("reason") == expected_reason for i in ids])
+        expected_status = "insufficient" if expected_case == "unidentifiable" else "rejected"
+        rejected = np.array(
+            [
+                mechanisms.get(i, {}).get("reason") == expected_reason
+                and mechanisms[i]["status"] == expected_status
+                for i in ids
+            ]
+        )
         return {
             "sign": signs,
             "mechanism_reason_counts": reasons,
             "planned_instances": len(ids),
             "expected_rejection": expected_reason,
-            "correct_rejections": reasons.get(expected_reason, 0),
+            "correct_rejections": int(rejected.sum()),
             "rejection_bootstrap_interval": (
                 _percentile(rejected[draws].mean(axis=1), confidence)
                 if len(observed) == len(ids)
@@ -264,14 +273,26 @@ def _instance_summary(
     ):
         return output
 
-    denominator = np.array([observed[i]["label"]["excess_loss"]["denominator"] for i in ids])
+    excess = [observed[i]["label"]["excess_loss"] for i in ids]
+    denominator = np.array([item["denominator"] for item in excess])
     gain = np.array([observed[i]["label"]["primary"]["gain"] for i in ids])
-    sampled_denominator = denominator[draws].mean(axis=1)
-    lower = _percentile(sampled_denominator, confidence)[0]
-    if lower <= policy.zero_tolerance:
+    # Propagate the simultaneous within-instance bounds before bootstrapping instances.
+    sampled_denominator = np.array([item["denominator_interval"] for item in excess])[draws].mean(
+        axis=1
+    )
+    sampled_contrast = np.array([item["interval"] for item in excess])[draws].mean(axis=1)
+    alpha = (1 - confidence) / 2
+    denominator_interval = [
+        float(np.quantile(sampled_denominator[:, 0], alpha)),
+        float(np.quantile(sampled_denominator[:, 1], 1 - alpha)),
+    ]
+    if denominator_interval[0] <= policy.zero_tolerance:
         return output
-    relative = gain[draws].mean(axis=1) / sampled_denominator
-    interval = _percentile(relative, confidence)
+    ratios = sampled_contrast[:, :, None] / sampled_denominator[:, None, :]
+    interval = [
+        EXCESS_REDUCTION + float(np.quantile(ratios.min(axis=(1, 2)), alpha)),
+        EXCESS_REDUCTION + float(np.quantile(ratios.max(axis=(1, 2)), 1 - alpha)),
+    ]
     if interval[0] >= EXCESS_REDUCTION:
         status = "supports_5_percent"
     elif interval[1] < EXCESS_REDUCTION:
@@ -283,7 +304,7 @@ def _instance_summary(
         "target_reduction": EXCESS_REDUCTION,
         "optimal_loss": 0.0,
         "denominator": float(denominator.mean()),
-        "denominator_interval": _percentile(sampled_denominator, confidence),
+        "denominator_interval": denominator_interval,
         "gain": float(gain.mean()),
         "relative_reduction": float(gain.mean() / denominator.mean()),
         "interval": interval,

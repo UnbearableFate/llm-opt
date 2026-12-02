@@ -157,7 +157,13 @@ def _batch_args(commands) -> None:
         run.add_argument(f"--{flag}-seed", type=int, required=True)
     for flag in ("min-label-repeats", "bootstrap-repeats"):
         run.add_argument(f"--{flag}", type=int, required=True)
-    for flag in ("critical-value", "zero-tolerance", "shape-limit", "bootstrap-confidence"):
+    for flag in (
+        "critical-value",
+        "zero-tolerance",
+        "shape-limit",
+        "bias-tolerance",
+        "bootstrap-confidence",
+    ):
         run.add_argument(f"--{flag}", type=float, required=True)
 
 
@@ -201,6 +207,8 @@ def _batch_output(args) -> dict:
         raise ValueError("seed roots must be nonnegative")
     if not np.isfinite(args.shape_limit) or args.shape_limit <= 0:
         raise ValueError("shape limit must be positive and finite")
+    if not np.isfinite(args.bias_tolerance) or args.bias_tolerance < 0:
+        raise ValueError("bias tolerance must be nonnegative and finite")
     if args.bootstrap_repeats < 2 or not 0 < args.bootstrap_confidence < 1:
         raise ValueError("require at least two bootstrap repeats and confidence in (0, 1)")
     selected = tuple(
@@ -220,6 +228,7 @@ def _batch_output(args) -> dict:
             mechanism_n=args.mechanism_repeats,
             calibration_draws=args.calibration_draws,
             shape_limit=args.shape_limit,
+            bias_tolerance=args.bias_tolerance,
             label_policy=policy,
         )
         for instance in selected
@@ -230,6 +239,7 @@ def _batch_output(args) -> dict:
         "label_policy": asdict(policy),
         "seed_roots": seeds,
         "shape_limit": args.shape_limit,
+        "bias_tolerance": args.bias_tolerance,
         "bootstrap_repeats": args.bootstrap_repeats,
         "bootstrap_confidence": args.bootstrap_confidence,
         "by_noise_mode": batch_report.summarize_instances(
