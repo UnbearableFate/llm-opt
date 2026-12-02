@@ -1,0 +1,597 @@
+{
+ "all_finite": true,
+ "command": "research/work/T-0045/smoke-l4/run_all.sh",
+ "commits": [
+  "11bd6edd5071ea2ccce360caec5fbf4e21734062"
+ ],
+ "model": "dense_42m, from scratch, fixed-token text train v1, 16 x 1024 tokens/update, microbatch 8, fp32 params + bf16 autocast, deterministic",
+ "modes": {
+  "F_K64": {
+   "attempt": "ATT-0359-1",
+   "cuda_peak_allocated_mb": 6677.48828125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 480,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     10.77197265625,
+     11.82958984375,
+     14.41552734375
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 3,
+   "loss_first": 10.459531307220459,
+   "loss_last": 6.665580749511719,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 0,
+   "optimizer_seconds_per_step": 0.02771780265808107,
+   "optimizer_share_of_wall": 0.07775099471316313,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 2.0055913944244392,
+    "eigh": 1.108326385498047,
+    "factor": 2.429642751693728,
+    "qr": 0.0
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 3,
+    "max_over_blocks": {
+     "max": 3.2427432086749075,
+     "median": 1.4767666063256784,
+     "min": 0.8595613999344591
+    },
+    "median_over_blocks": {
+     "max": 0.7982145193968063,
+     "median": 0.6171457146725288,
+     "min": 0.45085042610480897
+    }
+   },
+   "repair_steps": 0,
+   "schedule": {
+    "K": 64,
+    "arm": "F",
+    "repair": "none"
+   },
+   "seconds_per_event": 0.369442128499349,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.35649450865981636,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 45958.632186490075,
+   "total_seconds": 85.95740686100908
+  },
+  "F_K8": {
+   "attempt": "ATT-0358-1",
+   "cuda_peak_allocated_mb": 6677.98828125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 4000,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     12.57861328125,
+     12.39501953125,
+     14.88818359375
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 25,
+   "loss_first": 10.459531307220459,
+   "loss_last": 5.81251335144043,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 0,
+   "optimizer_seconds_per_step": 0.07031335007190705,
+   "optimizer_share_of_wall": 0.1760681771451933,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 2.1559694356918335,
+    "eigh": 9.449531463623046,
+    "factor": 2.457169115066531,
+    "qr": 0.0
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 25,
+    "max_over_blocks": {
+     "max": 1.0944194207188922,
+     "median": 0.44600852429351745,
+     "min": 0.24107753317504857
+    },
+    "median_over_blocks": {
+     "max": 0.7548836877108039,
+     "median": 0.18959489355199224,
+     "min": 0.1542320553648179
+    }
+   },
+   "repair_steps": 0,
+   "schedule": {
+    "K": 8,
+    "arm": "F",
+    "repair": "none"
+   },
+   "seconds_per_event": 0.3779812585449218,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.3993529734446202,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 41026.36286561175,
+   "total_seconds": 89.9588467850117
+  },
+  "J_K16": {
+   "attempt": "ATT-0361-1",
+   "cuda_peak_allocated_mb": 6677.98828125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 2240,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     15.43896484375,
+     12.47509765625,
+     14.0361328125
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 14,
+   "loss_first": 10.459531307220459,
+   "loss_last": 6.207712173461914,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 0,
+   "optimizer_seconds_per_step": 0.04772331505775447,
+   "optimizer_share_of_wall": 0.12771307969603102,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 2.052063554763793,
+    "eigh": 5.084067871093749,
+    "factor": 2.4085315856933516,
+    "qr": 0.0
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 14,
+    "max_over_blocks": {
+     "max": 1.480235325364809,
+     "median": 0.49457622184383754,
+     "min": 0.3727288929989578
+    },
+    "median_over_blocks": {
+     "max": 0.8436092464810288,
+     "median": 0.251808297287792,
+     "min": 0.19956803374762322
+    }
+   },
+   "repair_steps": 0,
+   "schedule": {
+    "K": 16,
+    "arm": "J",
+    "repair": "none"
+   },
+   "seconds_per_event": 0.36314770507812494,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.3736760179250268,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 43845.468304276445,
+   "total_seconds": 93.0589033300057
+  },
+  "P_K16": {
+   "attempt": "ATT-0360-1",
+   "cuda_peak_allocated_mb": 6677.05078125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 1920,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     11.97802734375,
+     11.6640625,
+     14.04736328125
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 12,
+   "loss_first": 10.459531307220459,
+   "loss_last": 6.022477149963379,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 0,
+   "optimizer_seconds_per_step": 0.048667256379127465,
+   "optimizer_share_of_wall": 0.12892690929104275,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 2.111606015205382,
+    "eigh": 5.093207061767577,
+    "factor": 2.5286381988525335,
+    "qr": 0.0
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 12,
+    "max_over_blocks": {
+     "max": 1.3347813875892953,
+     "median": 0.593785361208984,
+     "min": 0.4503559826448747
+    },
+    "median_over_blocks": {
+     "max": 0.8291816610968193,
+     "median": 0.27836700764049677,
+     "min": 0.187944216133554
+    }
+   },
+   "repair_steps": 0,
+   "schedule": {
+    "K": 16,
+    "arm": "P",
+    "repair": "none"
+   },
+   "seconds_per_event": 0.4244339218139648,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.3774794311501319,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 43403.68944098499,
+   "total_seconds": 91.68445396400057
+  },
+  "S_K16": {
+   "attempt": "ATT-0362-1",
+   "cuda_peak_allocated_mb": 6897.11328125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 1920,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     11.55224609375,
+     12.1845703125,
+     13.74609375
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 12,
+   "loss_first": 10.459531307220459,
+   "loss_last": 6.148459196090698,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 229998592,
+   "optimizer_seconds_per_step": 0.04541086159229282,
+   "optimizer_share_of_wall": 0.12093407826869303,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 2.2622145023345936,
+    "eigh": 4.394169525146483,
+    "factor": 2.425788290977488,
+    "qr": 0.0
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 12,
+    "max_over_blocks": {
+     "max": 1.3426368988890203,
+     "median": 0.6811647661982689,
+     "min": 0.3967021013348132
+    },
+    "median_over_blocks": {
+     "max": 0.7987095508035249,
+     "median": 0.3238245758670541,
+     "min": 0.2061212627864472
+    }
+   },
+   "repair_steps": 0,
+   "schedule": {
+    "K": 16,
+    "arm": "S",
+    "repair": "none"
+   },
+   "seconds_per_event": 0.36618079376220697,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.3755009526049253,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 43632.37932245155,
+   "total_seconds": 95.84484039596282
+  },
+  "every": {
+   "attempt": "ATT-0367-1",
+   "cuda_peak_allocated_mb": 6677.98828125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 32000,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     8.09521484375,
+     9.40966796875,
+     11.794921875
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 200,
+   "loss_first": 10.459531307220459,
+   "loss_last": 5.664923191070557,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 0,
+   "optimizer_seconds_per_step": 0.4131078626489641,
+   "optimizer_share_of_wall": 0.5584007802071043,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 3.5921661624908454,
+    "eigh": 76.53358230590823,
+    "factor": 2.495824061393741,
+    "qr": 0.0
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 200,
+    "max_over_blocks": {
+     "max": 0.662023946430953,
+     "median": 0.18464080928336302,
+     "min": 0.07647258287045842
+    },
+    "median_over_blocks": {
+     "max": 0.34616023988656536,
+     "median": 0.07067120659510856,
+     "min": 0.03676176874953732
+    }
+   },
+   "repair_steps": 0,
+   "schedule": {
+    "K": 1,
+    "arm": "every",
+    "repair": "none"
+   },
+   "seconds_per_event": 0.3826679115295411,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.7398053106153384,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 22146.367111601958,
+   "total_seconds": 165.25042065500747
+  },
+  "qr_basis_K16": {
+   "attempt": "ATT-0366-1",
+   "cuda_peak_allocated_mb": 6677.76953125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 1920,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     8.7275390625,
+     10.5625,
+     12.623046875
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 12,
+   "loss_first": 10.459531307220459,
+   "loss_last": 5.69582986831665,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 0,
+   "optimizer_seconds_per_step": 0.43299134722232835,
+   "optimizer_share_of_wall": 0.5716417784917466,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 1.781058562278746,
+    "eigh": 4.560363830566406,
+    "factor": 2.400108221054076,
+    "qr": 77.85673883056644
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 12,
+    "max_over_blocks": {
+     "max": 0.6969126286224211,
+     "median": 0.3101297533188373,
+     "min": 0.14677518757941954
+    },
+    "median_over_blocks": {
+     "max": 0.31618251126468433,
+     "median": 0.10710777361406379,
+     "min": 0.06421978730862446
+    }
+   },
+   "repair_steps": 188,
+   "schedule": {
+    "K": 16,
+    "arm": "F",
+    "repair": "qr_basis"
+   },
+   "seconds_per_event": 0.38003031921386715,
+   "seconds_per_repair_step": 0.4141315895242896,
+   "step_seconds_mean": 0.7574522428447381,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 21630.406609487563,
+   "total_seconds": 168.82115213596262
+  },
+  "qr_full_K16": {
+   "attempt": "ATT-0363-1",
+   "cuda_peak_allocated_mb": 6677.76953125,
+   "cuda_peak_reserved_mb": 7902.0,
+   "eigh_fallbacks": 0,
+   "eigh_matrices": 1920,
+   "environment": {
+    "cuda": "13.0",
+    "determinism": {
+     "allow_tf32": false,
+     "cublas_workspace_config": ":4096:8",
+     "cudnn_deterministic": true,
+     "deterministic_algorithms": true,
+     "float32_matmul_precision": "highest",
+     "requested": true
+    },
+    "device": "cuda:0",
+    "gpu": "NVIDIA L4",
+    "gpu_free_mb_at_start": 14327,
+    "gpu_total_mb": 22563,
+    "loadavg_at_start": [
+     10.9716796875,
+     11.9248046875,
+     13.4091796875
+    ],
+    "nvidia_smi_at_start": "0, 8237",
+    "torch": "2.12.1+cu130"
+   },
+   "environment_end": null,
+   "event_steps": 12,
+   "loss_first": 10.459531307220459,
+   "loss_last": 5.662882328033447,
+   "losses_all_finite": true,
+   "old_p_bytes_peak": 0,
+   "optimizer_seconds_per_step": 0.4330150570869445,
+   "optimizer_share_of_wall": 0.5716773554324667,
+   "optimizer_split_seconds_timed_window": {
+    "apply": 1.7802631959915138,
+    "eigh": 4.545896453857422,
+    "factor": 2.391732382774358,
+    "qr": 77.88511938476562
+   },
+   "optimizer_state_mb": 754.8759765625,
+   "r_t": {
+    "events_with_r_t": 12,
+    "max_over_blocks": {
+     "max": 0.5240104491361586,
+     "median": 0.16345541607647063,
+     "min": 0.09819380690608685
+    },
+    "median_over_blocks": {
+     "max": 0.2792603520031762,
+     "median": 0.07004028740538064,
+     "min": 0.05116918320130907
+    }
+   },
+   "repair_steps": 188,
+   "schedule": {
+    "K": 16,
+    "arm": "F",
+    "repair": "qr_full"
+   },
+   "seconds_per_event": 0.3788247044881185,
+   "seconds_per_repair_step": 0.41428254991896607,
+   "step_seconds_mean": 0.757446578865056,
+   "steps": {
+    "accepted": 220,
+    "timed": 200,
+    "untimed": 20
+   },
+   "tokens_per_second": 21630.56835579017,
+   "total_seconds": 174.17544225906022
+  }
+ },
+ "task": "T-0045",
+ "total_seconds_all_modes": 964.7514663860202,
+ "worktree_dirty_at_run": false
+}

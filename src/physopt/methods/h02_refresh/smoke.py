@@ -74,17 +74,17 @@ def _environment() -> dict[str, Any]:
     env: dict[str, Any] = {"torch": torch.__version__, "cuda": torch.version.cuda}
     if torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)
-        env.update(gpu=props.name, gpu_total_mb=props.total_memory // 2**20)
+        env.update(gpu=props.name)
         free, total = torch.cuda.mem_get_info()
-        env.update(gpu_free_mb_at_start=free // 2**20, gpu_total_mb=total // 2**20)
+        env.update(gpu_free_mb=free // 2**20, gpu_total_mb=total // 2**20)
     query = subprocess.run(
         ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"],
         capture_output=True,
         text=True,
         check=False,
     ).stdout.strip()
-    env["loadavg_at_start"] = list(os.getloadavg())  # other sessions share the host too
-    env["nvidia_smi_at_start"] = query  # other sessions share the card: utilisation % and MiB used
+    env["loadavg"] = list(os.getloadavg())  # other sessions share the host too
+    env["nvidia_smi"] = query  # other sessions share the card: utilisation % and MiB used
     return env
 
 
@@ -120,6 +120,7 @@ def run_mode(
         raise RuntimeError(
             f"the RunSpec asks for {spec.runtime.device}, the environment is {env.device}"
         )
+    environment_start = _environment()  # before this process allocates anything on the card
     determinism = apply_determinism(spec.runtime.deterministic)
     driver.seed_rank(spec.experiment.seed, env.rank)
     info = model_registry.model_info(spec.model.name)
@@ -205,7 +206,8 @@ def run_mode(
         "config": cfg,
         "commit": _git("rev-parse", "HEAD"),
         "dirty": bool(_git("status", "--porcelain")),
-        "environment": {**_environment(), "determinism": determinism, "device": str(env.device)},
+        "environment": {**environment_start, "determinism": determinism, "device": str(env.device)},
+        "environment_end": _environment(),  # after the timed window (this process included)
         "steps": {
             "untimed": untimed,
             "timed": timed,

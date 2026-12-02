@@ -51,7 +51,9 @@ def main() -> int:
             "tokens_per_second": r["tokens_per_second"],
             "step_seconds_mean": r["step_seconds_mean"],
             "optimizer_seconds_per_step": o["per_step"],
-            "optimizer_split_seconds_timed_window": {k: o[k] for k in ("factor", "eigh", "qr", "apply")},
+            "optimizer_split_seconds_timed_window": {
+                k: o[k] for k in ("factor", "eigh", "qr", "apply")
+            },
             "optimizer_share_of_wall": o["share_of_wall"],
             "event_steps": e["event_steps"],
             "repair_steps": e["repair_steps"],
@@ -69,6 +71,7 @@ def main() -> int:
             "r_t": r["r_t"],
             "total_seconds": r["total_seconds"],
             "environment": r["environment"],
+            "environment_end": r.get("environment_end"),
         }
     summary = {
         "task": "T-0045",
@@ -90,7 +93,7 @@ def main() -> int:
         f"* Commit: {', '.join(sorted(commits))}{' (dirty worktree)' if dirty else ''}",
         f"* Command: `{a.command}` (one process per mode: `python -m physopt.methods.h02_refresh.smoke --mode <mode> --untimed 20 --timed 200`)",
         f"* Environment: torch {env0['torch']}, CUDA {env0['cuda']}, {env0.get('gpu')}, deterministic mode on; the card and host are shared with other sessions "
-        "(per-mode utilisation / memory used / load average at start below).",
+        "(utilisation / memory used / load average per mode below).",
         "* Recipe: the `configs/h02_p1/l4_dense42m_shampoo_refresh.yaml` prefix recipe (matrix lr 0.01 placeholder, momentum 0.9, shampoo_beta 0.95, block_size 1024), "
         "diagnostics `timing` and `r_t` on, `update_rms` off. Trial runs (registered with `--trial`): not evidence.",
         "* Window: 20 untimed steps (compilation and allocator warm-up), then 200 timed steps; events are counted in the timed window only. "
@@ -141,16 +144,39 @@ def main() -> int:
         )
     lines += [
         "",
-        "### Shared hardware at the start of each mode",
+        "### Shared hardware",
         "",
-        "| mode | nvidia-smi (util %, MiB used, whole card) | host load average (1, 5, 15 min) | attempt |",
-        "|---|---|---|---|",
+        "`nvidia-smi` utilisation % / MiB used on the whole card and the host load average (1, 5, 15 min). Results written by `smoke.py` at commit 11bd6ed sampled this "
+        "once, **after the timed window** (so the MiB include this process itself: peak allocated 6.7 GB plus the CUDA context and cache) under the keys "
+        "`nvidia_smi_at_start` / `loadavg_at_start`, which is a misnomer; later versions sample before the model is built (`environment`) and after the window (`environment_end`).",
+        "",
+        "| mode | sampled | nvidia-smi | host load average | attempt |",
+        "|---|---|---|---|---|",
     ]
     for mode, m in modes.items():
-        e = m["environment"]
-        la = ", ".join(f"{x:.1f}" for x in e.get("loadavg_at_start", []))
-        lines.append(f"| {mode} | {e.get('nvidia_smi_at_start')} | {la} | {m['attempt'] or '-'} |")
-    lines += ["", f"Total wall time of all modes (including warm-up): {summary['total_seconds_all_modes'] / 60:.1f} min.", ""]
+        e, e_end = m["environment"], m["environment_end"]
+        rows = []
+        if e_end is None:  # first version of the harness
+            rows.append(
+                (
+                    "after the timed window",
+                    e.get("nvidia_smi_at_start"),
+                    e.get("loadavg_at_start", []),
+                )
+            )
+        else:
+            rows.append(("before the model", e.get("nvidia_smi"), e.get("loadavg", [])))
+            rows.append(
+                ("after the timed window", e_end.get("nvidia_smi"), e_end.get("loadavg", []))
+            )
+        for when, smi, load in rows:
+            la = ", ".join(f"{x:.1f}" for x in load)
+            lines.append(f"| {mode} | {when} | {smi} | {la} | {m['attempt'] or '-'} |")
+    lines += [
+        "",
+        f"Total wall time of all modes (including warm-up): {summary['total_seconds_all_modes'] / 60:.1f} min.",
+        "",
+    ]
     if a.notes:
         lines += [a.notes.read_text().rstrip(), ""]
     (a.dest / "REPORT.md").write_text("\n".join(lines))
