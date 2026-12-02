@@ -127,4 +127,20 @@ def check_drift(drift: dict[str, Any], limits: dict[str, Any], fork_name: str) -
             }
     for c in checks.values():
         c["ok"] = c["value"] is not None and c["value"] <= c["limit"]
-    return {"ok": all(c["ok"] for c in checks.values()), "fork": fork_name, "checks": checks}
+    # The plan's original wording ("fork-state relative L2 <= 0.01") read over the AdamW moments
+    # too. Kept as a reported, non-stopping record (amendment D-0052 after RES-0359; RV-0069 F1).
+    original = {
+        group: {
+            "value": drift["fork_state"][group]["rel_l2"],
+            "limit": float(limits["param_rel_l2"]),
+        }
+        for group in ("parameters", "exp_avg", "exp_avg_sq")
+    }
+    for c in original.values():
+        c["ok"] = c["value"] <= c["limit"]
+    return {
+        "ok": all(c["ok"] for c in checks.values()),
+        "fork": fork_name,
+        "checks": checks,
+        "original_state_rule": {"ok": all(c["ok"] for c in original.values()), "checks": original},
+    }

@@ -24,7 +24,7 @@ from physopt.experiments.evidence import read_jsonl
 from physopt.experiments.h07_p1.arms import BasisFiles, build_arms
 from physopt.experiments.h07_p1.config import Gate1Config
 from physopt.experiments.h07_p1.evaluation import DevSource
-from physopt.experiments.h07_p1.integrity import compare_with_r1_log
+from physopt.experiments.h07_p1.integrity import check_full_arm, compare_with_r1_log
 from physopt.experiments.h07_p1.replay import run_replay
 from physopt.experiments.ledger import RunLedger, utc_now
 from physopt.experiments.p1_forks import ForkPair, run_fork_grid
@@ -87,7 +87,9 @@ def run_fork(
     """Replay (unless its record exists), run the arms, write ``<tag>/run.json``; returns it.
 
     With ``cfg.drift_limits`` the replay's cross-platform drift must be within the limits, or
-    this raises ``DriftLimitError`` before any arm runs."""
+    this raises ``DriftLimitError`` before any arm runs; after the arms, the ``full`` arm must
+    match R1's log within the limits (``check_full_arm``), or this raises after writing
+    ``run.json`` (the arms' records stay; the fork is stopped)."""
     fork = cfg.fork_named(fork_name)
     root = Path(out_root) / fork.name
     replay_json = root / "replay" / "replay.json"
@@ -167,6 +169,9 @@ def run_fork(
             if m.get("metric") == "main_step" and m.get("accepted")
         ]
         full_vs_r1 = compare_with_r1_log(Path(cfg.r1_run) if cfg.r1_run else None, rows)
+    full_check = None
+    if cfg.drift_limits and "full" in arm_names:
+        full_check = check_full_arm(full_vs_r1, int(horizon), cfg.drift_limits["loss_rel"])
     run = {
         "fork": fork.name,
         "tag": tag,
@@ -195,12 +200,17 @@ def run_fork(
             for r in attempts
         ],
         "full_vs_r1_log": full_vs_r1,
+        "full_vs_r1_limits": full_check,
         "dev": {"fingerprint": dev.fingerprint(), "sequences": len(dev.ids())},
         "basis_digests": replay["bases"]["digests"],
         "commit": collect_provenance()["code"],
         "finished_utc": utc_now(),
     }
     (root / tag / "run.json").write_text(json.dumps(run, indent=1, sort_keys=True) + "\n")
+    if full_check is not None and not full_check["ok"]:
+        raise DriftLimitError(
+            f"{fork.name}/{tag}: full arm outside the R1-log limits: {full_check}"
+        )
     return run
 
 

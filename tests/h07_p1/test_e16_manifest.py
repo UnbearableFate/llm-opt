@@ -147,3 +147,25 @@ def test_gate_rule_cases_from_the_plan():
         expected=forks,
     )
     assert res["outcome"] == "pass" and not res["final"]
+
+
+def test_target_environment_smoke_covers_the_design():
+    """RV-0069 F3: the GH200 smoke runs gate1.yaml's six arms, the extension and analysis
+    through the same drift limits, on a prefix logged past its fork."""
+    gate = load_config(GATE1)
+    smoke = load_config(ROOT / "src/physopt/configs/h07_p1/smoke_gate1_full.yaml")
+    assert [(a.name, a.kind, a.rank) for a in smoke.arms] == [
+        (a.name, a.kind, a.rank) for a in gate.arms
+    ]
+    assert smoke.extension.arms == gate.extension.arms
+    assert {k: v for k, v in smoke.drift_limits.items() if k != "angle_forks"} == {
+        k: v for k, v in gate.drift_limits.items() if k != "angle_forks"
+    }
+    prefix = yaml.safe_load(
+        (ROOT / "src/physopt/configs/h07_p1/smoke_prefix_full.yaml").read_text()
+    )
+    (fork,) = smoke.forks
+    assert prefix["protocol"]["checkpoint_steps"] == [fork.early_step, fork.fork_step]
+    assert prefix["protocol"]["steps"] >= fork.fork_step + smoke.extension.horizon
+    assert prefix["protocol"]["log_every"] == 1 and prefix["runtime"]["track_update_norm"]
+    assert prefix["protocol"]["target_main_tokens"] == prefix["protocol"]["steps"] * 16 * 1024

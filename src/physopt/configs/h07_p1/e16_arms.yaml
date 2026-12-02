@@ -66,7 +66,10 @@ stop_when:
   - "done: all forks have their primary run, every needs_extension fork its ext run, and analysis reports gate1.final"
   - "a non-finite branch is a failed arm: keep and record it, finish the remaining arms; never rerun to hide it"
   - "replay drift over gate1.yaml drift_limits (DriftLimitError, before any arm): stop that fork, block the task with replay.json's platform_drift; no rerun to get under the limit"
-  - "another integrity check fails (full arm differs from R1's log beyond its recorded check, pairing broken): stop that fork and block the task with the evidence; do not patch the engine in this task"
+  - "full arm vs R1's log outside check_full_arm (every branch step in R1's log, LR relative <= 1e-12, loss relative <= drift_limits.loss_rel; DriftLimitError after run.json is written): stop that fork and block the task with run.json's full_vs_r1_limits"
+  - "replay_drift original_state_rule (moments included, the plan's original wording) is recorded for every fork and reported, never stopping (amendment D-0052)"
+  - "another integrity check fails (grid pairing broken, unequal clocks / backward passes / decay across arms): stop that fork and block the task with the evidence; do not patch the engine in this task"
+  - "before the first evidence job: the smoke-full trial (H07_MODE=smoke-full) passes on GH200 at the sealed commit"
   - "budget cap: 0.5 GH200·h in total including reruns and failed or withdrawn jobs; 0 L4 GPU"
 
 budget: {gpus: 1, platform: GH200, wall_hours_max: 2, main_tokens_max: 160000000, attempts_max: 10,
