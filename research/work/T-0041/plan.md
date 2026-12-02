@@ -73,12 +73,15 @@ Per checkpoint c ∈ {50M: fork 3052, 100M: 6104, 150M: 9155}:
 - **Gate 1.** G1_r holds iff ≥ 2 checkpoints are identifiable and R_r,c ≥ 0.9 at every identifiable checkpoint.
   Gate 1 passes iff G1_8 or G1_16. Fewer than 2 identifiable checkpoints → gate 1 undetermined → inconclusive.
 - **Run validity (not gates).** Replay reaches the fork as recorded; the full branch reproduces R1's logged losses
-  for its first steps; projected displacements lie in span(U) (relative residual ≤ 1e-5); decay, tokens, backward
+  for its first steps; the intended projected displacement lies in span(U) (relative residual ≤ 1e-5; the realized FP32 displacement θ'−decayed carries θ' rounding, ~1e-4, reported); decay, tokens, backward
   calls, data ids identical across branches of a checkpoint; no NaN/Inf (a non-finite branch is a failed run,
   reported, never dropped).
 
-Cost estimate: 3 × (321 replay + 6 × 128) ≈ 3.3k steps ≈ 54M tokens ≈ 0.3 L4·h at ~50k tok/s plus projection
-and evaluation overhead; up to +0.2 L4·h if a 512-step extension is triggered. Engineering trials ≤ 0.2 L4·h.
+Cost (re-budgeted from T-0044's measured idle-L4 steps, research/work/T-0044/BRIEF.md § 4): about 18 min per fork
+(replay 7.3 min incl. sketches and I/O, six arms 11 min), 0.92 L4·h for the three forks; each 512-step extension
++0.30 L4·h (worst case ≈ 1.8 L4·h). Needs the L4 to itself (replay peak 20.6 GB reserved with GPU sketches) or
+`sketch_device: cpu` (≈ 34 min per replay). Disk ≈ 12 GB per fork under llm-opt-runs. GPU launches are announced to
+the coordinator first (one shared L4).
 
 ## 3. Gate 2 (E-b), only if gate 1 passes at rank r
 
@@ -109,6 +112,6 @@ makes them independent), and whether h observations are counted from the kick st
 
 ## 4. Budget and records
 
-Gate 1 ≈ 0.5 L4·h, gate 2 ≈ 0.5 L4·h if reached, engineering trials ≤ 0.3 L4·h: well inside the card's 4 GPU·h;
+Gate 1 ≈ 0.9–1.8 L4·h, gate 2 ≈ 0.5–1 L4·h if reached, engineering trials ≈ 0.25 L4·h (T-0044) + ≤ 0.3: well inside the card's 4 GPU·h;
 0 GH200·h unless the coordinator moves R1 to Miyabi (then the branches go with it, same platform).
 Trials: research/work/T-0041/trials/. Verdict: research/work/T-0041/verdict.md.
