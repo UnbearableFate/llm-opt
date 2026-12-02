@@ -53,7 +53,9 @@ engineering claim: risk prediction and budget allocation. No phase-transition wo
    accounting, bitwise resume; observer logs per-step cos/relerr/residual/CountSketch/‖G‖ for ranks 8–64 on the
    3 matrices against the same-flow full reference using the optimizer's own P_t; R5 and screen configs. CPU
    tests + L4 smoke.
-2. **Screen (trial, L4, ~0.05B tokens).** Short LR check (3e-4 vs 1e-3), then one 3,052-step run with shadows.
+2. **Screen (trial, ~0.05B tokens).** Moved to Miyabi GH200 (2026-12-02: the shared L4 was busy, and this is
+   also the GH200 test of the new optimizer before formal runs): two 3,052-step runs with shadows, LR 3e-4 and
+   1e-3, seed 7 (independent of R5 seeds 1/2), ATT-0364-1 / ATT-0365-1, analysis screen_analysis.py.
    Read: failure base rate per rank/layer, window-label noise near 0.8, feature ranges, full vs rank-16 cos gap
    (headroom). Freeze threshold and features, or stop early if labels are degenerate / no headroom.
 3. **Experiment A (Miyabi): R5 prefixes**, seeds cal and hold, 6,103 steps (0.1B) each, shadows on,
