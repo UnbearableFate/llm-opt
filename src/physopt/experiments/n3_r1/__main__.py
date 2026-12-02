@@ -31,6 +31,7 @@ R1_STATE_DIGESTS = {
 }
 V2_FINGERPRINT = "59c327ffc4cf89970eb88f185a3593469d7af4c53103d20d3f1de41c18917c72"
 PILOT_GRID = ((1, 1), (2, 1), (4, 2), (8, 2))
+GRIDS = {"first": PILOT_GRID[:1], "pair": ((1, 2),), "pilot": PILOT_GRID}
 FULL_DIRECTIONAL_TOKENS = 2 * 32_768 * 96 * SEQ_LEN
 
 
@@ -176,6 +177,9 @@ def time_grid(
             "warmup_tiles": 0,
             "measured_tiles": 0,
             "measured_tile_seconds": 0.0,
+            "measured_component_seconds": dict.fromkeys(
+                ("read", "staging", "jvp", "return", "write_and_digest"), 0.0
+            ),
             "measured_input_tokens": 0,
             "measured_effective_tokens": 0,
             "distinct_sequences_measured": 0,
@@ -252,6 +256,8 @@ def time_grid(
                 cell[f"{phase}_tiles"] += 1
                 if phase == "measured":
                     cell["measured_tile_seconds"] += tile["seconds"]["wall"]
+                    for part in cell["measured_component_seconds"]:
+                        cell["measured_component_seconds"][part] += tile["seconds"][part]
                     if d0 == 0:
                         cell["distinct_sequences_measured"] += len(ids)
                         cell["measured_input_tokens"] += count
@@ -261,10 +267,13 @@ def time_grid(
                     cell["measured_effective_directional_tokens"] += tile[
                         "effective_directional_tokens"
                     ]
-                    cell["measured_directional_tokens_per_second"] = (
-                        cell["measured_directional_tokens"] / cell["measured_tile_seconds"]
-                    )
                 report["active"] = None
+        cell["measured_directional_tokens_per_second"] = (
+            cell["measured_directional_tokens"] / cell["measured_tile_seconds"]
+        )
+        cell["jvp_only_directional_tokens_per_second"] = (
+            cell["measured_directional_tokens"] / cell["measured_component_seconds"]["jvp"]
+        )
         cell["end_to_end_seconds"] = perf_counter() - cell_start
         cell["vram"] = _vram(kernel.device)
         if kernel.device.type == "cuda":
@@ -286,9 +295,15 @@ def _args() -> argparse.Namespace:
     )
     p.add_argument(
         "--grid",
-        choices=("first", "pilot"),
+        choices=GRIDS,
         default="pilot",
-        help="first=1x1; pilot=1x1,2x1,4x2,8x2 (sequence x direction block)",
+        help="first=1x1; pair=1x2; pilot=1x1,2x1,4x2,8x2 (sequence x direction block)",
+    )
+    p.add_argument(
+        "--direction-mode",
+        choices=("serial", "vmap"),
+        default="serial",
+        help="project directions serially or batch multi-direction blocks with vmap",
     )
     p.add_argument("--direction-seed", type=int, default=7301)
     p.add_argument(
@@ -372,10 +387,12 @@ def main() -> None:
                 "total_bytes": props.total_memory,
             }
         adapter, manifest = load_r1(args.checkpoint, args.step, device)
-        kernel = SequenceJVP(adapter, bf16=device.type == "cuda")
+        kernel = SequenceJVP(
+            adapter, bf16=device.type == "cuda", batch_directions=args.direction_mode == "vmap"
+        )
         source = DirectionSource(args, kernel)
         _write_json(args.output / "layout.json", source.layout)
-        grid = PILOT_GRID[:1] if args.grid == "first" else PILOT_GRID
+        grid = GRIDS[args.grid]
         warm_count = max(s for s, _ in grid)
         reader, ids = r1_inputs(manifest, args.data_root, 1 + warm_count + args.sequences)
         kernel.synchronize()

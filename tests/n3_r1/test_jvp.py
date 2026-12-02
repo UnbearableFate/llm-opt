@@ -58,13 +58,17 @@ def test_forward_jvp_matches_independent_sequence_gradients(tiny):
             means.append(loss.detach())
 
     whole = kernel.project_chunk(batch, rows, layout=layout)
+    batched = SequenceJVP(adapter, batch_directions=True).project_chunk(batch, rows, layout=layout)
     chunks = list(kernel.project(batch, iter((rows[:1], rows[1:3], rows[3:])), layout=layout))
     # Llama RMSNorm still computes in FP32 with FP64 parameters.
     torch.testing.assert_close(whole.derivatives, torch.stack(expected), atol=5e-7, rtol=5e-7)
+    torch.testing.assert_close(batched.derivatives, torch.stack(expected), atol=5e-7, rtol=5e-7)
+    torch.testing.assert_close(batched.derivatives, whole.derivatives, atol=5e-7, rtol=5e-7)
+    torch.testing.assert_close(batched.mean_nll, whole.mean_nll, atol=1e-8, rtol=1e-8)
     torch.testing.assert_close(whole.mean_nll, torch.stack(means), atol=1e-8, rtol=1e-8)
     torch.testing.assert_close(whole.derivatives[:, 1], torch.zeros(3, dtype=kernel.dtype))
     torch.testing.assert_close(whole.derivatives, torch.cat([c.derivatives for c in chunks], dim=1))
-    for result in (whole, *chunks):
+    for result in (whole, batched, *chunks):
         assert torch.equal(result.sample_ids, batch.sample_ids)
         assert torch.equal(result.loss_mask, batch.loss_mask.bool())
         assert result.effective_tokens.tolist() == [4, 3, 5]
@@ -182,6 +186,9 @@ def test_timing_counts_short_axes_and_order(tiny, tmp_path):
     assert cell["measured_directional_tokens"] == 45
     assert cell["measured_effective_directional_tokens"] == 36
     records = list(map(json.loads, journal.getvalue().splitlines()))
+    dual_seconds = sum(record["seconds"]["jvp"] for record in records[1:])
+    assert cell["measured_component_seconds"]["jvp"] == pytest.approx(dual_seconds)
+    assert cell["jvp_only_directional_tokens_per_second"] == pytest.approx(45 / dual_seconds)
     assert [(r["directions"], r["window"]) for r in records[1:]] == [
         ([0, 2], [0, 2]),
         ([0, 2], [2, 3]),

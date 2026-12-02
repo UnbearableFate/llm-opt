@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 
 import torch
-from torch.func import functional_call, jvp
+from torch.func import functional_call, jvp, vmap
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from physopt.models.spec import ModelAdapter
@@ -53,13 +53,15 @@ def sequence_nll(logits: torch.Tensor, targets: torch.Tensor, valid: torch.Tenso
 
 
 class SequenceJVP:
-    """Snapshot a dense model and evaluate one forward AD direction at a time.
+    """Snapshot a dense model and evaluate true parameter forward AD.
 
     Use from a single caller at a time. functional_call temporarily substitutes the
     snapshot into the supplied eval module and restores its original attributes.
     """
 
-    def __init__(self, adapter: ModelAdapter, *, bf16: bool = False) -> None:
+    def __init__(
+        self, adapter: ModelAdapter, *, bf16: bool = False, batch_directions: bool = False
+    ) -> None:
         if any(module.training for module in adapter.model.modules()):
             raise ValueError("the dense model must be in eval mode")
         if adapter.model.config._attn_implementation != "sdpa":
@@ -72,6 +74,7 @@ class SequenceJVP:
         if any(p.dtype != self.dtype or p.device != self.device for p in adapter.params):
             raise ValueError("flat directions require one parameter dtype and device")
         self.bf16 = bf16
+        self.batch_directions = batch_directions
         self._layout = parameter_layout(adapter)
         self._params = {n: p.detach().clone() for n, p in adapter.named_parameters()}
         self._buffers = {n: b.detach().clone() for n, b in adapter.named_buffers()}
@@ -163,19 +166,21 @@ class SequenceJVP:
         def loss(params):
             return sequence_nll(self._logits(params, x), targets, valid)
 
-        primals, derivatives = [], []
+        def one_direction(row):
+            return jvp(loss, (self._params,), (self._unflatten(row),), strict=True)
+
         with sdpa_kernel(SDPBackend.MATH), self._autocast():
-            for row in directions:
-                primal, derivative = jvp(
-                    loss, (self._params,), (self._unflatten(row),), strict=True
-                )
-                primals.append(primal)
-                derivatives.append(derivative)
+            if self.batch_directions and len(directions) > 1:
+                primal, tangent = vmap(one_direction)(directions)
+                means, values = primal.T, tangent.T.contiguous()
+            else:
+                primals, derivatives = zip(*(one_direction(row) for row in directions))
+                means = torch.stack(primals, dim=1)
+                values = torch.stack(derivatives, dim=1)
         self.synchronize()
         computed = perf_counter()
 
-        values = torch.stack(derivatives, dim=1).cpu()
-        means = torch.stack(primals, dim=1).cpu()
+        values, means = values.cpu(), means.cpu()
         if not (torch.isfinite(values).all() and torch.isfinite(means).all()):
             raise FloatingPointError("nonfinite sequence NLL or directional derivative")
         ids, mask = batch.sample_ids.detach().cpu().clone(), valid.cpu().clone()
