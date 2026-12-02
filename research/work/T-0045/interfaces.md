@@ -87,6 +87,8 @@ report = run_h02_forks([ckpt_a, ckpt_a], arms, root="runs/forks", fork_seeds=[No
   (`ref_b<beta1>`, K = 1, first) and one arm per K (`<arm>_b<beta1>_K<K>`). `setup_options` -> `ForkSetup`: `timing, update_rms, r_t, report_every,
   probe, probe_every, cursor_offsets`. A single arm: `fork_arm(name, ArmSettings(arm, K, schedule_seed=0, delta=None, window=1024, q=4, repair="none", beta1=None), steps, match=None, **setup_options)`.
 * `run_h02_forks(checkpoints, arms, root=, fork_seeds=None, ledger=, env=)` = `run_fork_grid` with one `ForkPair` per checkpoint (>= 2 arms).
+  On a GPU pass `env=init_dist("cuda")` (`physopt.runtime.dist`); the default `DistEnv()` is a CPU environment, and `run_fork_grid` refuses a checkpoint whose RunSpec
+  device differs from `env`.
 * What the setup does (`ForkSetup.__call__`, `ForkArm(setup=...)`): sets `beta1` and installs the schedule at the fork's step 0, **keeps `m`, the factors and the
   stored preconditioners** (events at step 0 then rebuild `P` from the current factors), switches the diagnostics on, registers `track_work("h02_refresh", counters)` and
   `track_work("h02_arm", ...)`, writes `h02_arm.json` + the `h02_arm_installed` event (effective config, the parent's config, cursor offset, fork seed).
@@ -118,7 +120,21 @@ report = run_h02_forks([ckpt_a, ckpt_a], arms, root="runs/forks", fork_seeds=[No
 
 ## 7. Not covered
 
-TODO_NOT_COVERED
+* **Multi-rank**: only single-rank runs are tested (the fork grid is single-rank by construction). The matrix optimizer state is owner-private in the existing composite
+  design, and `shampoo_refresh` goes through the same owner machinery as the EO names, but no test runs it with `world_size > 1`.
+* **GH200 / Miyabi**: nothing ran there. `gh200_dense42m_shampoo_refresh.yaml` loads and is checked against the recipe, it has not been run.
+* **Learning behaviour**: the smoke runs show finite losses and timings, nothing about convergence or about which schedule is better. `optimizer.matrix.lr` (0.01) and the
+  AdamW `lr` are placeholders; no LR calibration was done.
+* **Precision / shapes**: FP32 optimizer arithmetic only; FP64 parameters are tested on CPU, not on CUDA; bf16 parameters, non-2D parameters (refused by the matrix
+  group) and parameter sharding are not covered.
+* **QR repair** is "Alg. 2 style" of arXiv 2607.20548 as described in the brief (warm-started orthogonal iteration step, `lam` from `diag(Q^T L Q)`); it was tested
+  against eigh on constructed SPD factors, not against numbers of the paper.
+* **Replicate rows** are cursor offsets of the same data stream, not new data seeds (see section 4).
+* **Loss probes** are emitted by a Runner hook installed by `ForkSetup`; `run_training` (the prefix) does not install them.
+* **Timing**: the L4 is shared with other sessions; numbers in `smoke-l4/` are those of a loaded card and host (utilisation and load recorded per mode). The
+  optimizer step is not `torch.compile`d (only the momentum update is, as in EO).
+* The bitwise EO equivalence holds for the tested shapes and devices (section 2); a batched solver call on CUDA (`batched_linalg=True`, same-shaped blocks with n >= 33)
+  is only close to, not bitwise equal to, per-matrix calls (`test_h02_equivalence.py`, `test_h02_blend_repair.py`: rtol 1e-4); `every` with `batched_linalg=False` is bitwise.
 
 ## 8. Tests
 
