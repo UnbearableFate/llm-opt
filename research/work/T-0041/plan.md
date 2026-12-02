@@ -117,3 +117,13 @@ makes them independent), and whether h observations are counted from the kick st
 Gate 1 ≈ 0.9–1.8 L4·h, gate 2 ≈ 0.5–1 L4·h if reached, engineering trials ≈ 0.25 L4·h (T-0044) + ≤ 0.3: well inside the card's 4 GPU·h;
 0 GH200·h unless the coordinator moves R1 to Miyabi (then the branches go with it, same platform).
 Trials: research/work/T-0041/trials/. Verdict: research/work/T-0041/verdict.md.
+
+## 5. Platform change (2026-12-02, constraint 36adc0c; route D-0051)
+
+GPU jobs over 10 minutes run on Miyabi GH200. R1 stays the L4 run (not rerun: GH200 is not bitwise run-to-run
+either, E-3 W1). Branches start from R1's saved fork checkpoints synced to Miyabi; every arm of a comparison runs on
+GH200. The basis replay crosses platforms, so § 2's "bitwise or recorded tolerance" becomes pre-set drift limits,
+measured first at 50M by T-0054 against R1's log and checkpoint and against the complete L4 bases of the stopped
+L4 attempt (ATT-0374-1, stopped in the 50M replay; no branch arm or evaluation ran): per-step loss relative
+difference ≤ 1e-2, fork-state relative L2 ≤ 1e-2, max principal angle ≤ 10° (r 8, 16). E-0016 rev 3 applies the
+first two at every fork and the angle check at 50M; a violation blocks the run.
