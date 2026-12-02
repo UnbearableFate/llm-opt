@@ -9,8 +9,9 @@ config: src/physopt/configs/h07_p1/gate1.yaml
 # (checkpoints step-002731/003052/005783/006104/008834/009155, metrics log, RunSpec) and commit are given to the
 # researcher at dispatch and passed as --r1-run. The branches run on R1's platform (L4 per p1-shared-runs.md).
 r1:
-  config: src/physopt/configs/p1_prefix/r1.yaml
-  run_dir: null        # set at dispatch
+  config: src/physopt/configs/p1_prefix/r1.yaml   # re-pointed to data v2 on sr/T-0043 (04b620e), data layer only
+  data_manifest: src/physopt/configs/data/v2.json  # RQ-0004 option A (T-0049); dev split byte-identical to v1
+  run_dir: null        # from T-0043's delivery; its RunSpec must name data v2 and these checkpoint steps
   checkpoints: [2731, 3052, 5783, 6104, 8834, 9155]
 
 # One rank, one GPU, deterministic: CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2

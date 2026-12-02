@@ -69,6 +69,7 @@ def test_manifest_matches_config():
     assert tuple(ext["config"]["arms"]) == cfg.extension.arms
     assert ext["config"]["horizon"] == cfg.extension.horizon
     assert man["budget"]["gh200_hours"] == 0
+    assert (ROOT / man["r1"]["data_manifest"]).is_file()
 
 
 def _ckpt(status, r8=None, r16=None):
