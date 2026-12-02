@@ -6,7 +6,7 @@ experiment: E-0021
 hypothesis: H-0036
 platform: Miyabi GH200 (one node); test check on the local L4
 data: src/physopt/configs/data/v2.json
-parent: E-0020 R4 checkpoint step-006103 (p1_prefix/r4_v2.yaml)
+parent: E-0020 R4 checkpoint step-006103 (p1_prefix/r4_v2.yaml), on Miyabi, read in place (E-0020 revision 2)
 inputs: {frozen: "E-0020 OUT/frozen.json (copied unchanged to OUT/frozen.json)"}
 arms:
   - {name: slow, seeds: [0], split: dev, config: {base: h06_p1/slow.yaml, lr: frozen, control: frozen, width: 0.6}}
@@ -15,7 +15,7 @@ arms:
   - {name: rand, seeds: [0], split: dev, config: {base: h06_p1/rand.yaml, lr: frozen, control: frozen, width: 0.1}}
   - {name: extra, seeds: [0], split: dev, config: {base: h06_p1/extra.yaml, lr: frozen, control: frozen, width: 0.1, match_control: ctrl}}
 trials:  # not evidence (rl run register --trial); both must pass before the formal job (it re-checks smoke_gh200)
-  - {name: smoke_l4, where: local L4, configs: OUT/configs/smoke/<arm>.yaml, steps: 96, arms: 5, gate: "h06_p1_evidence smoke-check"}
+  - {name: smoke_l4, where: local L4, configs: OUT/configs/smoke/<arm>.yaml, steps: 96, arms: 5, parent: "E-0020 smoke R4 step-000100", gate: "h06_p1_evidence smoke-check"}
   - {name: smoke_gh200, where: Miyabi, job: "ops/miyabi_h06_p1.pbs, H06_MODE=smoke", steps: 96, arms: 5, gate: "smoke-check; estimate (formal walltime, ≤ 1 h)"}
 after:
   - {decide: "h06_p1_evidence decide --runs OUT (dev rule; writes decision_dev.json)"}

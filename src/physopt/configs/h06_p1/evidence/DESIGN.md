@@ -13,8 +13,9 @@ direction in the same basis, and at equal wall time come close to or beat the sl
 
 ## Inputs (fixed before this experiment)
 
-- **R4**: E-0020's step-006103 checkpoint of `p1_prefix/r4_v2.yaml` (built once on the local L4, copied to
-  Miyabi unchanged; the driver checks its RunSpec digest and clock). Every arm starts from it.
+- **R4**: E-0020's step-006103 checkpoint of `p1_prefix/r4_v2.yaml`, built once on Miyabi GH200 (E-0020
+  revision 2, constraint 36adc0c) and read in place; the driver checks its RunSpec digest and clock. Every arm
+  starts from it.
 - **frozen.json** from E-0020 (T-0052), copied unchanged: fork peak LR, margin m, V_target, control
   (c_μ, α, cap, r = 8, K = 32). The job writes the five arm configs from it (`configs`); `decide` refuses a run
   whose recorded config differs from that derivation.
@@ -65,9 +66,10 @@ seconds, main-update seconds per step and evaluation seconds, read beside the eq
   the same 11 later evaluations and checkpoint, so they add the same cost and control overhead is what differs.
   Setup (model build, R4 load, step-0 evaluation) is excluded because slow runs first and may start colder
   (RV-0060#F1); the job also hashes all train/dev files before slow, which warms the page cache.
-- **R4 from the L4, forks on GH200**: the comparisons are among forks of one parent on one platform. The L4
-  calibration chose LR, m and V_target as loss values; the GH200 forks may differ from the L4 ones in rounding,
-  which is why m includes a measured noise floor and the comparisons are within this job.
+- **One platform**: R4, the E-0020 calibration (LR, m, V_target, control) and these forks all run on GH200,
+  so the noise floor behind m was measured where the comparisons are made; the comparisons are among forks of
+  one parent in one job. The test check is a short evaluation (~5 min) of the five final checkpoints on the
+  local L4 (the Miyabi copy of v2 has no test split); all five are evaluated there, so it is within platform.
 - **Test split only after a dev pass, once**: the method is frozen (frozen.json); a dev failure already decides,
   so the split stays closed for later work. The access is logged (`final_test_access` events).
 - **Trials before the formal job** (not evidence): a local L4 smoke of the five smoke configs (96 steps, K 8;

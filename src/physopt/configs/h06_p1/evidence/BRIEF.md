@@ -1,4 +1,4 @@
-# E-0021 run brief (T-0053)
+# E-0021 run brief (T-0053), revision 2: R4 and frozen.json from E-0020 on Miyabi
 
 Order: inputs → local L4 smoke (trial) → stage on Miyabi → GH200 smoke job (trial) → formal job → fetch →
 decide → test check (only after a dev pass) → decide → report. Everything from the sealed commit, unmodified (do
@@ -10,8 +10,9 @@ finished formal arm.
 staging script printed by `rl compute steps miyabi --attempt ATT` can run as `ssh miyabi-g bash -s < script`.
 PBS: `qsub -q regular-g -W group_list=xg24i002`.
 
-**Local GPU etiquette:** the L4 is shared. Ask the coordinator before each L4 use (smoke ~3 min, test check
-~5 min, ~7 GB), check `nvidia-smi --query-gpu=memory.free,utilization.gpu --format=csv`, one process at a time.
+**Local GPU etiquette:** the L4 is shared and only for tests, smokes and short checks (constraint 36adc0c: GPU
+runs over 10 minutes go to Miyabi). Ask the coordinator before each L4 use (smoke ~3 min, test check ~5 min,
+~7 GB), check `nvidia-smi --query-gpu=memory.free,utilization.gpu --format=csv`, one process at a time.
 
 **Attempts:** trials with `rl run register --trial`; the five formal arms share one PBS job, so register their
 five attempts (`--arm <arm> --seed 0 --split dev --resource miyabi --minutes <queue wait + walltime>`) right
@@ -20,14 +21,18 @@ job. Retry a LOCKED store; check every `rl` exit status.
 
 ## 1. Inputs
 
+E-0020 (T-0052, revision 2) ran on Miyabi; its outputs stay there and are used in place.
+
 ```bash
 set -euo pipefail
-export E20=/home/yu/workspace/llm-opt-runs/T-0052/calib          # E-0020 OUT (T-0052 delivery)
-export OUT=/home/yu/workspace/llm-opt-runs/T-0053
+export M20=/work/xg24i002/x10041/llm-opt/runs/T-0052/calib     # E-0020 H06_OUT on Miyabi
+export E20L=/home/yu/workspace/llm-opt-runs/T-0052/calib        # E-0020 local OUT (its L4 smoke)
+export OUT=/home/yu/workspace/llm-opt-runs/T-0053 M=/work/xg24i002/x10041/llm-opt/runs/T-0053
 export TMPDIR=$OUT/tmp TORCHINDUCTOR_CACHE_DIR=$OUT/tmp/inductor CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2
-R4=$(ls -d $E20/r4/*/checkpoints/step-006103); test "$(echo "$R4" | wc -l)" = 1
 mkdir -p $OUT/tmp $OUT/smoke_l4
-cp $E20/frozen.json $OUT/frozen.json; sha256sum $E20/frozen.json $OUT/frozen.json   # identical; note in the report
+R4=$(ssh miyabi-g "ls -d $M20/r4/*/checkpoints/step-006103"); test "$(echo "$R4" | wc -l)" = 1   # formal parent
+SR4=$(ls -d $E20L/smoke/r4/*/checkpoints/step-000100); test "$(echo "$SR4" | wc -l)" = 1   # local smoke parent
+scp miyabi-g:$M20/frozen.json $OUT/frozen.json; sha256sum $OUT/frozen.json   # note in the report
 uv run --frozen python -m physopt.experiments.h06_p1_evidence verify-data --manifest src/physopt/configs/data/v2.json
 ```
 
@@ -37,15 +42,16 @@ uv run --frozen python -m physopt.experiments.h06_p1_evidence verify-data --mani
 S=$OUT/smoke_l4; cp $OUT/frozen.json $S/frozen.json
 E="uv run --frozen python -m physopt.experiments.h06_p1_evidence"; D="uv run --frozen python -m physopt.experiments.h06_p1"
 $E configs --frozen $S/frozen.json --out-dir $S/configs
-for a in slow fast ctrl rand; do $D run --config $S/configs/smoke/$a.yaml --parent "$R4" --out $S/$a; done
-$D run --config $S/configs/smoke/extra.yaml --parent "$R4" --out $S/extra --match-control $S/ctrl
+for a in slow fast ctrl rand; do $D run --config $S/configs/smoke/$a.yaml --parent "$SR4" --out $S/$a; done
+$D run --config $S/configs/smoke/extra.yaml --parent "$SR4" --out $S/extra --match-control $S/ctrl
 $E smoke-check --runs $S              # writes $S/smoke_check.json; exit 1 = a check failed: stop and report
 ```
 
 `smoke-check` verifies: all five arms `complete` at step 96 with the configs derived from this frozen.json; the
 driver summary accepts the pairing; ctrl and rand refreshed exactly on the smoke grid (2 refreshes) and moved
 the block only on ramp steps; extra's units equal ctrl's (> 0). Record the trial attempt with the outcome and
-the checks (`rl run record ... --outcome "smoke_check passed: ..."`). Then remove `$S/*/checkpoints`.
+the checks (`rl run record ... --outcome "smoke_check passed: ..."`). Then remove `$S/*/checkpoints`. The smoke
+configs are smoke forks, so the 100-step R4 of E-0020's smoke is a valid parent here.
 
 ## 3. Stage on Miyabi
 
@@ -53,18 +59,10 @@ the checks (`rl run record ... --outcome "smoke_check passed: ..."`). Then remov
   `SRC=/work/xg24i002/x10041/llm-opt/src/<sha>`). Check that `git -C $SRC rev-parse --short=12 HEAD:uv.lock`
   names an existing env `/work/xg24i002/x10041/llm-opt/envs/<lock>-cu130` (0c24bf4b58d2 at design time); if not,
   build it as src/physopt/configs/e3/BRIEF.md says, from the staged snapshot.
-- Copy R4 and frozen.json (once; both are reused by smoke and formal):
+- R4 and frozen.json are read in place from E-0020's directory (no copy); do not modify `$M20`.
 
-```bash
-M=/work/xg24i002/x10041/llm-opt/runs/T-0053
-ssh miyabi-g "mkdir -p $M/r4"
-rsync -a "$R4/" miyabi-g:$M/r4/step-006103/ && scp $OUT/frozen.json miyabi-g:$M/frozen.json
-(cd "$R4" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > $OUT/r4.sha256
-ssh miyabi-g "cd $M/r4/step-006103 && find . -type f -print0 | sort -z | xargs -0 sha256sum" | diff - $OUT/r4.sha256
-```
-
-Job inputs (`qsub -v`): `H06_MODE`, `H06_WORKSPACE=/work/xg24i002/x10041/llm-opt`, `H06_PARENT=$M/r4/step-006103`,
-`H06_FROZEN=$M/frozen.json`, `H06_OUT` (an empty directory per job), `PHYSOPT_DATA_ROOT=/work/xg24i002/x10041/llm-opt/data/59c327ffc4cf`,
+Job inputs (`qsub -v`): `H06_MODE`, `H06_WORKSPACE=/work/xg24i002/x10041/llm-opt`, `H06_PARENT=$R4`,
+`H06_FROZEN=$M20/frozen.json`, `H06_OUT` (an empty directory per job), `PHYSOPT_DATA_ROOT=/work/xg24i002/x10041/llm-opt/data/59c327ffc4cf`,
 `SR_COMMIT` (full sha). Submit from `$SRC` (it becomes `PBS_O_WORKDIR`).
 
 ## 4. GH200 smoke job (trial)
