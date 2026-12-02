@@ -25,6 +25,14 @@ Revision 2 (after the gate failure of ATT-0368-1, see GATE_FAILURE.md): `ops/miy
 Stage the new sealed commit and start again from `gpu_tests` (a new run of revision 2; the revision-1 attempt stays as
 it is). Same output root naming (`e0017-<commit12>` of the new commit).
 
+Revision 3 (after the gate passed at d498c0f, ATT-0372-1): the manifest lists the concrete arms (`lr_1e-4` ...
+`lr_1e-1`, `timing_F_K8`, `timing_F_K64`, `timing_every`, `timing_qr_full_K16`; `rl` matches a run's arm name
+exactly) and `gpu_tests` has no `seeds` key. No code, test or job script changed: check with
+`git diff d498c0f <sealed commit> -- src/physopt/experiments src/physopt/methods tests ops` (empty). The gate of
+revision 2 therefore stands; do not rerun it. Stage the new sealed commit and go on with step 2 (round 1 and timing),
+registering each run with its concrete arm name and `--seed 0`; output root `e0017-<commit12>` of the new commit
+(the gate's files stay where they are; cite them in the report).
+
 ## Order (one arm per job, one GH200 each, at most 4 jobs at once)
 
 1. `gpu_tests` alone. It must pass (returncode 0, passed > 0, failed 0, errors 0). Record its counts (passed,
