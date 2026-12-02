@@ -56,9 +56,11 @@ metrics:
   - ledger: wall seconds, L4 GPU-hours, peak CUDA memory
 stop_when: steps_reached or any nonfinite step (nonfinite_policy fail_run) or wall > 12 h
 outputs:
-  - run directory under $RUNS (checkpoints, metrics, final manifest, digest) — not committed (size ~3.5 GB);
+  - >-
+    run directory under $RUNS (checkpoints, metrics, final manifest, digest) — not committed (size ~3.5 GB);
     checkpoints are kept until H-0039 (H07-P1) and H-0031 have final verdicts
-  - research/work/T-0043/RESULT.md: run dir path, commit, checks table (incl. the three replay compares),
+  - >-
+    research/work/T-0043/RESULT.md: run dir path, commit, checks table (incl. the three replay compares),
     checkpoint list with digests, ledger cost, and the platform to match for replays (RV-0044 F2): host GPU,
     driver, CUDA, torch version, Python, uv.lock commit, CUBLAS_WORKSPACE_CONFIG, microbatch layout 8 x 2;
     and that every CLI replay/resume must pass the same two --set flags (RV-0044 F4): they are in the
