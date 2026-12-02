@@ -107,8 +107,8 @@ class Committee:
 class GaussianMixture:
     """K equiprobable isotropic components at centered simplex vertices in R^K.
 
-    Pairwise center separation is fixed in input units. Sigma is per-coordinate
-    noise std, so the RMS sample displacement from its center is sqrt(K)*sigma.
+    Center separation and RMS sample displacement sigma are fixed in input
+    units. The per-coordinate standard deviation is sigma/sqrt(K).
     Eta is the fraction of x - prototype applied to the nearest prototype.
     """
 
@@ -117,6 +117,7 @@ class GaussianMixture:
     separation: float = 4.0
     centers: np.ndarray = field(init=False, repr=False, compare=False)
     _center_directions: np.ndarray = field(init=False, repr=False, compare=False)
+    _coordinate_std: float = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.k < 1:
@@ -132,6 +133,7 @@ class GaussianMixture:
         directions.setflags(write=False)
         object.__setattr__(self, "centers", centers)
         object.__setattr__(self, "_center_directions", directions)
+        object.__setattr__(self, "_coordinate_std", self.sigma / sqrt(self.k))
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -144,7 +146,7 @@ class GaussianMixture:
 
     def sample(self, rng: np.random.Generator) -> np.ndarray:
         center = self.centers[rng.integers(self.k)]
-        return center + self.sigma * rng.standard_normal(self.k)
+        return center + self._coordinate_std * rng.standard_normal(self.k)
 
     def update(self, weights: np.ndarray, x: np.ndarray, eta: float) -> None:
         """Update the closest prototype in place. Exact distance ties use the first row."""
@@ -159,7 +161,7 @@ class GaussianMixture:
 
     def evaluation_inputs(self, rng: np.random.Generator, size: int) -> np.ndarray:
         centers = self.centers[rng.integers(self.k, size=size)]
-        return centers + self.sigma * rng.standard_normal((size, self.k))
+        return centers + self._coordinate_std * rng.standard_normal((size, self.k))
 
     def generalization_error(self, weights: np.ndarray, x: np.ndarray) -> float:
         return float(cdist(x, weights, metric="sqeuclidean").min(axis=1).mean())

@@ -56,8 +56,16 @@ def test_mixture_geometry_and_held_out_nearest_squared_distance():
     for i, j in permutations(range(3), 2):
         assert np.linalg.norm(toy.centers[i] - toy.centers[j]) == pytest.approx(2.0)
     seed, size = 12, 7
+    train_rng = np.random.default_rng(seed)
+    reference_rng = np.random.default_rng(seed)
+    coordinate_std = 0.4 / sqrt(3)
+    for _ in range(3):
+        expected = toy.centers[reference_rng.integers(3)] + coordinate_std * reference_rng.normal(
+            size=3
+        )
+        assert_array_equal(toy.sample(train_rng), expected)
     rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(3)[2])
-    x = toy.centers[rng.integers(3, size=size)] + 0.4 * rng.normal(size=(size, 3))
+    x = toy.centers[rng.integers(3, size=size)] + coordinate_std * rng.normal(size=(size, 3))
     weights = toy.centers * 0.5
     expected = sum(min(sum((point - row) ** 2) for row in weights) for point in x) / size
     sim = Simulation(toy, seed=seed, weights=weights, eval_size=size)
@@ -202,11 +210,16 @@ def test_zero_rate_advances_the_stream_and_nonfinite_state_has_no_defect_count()
 @pytest.mark.parametrize("toy_type", [Committee, GaussianMixture])
 def test_tiny_constant_eta_smoke(toy_type, k):
     toy = Committee(k, k + 3) if toy_type is Committee else GaussianMixture(k)
+    random_rows = np.random.default_rng(23).standard_normal(toy.shape)
+    unstructured = Simulation(toy, seed=19, weights=random_rows, eval_size=16).observe()
+    assert 0 < unstructured.specialization < 0.6
     for initialization in ("near_symmetric", "specialized"):
         sim = Simulation(toy, seed=19, initialization=initialization, eval_size=16)
         start = sim.observe()
         assert start.finite
         assert (start.defect == 0) == (initialization == "specialized")
+        if initialization == "specialized":
+            assert start.specialization > 0.9
         for eta in (0.02, 0.08):
             observations = sim.fork().advance(6, eta=eta, observe_every=2)
             assert [obs.step for obs in observations] == [2, 4, 6]
@@ -215,3 +228,23 @@ def test_tiny_constant_eta_smoke(toy_type, k):
                 assert obs.responses.shape == obs.pair_measure.shape == (k, k)
                 assert obs.row_norms.shape == (k,)
                 assert obs.defect == k - np.count_nonzero(obs.defect_assignment >= 0)
+
+
+@pytest.mark.parametrize("k", [16, 32, 64])
+def test_ordered_mixture_retains_matches_after_prototype_noise_has_equilibrated(k):
+    toy = GaussianMixture(k)
+    ordered = Simulation(toy, seed=79, initialization="specialized", eval_size=16)
+    for eta in (0.02, 0.08):
+        sim = ordered.fork()
+        sim.advance(10_000, eta=eta)
+        observations = sim.advance(10_000, eta=eta, observe_every=2_000)
+        for obs in observations:
+            assert obs.finite
+            assert obs.defect == 0
+            assert_array_equal(obs.defect_assignment, np.arange(k))
+        # Independent same-component wins give stationary E[||p-c||²] = sigma² eta/(2-eta).
+        expected_rms = toy.sigma * sqrt(eta / (2 - eta))
+        observed_rms = sqrt(
+            np.mean(np.stack([obs.pair_measure.diagonal() for obs in observations]) ** 2)
+        )
+        assert observed_rms == pytest.approx(expected_rms, rel=0.3)
