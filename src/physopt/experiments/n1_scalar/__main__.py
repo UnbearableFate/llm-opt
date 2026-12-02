@@ -7,6 +7,7 @@ import json
 from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from .report import cell_report, summarize
 from .stationary import (
@@ -18,6 +19,19 @@ from .stationary import (
     DEFAULT_TOL,
     Cell,
 )
+
+
+def _publish(path: Path, output: dict) -> None:
+    # A timeout leaves the preceding snapshot readable until this write completes.
+    serialized = json.dumps(output, indent=2, allow_nan=False) + "\n"
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temp:
+        staging = Path(temp.name)
+        try:
+            temp.write(serialized)
+            temp.flush()
+            staging.replace(path)
+        finally:
+            staging.unlink(missing_ok=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -50,27 +64,36 @@ def main(argv: Sequence[str] | None = None) -> int:
             "sample_steps",
         )
     }
+    rows = []
+    output = {
+        "schema_version": 1,
+        "command": args.command,
+        "solver_settings": settings,
+        "status": "partial",
+        "cells": rows,
+        "summary": None,
+    }
+    checkpoint_grid = args.command == "grid" and args.out is not None
     try:
         if args.command == "cell":
             cells = [Cell(args.eta, args.sigma, args.g, args.radius)]
         else:
             cells = [Cell(*params) for params in product(DEFAULT_ETAS, DEFAULT_SIGMAS, DEFAULT_GS)]
-        rows = [cell_report(spec, **settings) for spec in cells]
+        if checkpoint_grid:
+            _publish(args.out, output)
+        for spec in cells:
+            rows.append(cell_report(spec, **settings))
+            if checkpoint_grid:
+                _publish(args.out, output)
+        output["summary"] = summarize(rows)
+        output["status"] = "complete"
     except (ValueError, RuntimeError) as exc:
         parser.error(str(exc))
 
-    output = {
-        "schema_version": 1,
-        "command": args.command,
-        "solver_settings": settings,
-        "cells": rows,
-        "summary": summarize(rows),
-    }
-    serialized = json.dumps(output, indent=2, allow_nan=False) + "\n"
     if args.out:
-        args.out.write_text(serialized, encoding="utf-8")
+        _publish(args.out, output)
     else:
-        print(serialized, end="")
+        print(json.dumps(output, indent=2, allow_nan=False))
     return 0
 
 
