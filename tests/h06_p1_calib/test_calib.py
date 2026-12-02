@@ -266,3 +266,18 @@ def test_smoke_check_fails_on_unmatched_extra_or_off_ramp_moves(tmp_path):
     (tmp_path / "b" / "smoke" / "ctrl" / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     check = C.smoke_check(tmp_path / "b")
     assert not check["passed"] and not check["checks"]["ctrl_moves_on_ramp_only"]
+
+
+def test_budget_gates_only_the_gh200_smoke(tmp_path, monkeypatch):
+    """RV-0067#F1/F3: L4 timings never fail the local smoke; on GH200 each job and both together are bounded."""
+    _smoke(tmp_path)
+    assert C.smoke_check(tmp_path, gate_budget=True)["passed"]
+    monkeypatch.setattr(C, "PLANNED_LIMIT_S", 600)  # r4 + calib exceed it, each within its own limit
+    local, gh200 = C.smoke_check(tmp_path), C.smoke_check(tmp_path, gate_budget=True)
+    assert local["passed"] and local["functional_passed"] and not local["budget_ok"]
+    assert not gh200["passed"] and gh200["functional_passed"] and all(j["within_budget"] for j in gh200["jobs"].values())
+    monkeypatch.setattr(C, "PLANNED_LIMIT_S", 10**6)
+    monkeypatch.setattr(C, "WALL_LIMIT_S", {"r4": 3600, "calib": 60})
+    assert not C.smoke_check(tmp_path, gate_budget=True)["passed"] and C.smoke_check(tmp_path)["passed"]
+    script = (Path(__file__).resolve().parents[2] / "ops" / "miyabi_h06_p1_calib.sh").read_text()
+    assert "export H06_GATE_BUDGET=1" in script

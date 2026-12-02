@@ -28,8 +28,8 @@ uv run --frozen physopt data verify --manifest src/physopt/configs/data/v2.json
 PY="uv run --frozen python" ops/h06_p1_calib_stages.sh smoke "$OUT"     # ends with smoke-check (exit 1 = failed)
 ```
 
-Record the trial with `$OUT/smoke/smoke_check.json` (`passed`, checks). The local walltime numbers in it are not
-used. Keep `$OUT/smoke/r4` (E-0021's local smoke uses its step-000100 checkpoint as a parent); remove the fork
+Locally `smoke-check` gates on the functional checks only (`functional_passed`); its walltime numbers are L4
+timings and are not used. Record the trial with `$OUT/smoke/smoke_check.json` (checks, units). Keep `$OUT/smoke/r4` (E-0021's local smoke uses its step-000100 checkpoint as a parent); remove the fork
 checkpoints `$OUT/smoke/{fast,ctrl,extra}/checkpoints`.
 
 ## 2. Stage on Miyabi
@@ -55,11 +55,18 @@ ssh miyabi-g "cd $SRC && qsub -q regular-g -W group_list=xg24i002 -l walltime=00
   -v H06_STAGE=smoke,H06_WORKSPACE=...,H06_OUT=...,PHYSOPT_DATA_ROOT=...,SR_COMMIT=... ops/miyabi_h06_p1_calib.pbs"
 ```
 
-The job ends with `smoke-check`, non-zero if a check fails or an estimate is over budget. Read
-`$H06_OUT/smoke/smoke_check.json`: `checks`, `costs`, `arms`, `jobs.r4.walltime`, `jobs.calib.walltime`. Record
-the trial with it. If `passed` is false, stop and report.
+The job ends with `smoke-check --gate-budget`, non-zero if a check fails, a job's walltime exceeds its limit
+(r4 1 h, calib 2 h) or both together exceed 2.25 h. Read `$H06_OUT/smoke/smoke_check.json`: `checks`, `costs`,
+`arms`, `jobs.r4.walltime`, `jobs.calib.walltime`, `planned_walltime_s`. Record the trial with it. If `passed`
+is false, stop and report.
 
 ## 4. r4 job, then calib job
+
+Gate: both smoke trials (§1 L4, §3 GH200) recorded as passed, with their checks and matched ctrl/extra units.
+Budget before each submission (RV-0067#F3): add up the GH200 time already used by every E-0020 attempt
+(PBS `resources_used.walltime` × nodes, failed and withdrawn jobs and the smoke included; `qstat -xf <job>`);
+submit only if used + this job's requested walltime (+ the calib walltime still to come, when submitting r4)
+≤ 2.5 GH200·h; otherwise stop and report. Write the running total into the attempt note.
 
 Register the r4 attempt and submit with `H06_STAGE=r4`, `-l walltime=<jobs.r4.walltime>`. Then register the
 calib attempts and submit with `H06_STAGE=calib`, `-l walltime=<jobs.calib.walltime>`, `-W depend=afterok:<r4 job>`

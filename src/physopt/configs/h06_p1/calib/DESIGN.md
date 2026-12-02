@@ -70,8 +70,10 @@ choices.json, frozen.json, configs/<arm>.yaml (resolved).
   On GH200 it also sizes the two jobs' walltimes: measured unit costs (setup, ordinary step, extra cost of an
   event step, evaluation, checkpoint; R4 per-step time) times their counts in the formal jobs (`arm_counts`:
   e.g. a full fork 3051 steps, 11 refresh-grid steps and 1 ramp-end step (each priced from its own smoke
-  steps), 12 evaluations, 2 checkpoints; a tuning branch 486, 11 + 1, 2, 1), × 1.5; over 1 h (r4) or 2 h
-  (calib) stops the task.
+  steps), 12 evaluations, 2 checkpoints; a tuning branch 486, 11 + 1, 2, 1), × 1.5; over 1 h (r4), 2 h
+  (calib) or 2.25 h together stops the task. The L4 smoke gates on the functional checks only (its timings
+  are not GH200's). Before each submission the GH200 time already used (all attempts) plus the requested
+  walltimes must stay within 2.5 GH200·h.
 
 ## Limits
 

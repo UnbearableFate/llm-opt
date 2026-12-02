@@ -33,7 +33,8 @@ smoke)
         "${fork[@]}" run "${args[@]}" > "$out/smoke/$arm.log" 2>&1
     done
     stamp "smoke end"
-    "${calib[@]}" smoke-check --out "$out"
+    # functional checks gate everywhere; the walltime limits only on GH200 (H06_GATE_BUDGET=1 in the PBS wrapper)
+    "${calib[@]}" smoke-check --out "$out" ${H06_GATE_BUDGET:+--gate-budget}
     ;;
 r4)
     [[ ! -e "$out/r4" ]] || { echo "$out/r4 exists" >&2; exit 2; }

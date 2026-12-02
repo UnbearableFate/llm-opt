@@ -274,6 +274,7 @@ CALIB_ARMS = {  # calibration arm: (base arm, first step, stop step); tune_cap1 
 }
 WALL_FACTOR = 1.5  # PBS walltime = 1.5 x estimate, rounded up to 5 min
 WALL_LIMIT_S = {"r4": 3600, "calib": 7200}  # E-0020 budget per job
+PLANNED_LIMIT_S = 8100  # r4 + calib walltimes together: 2.5 GH200·h ceiling minus 0.25 h for the smoke job
 JOB_PRELUDE_S = 120  # module load and imports per job
 
 
@@ -367,12 +368,14 @@ def _walltime(estimate: float) -> int:
     return 300 * math.ceil(WALL_FACTOR * estimate / 300)
 
 
-def smoke_check(out: Path) -> dict:
+def smoke_check(out: Path, gate_budget: bool = False) -> dict:
     """Checks of OUT/smoke (the smoke stage) and the walltimes of the r4 and calib jobs on its platform: the R4
     runs SMOKE_PREFIX_STEPS steps and checkpoints there; fast, ctrl and extra complete their 96 smoke steps;
     ctrl refreshes exactly on its smoke grid and moves the block only on ramp steps; extra runs ctrl's units.
     Estimates scale each measured unit cost by its count in the formal job (arm_counts), not by step ratio;
-    refresh-grid steps and the ramp end are priced apart."""
+    refresh-grid steps and the ramp end are priced apart. `passed` needs the functional checks, and with
+    gate_budget (the GH200 smoke job; RV-0067#F1: L4 timings are not GH200's) also each job within its limit
+    and both together within PLANNED_LIMIT_S (RV-0067#F3)."""
     smoke = out / "smoke"
     checks: dict[str, bool] = {}
     r4 = r4_costs(smoke / "r4")
@@ -405,8 +408,12 @@ def smoke_check(out: Path) -> dict:
         wall = _walltime(est)
         jobs[job] = {"estimate_s": est, "walltime_s": wall, "walltime": f"{wall // 3600:02d}:{wall % 3600 // 60:02d}:00",
                      "within_budget": wall <= WALL_LIMIT_S[job]}
-    passed = all(checks.values()) and all(j["within_budget"] for j in jobs.values())
-    return {"passed": passed, "checks": checks, "units": {"ctrl": units, "extra": results["extra"].get("extra_units")},
+    planned = sum(j["walltime_s"] for j in jobs.values())
+    budget_ok = all(j["within_budget"] for j in jobs.values()) and planned <= PLANNED_LIMIT_S
+    functional = all(checks.values())
+    return {"passed": functional and (budget_ok or not gate_budget), "functional_passed": functional,
+            "budget_ok": budget_ok, "gated_on_budget": gate_budget, "planned_walltime_s": planned,
+            "checks": checks, "units": {"ctrl": units, "extra": results["extra"].get("extra_units")},
             "costs": {"r4": r4, **costs}, "arms": arms, "jobs": jobs}
 
 
@@ -418,7 +425,8 @@ def main() -> None:
     c = sub.add_parser("choose")
     c.add_argument("stage", choices=["lr", "margin", "control"])
     sub.add_parser("freeze")
-    sub.add_parser("smoke-check")
+    sub.add_parser("smoke-check").add_argument(
+        "--gate-budget", action="store_true", help="also fail on the walltime limits (GH200 smoke job only)")
     for p in (a, c, sub.choices["freeze"], sub.choices["smoke-check"]):
         p.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
@@ -428,7 +436,7 @@ def main() -> None:
     elif args.cmd == "choose":
         print(json.dumps(choose(args.stage, args.out), indent=1))
     elif args.cmd == "smoke-check":
-        result = smoke_check(args.out)
+        result = smoke_check(args.out, args.gate_budget)
         (args.out / "smoke" / "smoke_check.json").write_text(json.dumps(result, indent=1, allow_nan=False))
         print(json.dumps(result, indent=1))
         if not result["passed"]:

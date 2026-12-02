@@ -24,6 +24,7 @@ mkdir -p "$tmp"
 export PYTHONPATH="$PWD/src:$PWD/vendor/muon-moe-routing/code"
 export PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
 export TMPDIR="$tmp" TORCHINDUCTOR_CACHE_DIR="$tmp/inductor" PHYSOPT_DATA_ROOT
+export H06_GATE_BUDGET=1  # the GH200 smoke's estimate sizes the PBS jobs and enforces the budget
 {
     echo "job $PBS_JOBID host $(hostname) commit $SR_COMMIT stage $H06_STAGE start $(date -u +%FT%TZ)"
     nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader

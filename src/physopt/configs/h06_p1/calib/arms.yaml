@@ -22,7 +22,7 @@ arms:
   - {name: tune_c1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: {command: "h06_p1_calib arm tune_c1_a1", base: h06_p1/ctrl.yaml, lr: chosen, damping: 1.0, alpha: 1.0, cap: 0.3, resume: "fast_<lr>@1344", stop: 1830}}
   - {name: tune_cap1, seeds: [0], split: dev, minutes: 8, after: "choose control", when: "choices.control.needs_cap1",
      config: {command: "h06_p1_calib arm tune_cap1", base: h06_p1/ctrl.yaml, lr: chosen, damping: pick, alpha: pick, cap: 1.0, resume: "fast_<lr>@1344", stop: 1830}}
-trials:  # not evidence (rl run register --trial); smoke-check must pass on both before the r4 job
+trials:  # not evidence (rl run register --trial); both recorded as passed before the r4 job (local: functional checks; GH200: also the walltime budget)
   - {name: smoke_l4, where: local L4, stage: smoke, runs: "R4 100 steps; fast, ctrl, extra 96-step smoke forks (calib/smoke/*.yaml)"}
   - {name: smoke_gh200, where: Miyabi, stage: smoke, job: "ops/miyabi_h06_p1_calib.pbs H06_STAGE=smoke", sizes: "r4 and calib walltimes (smoke_check.json jobs)"}
 stages:  # not runs: deterministic choices between arms, written to OUT/choices.json
