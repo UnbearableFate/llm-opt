@@ -5,7 +5,7 @@ every arm; an event decomposes the *current* factors; R_t on a tiny case; failur
 import h02_helpers as H
 import pytest
 import torch
-from conftest import DEVICES
+from h02_helpers import DEVICES
 
 from physopt.methods.h02_refresh.schedules import EventSchedule, ScheduleSpec
 from physopt.methods.h02_refresh.shampoo import (

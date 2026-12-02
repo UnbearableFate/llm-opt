@@ -5,8 +5,8 @@ arithmetic, CUDA FP32). Block decomposition equals independent stock optimizers 
 import h02_helpers as H
 import pytest
 import torch
-from conftest import DEVICES
 from emerging_optimizers.shampoo import Shampoo
+from h02_helpers import DEVICES
 
 from physopt.methods.h02_refresh.shampoo import ScheduledShampoo, block_grid
 

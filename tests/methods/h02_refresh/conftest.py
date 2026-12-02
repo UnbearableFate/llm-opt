@@ -1,23 +1,18 @@
-"""Shared fixtures for the H02-P1 tests (CPU always; CUDA cases run when a GPU exists)."""
-
-import os
-
-# fixed small thread count: fast on the tiny models and reproducible. Set before torch is imported.
-os.environ.setdefault("OMP_NUM_THREADS", "2")
-os.environ.setdefault("MKL_NUM_THREADS", "2")
+"""Fixtures of the H02-P1 tests. (Shared names live in ``h02_helpers``: a ``from conftest import``
+would collide with the other ``conftest.py`` files when several test directories run together.)"""
 
 import pytest
 import torch
 
-torch.set_num_threads(2)
 
-DEVICES = [
-    "cpu",
-    pytest.param(
-        "cuda",
-        marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device"),
-    ),
-]
+@pytest.fixture(autouse=True, scope="module")
+def few_threads():
+    """A fixed small thread count for the tiny models, restored afterwards (the session may also run
+    other test directories)."""
+    old = torch.get_num_threads()
+    torch.set_num_threads(2)
+    yield
+    torch.set_num_threads(old)
 
 
 @pytest.fixture(autouse=True)

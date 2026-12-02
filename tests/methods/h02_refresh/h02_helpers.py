@@ -5,9 +5,19 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 import torch
 
 from physopt.methods.h02_refresh.shampoo import ScheduledShampoo
+
+# test devices: CPU always, CUDA when the machine has one (a skip with a reason otherwise)
+DEVICES = [
+    "cpu",
+    pytest.param(
+        "cuda",
+        marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device"),
+    ),
+]
 
 # the stock EO Shampoo's constructor arguments (values of the P1 recipe)
 EO_KW: dict[str, Any] = {

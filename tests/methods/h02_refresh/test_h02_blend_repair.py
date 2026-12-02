@@ -4,7 +4,7 @@ QR repair converges to the eigh preconditioner on a fixed SPD factor, ``qr_basis
 import h02_helpers as H
 import pytest
 import torch
-from conftest import DEVICES
+from h02_helpers import DEVICES
 
 from physopt.methods.h02_refresh.shampoo import (
     ScheduledShampoo,
