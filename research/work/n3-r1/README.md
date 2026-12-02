@@ -18,7 +18,7 @@ From the repository root, run `bash research/work/n3-r1/test_jvp.sh`. The wrappe
 
 ## Command for the separately sealed Miyabi pilot
 
-Use the committed source in the job's detached snapshot. The example assumes an accepted one-GPU PBS pilot, verified staged assets and an existing output parent supplied by the sealed job spec. Run this inside that job, from its code snapshot, after setting `PILOT_OUT` and `SR_COMMIT` from the job spec. The staging locations match the project's existing Miyabi conventions. This preparation does not submit or run the job.
+Use the committed source in the job's detached snapshot. The example assumes an accepted one-GPU PBS pilot, verified staged assets and an existing output parent supplied by the sealed job spec. Run this inside that job, from its code snapshot, after setting `PILOT_OUT` and `SR_COMMIT` from the job spec. The staging locations match the project's existing Miyabi conventions. This preparation used local CPU and L4 only.
 
 ```bash
 set -euo pipefail
