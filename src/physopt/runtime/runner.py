@@ -605,6 +605,15 @@ class Runner:
         if cfg.track_update_norm:
             before = [p.detach().clone() for p in self.adapter.params]
         self.optimizer.step()
+        reports = getattr(self.optimizer, "pop_reports", None)  # research optimizers' diagnostics
+        if reports is not None:
+            report = reports()
+            if report and not self._in_shadow:
+                self.emit(
+                    "optimizer_report",
+                    successful_steps=self.clock.successful_steps + 1,
+                    reports=report,
+                )
         comm = getattr(self.optimizer, "pop_comm_seconds", None)
         comm_s = comm() if comm is not None else 0.0  # owner broadcast + wait (composite optimizer)
         update_norm = float("nan")

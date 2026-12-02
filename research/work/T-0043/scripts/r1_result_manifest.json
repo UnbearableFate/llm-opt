@@ -1,0 +1,84 @@
+{
+ "status": "complete",
+ "arm": "r1",
+ "seed": 0,
+ "commit": "04b620e6ecb2ebb2a87f9680701c1456d8447fe3",
+ "config": {
+  "config": "src/physopt/configs/p1_prefix/r1.yaml",
+  "set": [
+   "protocol.log_every=1",
+   "runtime.track_update_norm=true"
+  ]
+ },
+ "split": "text.train",
+ "metrics": {
+  "exit_reason": "steps_reached",
+  "successful_steps": 12207,
+  "committed_main_tokens": 199999488,
+  "nonfinite_steps": 0,
+  "rejected_steps": 0,
+  "first_loss": 10.454933166503906,
+  "final_loss": 3.537060022354126,
+  "final_lr": 3.0000005268222572e-05,
+  "final_grad_norm": 0.8707789778709412,
+  "clipped_steps": 690,
+  "wall_seconds": 4235.259722306044,
+  "gpu_seconds": 4235.259722306044,
+  "l4_gpu_hours": 1.176461033973901,
+  "peak_cuda_max_allocated_bytes": 6410128384,
+  "peak_cuda_max_reserved_bytes": 7191134208,
+  "checkpoint_steps": [
+   2731,
+   3052,
+   5783,
+   6104,
+   8834,
+   9155,
+   12207
+  ],
+  "run_dir": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834",
+  "spec_digest": "18a50f4a49818f28244ca0a6c9105d6f",
+  "data_fingerprint_run": "07039ebf0280b46ba94e0a9ebb7bc7c7"
+ },
+ "artifacts": [
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/manifest.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/metrics.jsonl"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/cost.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/events.jsonl"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/summary.md"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/ledger.jsonl"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-002731/manifest.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-003052/manifest.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-005783/manifest.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-006104/manifest.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-008834/manifest.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-009155/manifest.json"
+  },
+  {
+   "path": "/home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-012207/manifest.json"
+  }
+ ]
+}

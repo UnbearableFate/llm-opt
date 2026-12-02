@@ -238,6 +238,25 @@ class CompositeOptimizer:
         self._last_comm = time.perf_counter() - t0
         self._comm_seconds += self._last_comm
 
+    def pop_reports(self) -> dict[str, dict[str, Any]] | None:
+        """Per-step reports of the sub-optimizers that have any (``pop_report()``: the research
+        optimizers' diagnostics), keyed by registered name; read once. ``None`` if there is none."""
+        out = {}
+        for part in self.parts:
+            pop = getattr(part.opt, "pop_report", None)
+            report = pop() if pop is not None else None
+            if report:
+                out[part.name] = report
+        return out or None
+
+    def cost_counters(self) -> dict[str, dict[str, Any]]:
+        """Cumulative cost counters of the sub-optimizers that keep any (``cost_counters()``)."""
+        return {
+            part.name: part.opt.cost_counters()  # type: ignore[attr-defined]
+            for part in self.parts
+            if hasattr(part.opt, "cost_counters")
+        }
+
     # ---- research optimizers (h08_rowcol): metrics, events, observer files, requests ---------------
     def metrics(self) -> dict[str, Any]:
         """What the sub-optimizers report about their state (persistent bytes, modes); empty for

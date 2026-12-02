@@ -6,6 +6,8 @@
 ``shampoo_eo_stock``  ``emerging_optimizers.shampoo.Shampoo``                (matrix optimizer)
 ``kl_shampoo_eo_stock``, ``kl_soap_v3_eo_stock``  the KL variants of the above (matrix optimizers)
 
+``shampoo_refresh``   ``physopt.methods.h02_refresh`` ``ScheduledShampoo``     (matrix optimizer; H02-P1)
+
 Research implementations (``expert_dual_clock``, ``soap_research``, ...) register here later under
 their own names. ``h08_rowcol`` (H08-P1: row/column second moment, full / low-rank / MLorc / no history
 on selected matrices, offline shadow observer) is one: kind ``all``, it updates every parameter of the
@@ -24,6 +26,7 @@ from typing import Any
 import torch
 
 ADAMW = "adamw_torch"
+SHAMPOO_REFRESH = "shampoo_refresh"
 H08_ROWCOL = "h08_rowcol"
 # the pre-registry RunSpec name for "AdamW built by the Runner itself" (T-0004); kept as is
 LEGACY_ADAMW = "adamw"
@@ -57,6 +60,11 @@ class OptimizerEntry:
 REGISTRY: dict[str, OptimizerEntry] = {
     ADAMW: OptimizerEntry(ADAMW, "adamw", "torch.optim.AdamW"),
     **{n: OptimizerEntry(n, "matrix", "emerging_optimizers") for n in EO_REGISTRY_NAMES},
+    SHAMPOO_REFRESH: OptimizerEntry(
+        SHAMPOO_REFRESH,
+        "matrix",
+        "physopt research, math after EO v0.5.0 Shampoo, Apache-2.0",
+    ),
     H08_ROWCOL: OptimizerEntry(H08_ROWCOL, "all", "physopt.optim.h08_rowcol (research)"),
 }
 
@@ -105,6 +113,10 @@ def check_config(name: str, config: Mapping[str, Any]) -> list[str]:
     e = entry(name)
     if e.name == ADAMW:
         return adamw_check(config)
+    if e.name == SHAMPOO_REFRESH:
+        from physopt.methods.h02_refresh import shampoo  # lazy (it reaches EO through eo_adapter)
+
+        return shampoo.check_config(config)
     if e.name == H08_ROWCOL:
         from physopt.optim import h08_rowcol
 
@@ -123,6 +135,10 @@ def normalise_config(name: str, config: Mapping[str, Any]) -> dict[str, Any]:
         out = {k: config[k] for k in ADAMW_KEYS}
         out["betas"] = tuple(out["betas"])
         return out
+    if name == SHAMPOO_REFRESH:
+        from physopt.methods.h02_refresh import shampoo
+
+        return shampoo.normalise_config(config)
     if name == H08_ROWCOL:  # the research section only: lr, betas, eps, wd come from the spec
         from physopt.optim import h08_rowcol
 
@@ -143,6 +159,10 @@ def construct(
     cfg = normalise_config(name, config)
     if name == ADAMW:
         return torch.optim.AdamW(param_groups, **cfg)
+    if name == SHAMPOO_REFRESH:
+        from physopt.methods.h02_refresh import shampoo
+
+        return shampoo.ScheduledShampoo(param_groups, **cfg)
     from physopt.optim import eo_adapter
 
     return eo_adapter.build_eo(name, param_groups, cfg)

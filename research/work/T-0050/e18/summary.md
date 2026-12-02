@@ -1,0 +1,5 @@
+- outcome: challenged: no allocation headroom
+- headroom cal: G_cos 0.00011 G_fail 0.0000 -> False
+- headroom hold: G_cos 0.00008 G_fail 0.0000 -> False
+- labels degenerate: cal True hold True
+- holdout evaluable: False g_pred_pass: None
