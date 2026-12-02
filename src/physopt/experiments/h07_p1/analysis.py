@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -91,11 +91,18 @@ def analyze_checkpoint(
     counts: np.ndarray,
     ranks: tuple[int, ...] = (8, 16),
     alpha: float = 0.05,
+    horizon: int | None = None,
+    extension_horizon: int | None = None,
 ) -> dict[str, Any]:
     """Identifiability, retention and descriptive rows of one checkpoint.
 
     ``primary`` holds every arm's evaluations at the primary horizon's steps (and ``full`` at step
-    0, the fork); ``extended`` the extension run's (full, proj8, proj16 at 512), if it exists."""
+    0, the fork); ``extended`` the extension run's (full, proj8, proj16 at 512), if it exists.
+
+    ``horizon`` / ``extension_horizon`` are the configured ones. When given, a run whose ``full``
+    evaluations stop elsewhere (a crashed or truncated arm) is ``incomplete`` instead of being
+    judged at the step it happened to reach; so is a checkpoint whose ``proj{r}`` arm has no
+    evaluation at the judged horizon. ``problems`` says which."""
     n = _check_pairing(primary)
     if (
         extended is not None
@@ -138,13 +145,23 @@ def analyze_checkpoint(
             "resamples_undefined": int((~defined).sum()),
         }
 
+    problems: list[str] = []
     primary_h = max(primary["full"])
+    if horizon is not None and primary_h != horizon:
+        problems.append(
+            f"the primary full-arm evaluations end at step {primary_h}, the configured horizon is {horizon}"
+        )
     primary_delta = delta_at(primary, primary_h)
     judged_evals, judged_h, status = primary, primary_h, "identifiable"
     extension: dict[str, Any] | None = None
     if not primary_delta["identifiable"]:
         if extended is not None and "full" in extended and max(extended["full"]) > primary_h:
             ext_h = max(extended["full"])
+            if extension_horizon is not None and ext_h != extension_horizon:
+                problems.append(
+                    f"the extension full-arm evaluations end at step {ext_h}, "
+                    f"the configured extension horizon is {extension_horizon}"
+                )
             extension = delta_at(extended, ext_h)
             judged_evals, judged_h = extended, ext_h
             status = "identifiable" if extension["identifiable"] else "excluded"
@@ -158,6 +175,10 @@ def analyze_checkpoint(
             arm = f"proj{r}"
             if arm in judged_evals and judged_h in judged_evals[arm]:
                 gate[arm] = retention_row(judged_evals, arm, judged_h)
+            else:
+                problems.append(f"{arm} has no evaluation at the judged step {judged_h}")
+    if problems:
+        status = "incomplete"
     descriptive: dict[str, Any] = {}
     for arm in primary:
         if arm == "full":
@@ -174,7 +195,8 @@ def analyze_checkpoint(
         "primary": primary_delta,
         "extension": extension,
         "status": status,
-        "judged_horizon": judged_h if status != "needs_extension" else None,
+        "judged_horizon": judged_h if status not in ("needs_extension", "incomplete") else None,
+        "problems": problems,
         "judged": judged_delta,
         "gate_retention": gate,
         "retention_by_step": descriptive,
@@ -187,11 +209,20 @@ def gate1(
     *,
     ranks: tuple[int, ...] = (8, 16),
     threshold: float = 0.9,
+    expected: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Apply the gate rule to ``analyze_checkpoint`` results (by checkpoint name)."""
+    """Apply the gate rule to ``analyze_checkpoint`` results (by checkpoint name).
+
+    ``expected`` names every checkpoint the gate is about (the config's forks; default: those
+    given). The outcome is ``final`` only when none is missing, incomplete or waiting for its
+    extension; a ``fail`` is final regardless, since further checkpoints can only add conditions."""
     identifiable = [c for c, res in checkpoints.items() if res["status"] == "identifiable"]
     waiting = [c for c, res in checkpoints.items() if res["status"] == "needs_extension"]
     excluded = [c for c, res in checkpoints.items() if res["status"] == "excluded"]
+    incomplete = [c for c, res in checkpoints.items() if res["status"] == "incomplete"]
+    missing = [
+        c for c in (expected if expected is not None else checkpoints) if c not in checkpoints
+    ]
     per_rank: dict[str, Any] = {}
     for r in ranks:
         arm = f"proj{r}"
@@ -213,13 +244,15 @@ def gate1(
         outcome = "pass"
     else:
         outcome = "fail"
-    final = not waiting or (outcome == "fail")
+    final = (not waiting and not incomplete and not missing) or outcome == "fail"
     return {
         "outcome": outcome,
         "final": bool(final),
         "identifiable_checkpoints": identifiable,
         "excluded_checkpoints": excluded,
         "awaiting_extension": waiting,
+        "incomplete_checkpoints": incomplete,
+        "missing_checkpoints": missing,
         "threshold": threshold,
         "by_rank": per_rank,
         "rule": (
@@ -329,18 +362,22 @@ def analyze(cfg: Gate1Config, root: Path, forks: list[str] | None = None) -> dic
     n_cache: dict[int, np.ndarray] = {}
     results: dict[str, Any] = {}
     validity: dict[str, Any] = {}
-    missing: list[str] = []
     for name in names:
         primary = load_evals(root, name, "primary")
         if primary is None or "full" not in primary or 0 not in primary["full"]:
-            missing.append(name)
             continue
         extended = load_evals(root, name, "ext")
         n = next(iter(primary["full"].values()))[0].size
         if n not in n_cache:
             n_cache[n] = bootstrap_counts(n, cfg.bootstrap_resamples, cfg.bootstrap_seed)
         res = analyze_checkpoint(
-            primary, extended, counts=n_cache[n], ranks=tuple(cfg.ranks), alpha=cfg.alpha
+            primary,
+            extended,
+            counts=n_cache[n],
+            ranks=tuple(cfg.ranks),
+            alpha=cfg.alpha,
+            horizon=cfg.horizon,
+            extension_horizon=cfg.extension.horizon,
         )
         replay = _read_json(root / name / "replay" / "replay.json")
         full_check = _read_json(root / name / "primary" / "eval" / "full" / "fork_check.json")
@@ -384,8 +421,17 @@ def analyze(cfg: Gate1Config, root: Path, forks: list[str] | None = None) -> dic
             if arm.startswith(("proj", "fresh"))
         )
         results[name] = res
+    configured = [
+        f.name for f in cfg.forks
+    ]  # the gate is about all of them, whatever `forks` selects
+    missing = [name for name in configured if name not in results]
     gate = (
-        gate1(results, ranks=tuple(cfg.ranks), threshold=cfg.retention_threshold)
+        gate1(
+            results,
+            ranks=tuple(cfg.ranks),
+            threshold=cfg.retention_threshold,
+            expected=configured,
+        )
         if results
         else None
     )
@@ -433,7 +479,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
             f"**Gate 1: {gate['outcome']}** ({'final' if gate['final'] else 'provisional'}). "
             f"Identifiable checkpoints: {', '.join(gate['identifiable_checkpoints']) or 'none'}; "
             f"excluded: {', '.join(gate['excluded_checkpoints']) or 'none'}; "
-            f"awaiting extension: {', '.join(gate['awaiting_extension']) or 'none'}."
+            f"awaiting extension: {', '.join(gate['awaiting_extension']) or 'none'}; "
+            f"incomplete: {', '.join(gate['incomplete_checkpoints']) or 'none'}; "
+            f"forks without results: {', '.join(gate['missing_checkpoints']) or 'none'}."
         ),
         "",
         f"Rule: {gate['rule']} (threshold {gate['threshold']}).",
@@ -527,6 +575,10 @@ def render_markdown(summary: dict[str, Any]) -> str:
                 f"extension V_0 equals primary V_0 {_fmt(v.get('extension_v0_matches_primary'))}"
             )
         ]
+    problems = {n: r["problems"] for n, r in summary["checkpoints"].items() if r.get("problems")}
+    if problems:
+        lines += ["", "## Incomplete checkpoints (not in the gate)", ""]
+        lines += [f"- {name}: {'; '.join(items)}" for name, items in problems.items()]
     if summary["missing_checkpoints"]:
         lines += ["", f"Missing evaluations: {', '.join(summary['missing_checkpoints'])}"]
     lines.append("")

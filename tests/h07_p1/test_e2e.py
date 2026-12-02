@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import numpy as np
@@ -12,6 +13,7 @@ from h07p1_helpers import EARLY, FORK
 from physopt.experiments.h07_p1.__main__ import main
 from physopt.experiments.h07_p1.analysis import analyze
 from physopt.experiments.h07_p1.arms import read_arm_evals
+from physopt.experiments.h07_p1.config import ForkPoint
 from physopt.experiments.h07_p1.pipeline import run_fork
 
 
@@ -102,6 +104,8 @@ def test_summary_gate_and_files(e2e):
     assert res["status"] in {"identifiable", "needs_extension", "excluded"}
     assert set(res["retention_by_step"]) >= {"proj2", "proj4", "comp2", "fresh2", "fresh4"}
     assert s["gate1"]["outcome"] in {"pass", "fail", "undetermined"}
+    assert s["gate1"]["missing_checkpoints"] == [] and s["gate1"]["incomplete_checkpoints"] == []
+    assert res["problems"] == []  # both runs reached the configured horizons
     # one checkpoint cannot make two identifiable checkpoints
     assert s["gate1"]["outcome"] == "undetermined"
     text = (e2e["out"] / "summary.md").read_text()
@@ -145,3 +149,14 @@ def test_cli_runs_replay_arms_and_analysis(e2e, tmp_path):
         main(["run-fork", *common, "--fork", "Q", "--device", "cpu"])
     with pytest.raises(ValueError, match="evaluation steps beyond the horizon"):
         main([*arms, "--tag", "late", "--arms", "full", "--horizon", "2", "--eval-steps", "4"])
+
+
+def test_a_configured_fork_without_results_keeps_the_gate_provisional(e2e, tmp_path):
+    cfg = dataclasses.replace(e2e["cfg"], forks=(*e2e["cfg"].forks, ForkPoint("U", EARLY, FORK)))
+    (tmp_path / "T").symlink_to(e2e["out"] / "T")
+    summary = analyze(cfg, tmp_path)
+    assert summary["missing_checkpoints"] == ["U"]
+    assert summary["gate1"]["missing_checkpoints"] == ["U"] and not summary["gate1"]["final"]
+    assert "forks without results: U" in (tmp_path / "summary.md").read_text()
+    only_t = analyze(cfg, tmp_path, forks=["T"])  # a subset does not make the gate final either
+    assert only_t["gate1"]["missing_checkpoints"] == ["U"]

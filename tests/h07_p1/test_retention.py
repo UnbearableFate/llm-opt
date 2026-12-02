@@ -74,3 +74,49 @@ def test_finished_arms_do_not_retain_their_runner(replayed, tmp_path):
     assert alive_after_cleanup == 0
     # every arm freed its own tensors when it finished, not only at the grid's end
     assert alive_before_cleanup == 0, f"{alive_before_cleanup} of {len(refs)} runners still alive"
+
+
+def test_the_previous_arms_runner_is_gone_once_the_next_arm_has_set_up(replayed, tmp_path):
+    """No ``gc.collect()`` by the test: a Runner sits in reference cycles, so left to the collector's
+    own schedule it would still hold ~0.67 GB of parameters and optimizer state (Dense42M) while the
+    next arm runs; arm setup collects it."""
+    cfg = replayed["cfg"]
+    dev = DevSource.open(replayed["manifest"], sequence_length=8, limit=4)
+    arms, cleanup = build_arms(
+        cfg,
+        bases=BasisFiles(replayed["replay"]),
+        dev=dev,
+        eval_dir=tmp_path / "eval",
+        arm_names=("full", "proj2", "comp2", "fresh2"),
+        horizon=2,
+        eval_steps=(2,),
+    )
+    refs: list[weakref.ref] = []
+    previous_alive: list[bool] = []
+
+    def watched(arm):
+        original = arm.setup
+
+        def setup(ctx):
+            result = original(ctx)
+            if refs:
+                previous_alive.append(refs[-1]() is not None)
+            refs.append(weakref.ref(ctx.runner))
+            return result
+
+        return dataclasses.replace(arm, setup=setup)
+
+    gc.disable()  # make the collector's own schedule irrelevant: only an explicit collect frees cycles
+    try:
+        report = run_fork_grid(
+            [ForkPair(replayed["fork"])],
+            [watched(a) for a in arms],
+            root=tmp_path / "grid",
+            ledger=replayed["ledger"],
+            env=replayed["env"],
+        )
+    finally:
+        gc.enable()
+        cleanup()
+    assert report["ok"] and len(previous_alive) == 3
+    assert not any(previous_alive), previous_alive

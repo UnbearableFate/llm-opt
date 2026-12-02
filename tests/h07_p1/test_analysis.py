@@ -218,3 +218,93 @@ def test_markdown_report_lists_the_gate_and_the_tables(counts):
     }
     text = render_markdown(summary)
     assert "**Gate 1: pass**" in text and "| A |" in text and "proj8" in text
+
+
+# ---- completeness: configured horizons and forks (review RV-0049 F2) ----------------------------
+def _flat():
+    return _check(3.0, 0.002, 0.0019, 0.0019, noise=0.12, seed=3)
+
+
+def test_matching_horizon_changes_nothing(counts):
+    evals = _check(3.0, 0.06, 0.057, 0.058)
+    plain = analyze_checkpoint(evals, None, counts=counts)
+    checked = analyze_checkpoint(evals, None, counts=counts, horizon=128, extension_horizon=512)
+    assert checked["status"] == "identifiable" and checked["problems"] == []
+    assert checked["gate_retention"] == plain["gate_retention"]
+
+
+def test_a_truncated_full_arm_is_incomplete_not_judged_at_the_step_it_reached(counts):
+    truncated = _check(3.0, 0.06, 0.057, 0.057, steps=(64,))
+    res = analyze_checkpoint(truncated, None, counts=counts, horizon=128)
+    assert res["status"] == "incomplete" and res["judged_horizon"] is None
+    assert "end at step 64" in res["problems"][0] and "128" in res["problems"][0]
+    only_v0 = {"full": {0: truncated["full"][0]}}  # the arm died before its first evaluation
+    assert analyze_checkpoint(only_v0, None, counts=counts, horizon=128)["status"] == "incomplete"
+
+
+def test_a_missing_projection_arm_at_the_judged_step_is_incomplete(counts):
+    evals = _check(3.0, 0.06, 0.057, 0.057)
+    del evals["proj16"]
+    res = analyze_checkpoint(evals, None, counts=counts, horizon=128)
+    assert res["status"] == "incomplete" and "proj16 has no evaluation" in res["problems"][0]
+
+
+def test_a_truncated_extension_is_incomplete(counts):
+    flat = _flat()
+    ext = _evals(
+        3.0,
+        {"full": {256: 0.1}, "proj8": {256: 0.095}, "proj16": {256: 0.098}},
+        base=flat["full"][0][0] / TOK,
+    )
+    res = analyze_checkpoint(flat, ext, counts=counts, horizon=128, extension_horizon=512)
+    assert res["status"] == "incomplete" and "end at step 256" in res["problems"][0]
+    # without the configured horizon it would have been judged at 256 (the old behaviour)
+    assert analyze_checkpoint(flat, ext, counts=counts)["judged_horizon"] == 256
+
+
+def test_a_pass_is_not_final_while_a_fork_or_a_checkpoint_is_incomplete(counts):
+    good = _check(3.0, 0.06, 0.057, 0.057)
+    truncated = _check(3.0, 0.06, 0.057, 0.057, steps=(64,))
+    two = _three(counts, {"A": (good, None), "B": (good, None)})
+    missing_fork = gate1(two, expected=("A", "B", "C"))
+    assert missing_fork["outcome"] == "pass" and not missing_fork["final"]
+    assert missing_fork["missing_checkpoints"] == ["C"]
+    assert gate1(two, expected=("A", "B"))["final"]  # nothing missing: final
+    assert gate1(two)["final"]  # default: the checkpoints given
+    three = {
+        **two,
+        "C": analyze_checkpoint(truncated, None, counts=counts, horizon=128),
+    }
+    incomplete = gate1(three, expected=("A", "B", "C"))
+    assert incomplete["outcome"] == "pass" and not incomplete["final"]
+    assert incomplete["incomplete_checkpoints"] == ["C"]
+    assert incomplete["identifiable_checkpoints"] == ["A", "B"]  # C does not count either way
+
+
+def test_a_fail_and_an_undetermined_outcome_with_missing_forks(counts):
+    bad = _check(3.0, 0.06, 0.03, 0.03)
+    two_bad = _three(counts, {"A": (bad, None), "B": (bad, None)})
+    g = gate1(two_bad, expected=("A", "B", "C"))
+    assert g["outcome"] == "fail" and g["final"]  # more checkpoints cannot undo a failing rank
+    one = _three(counts, {"A": (_check(3.0, 0.06, 0.057, 0.057), None)})
+    g = gate1(one, expected=("A", "B", "C"))
+    assert g["outcome"] == "undetermined" and not g["final"]
+    assert g["missing_checkpoints"] == ["B", "C"]
+
+
+def test_markdown_lists_incomplete_checkpoints_and_missing_forks(counts):
+    good = _check(3.0, 0.06, 0.057, 0.057)
+    results = _three(counts, {"A": (good, None), "B": (good, None)})
+    results["C"] = analyze_checkpoint(
+        _check(3.0, 0.06, 0.057, 0.057, steps=(64,)), None, counts=counts, horizon=128
+    )
+    summary = {
+        "gate1": gate1(results, expected=("A", "B", "C", "D")),
+        "checkpoints": results,
+        "validity": {},
+        "missing_checkpoints": ["D"],
+    }
+    text = render_markdown(summary)
+    assert "incomplete: C" in text and "forks without results: D" in text
+    assert "## Incomplete checkpoints" in text and "- C: the primary full-arm" in text
+    assert "Missing evaluations: D" in text

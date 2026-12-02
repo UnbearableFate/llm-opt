@@ -17,6 +17,7 @@ work and state meters; evaluation is a separate meter (forward passes and tokens
 
 from __future__ import annotations
 
+import gc
 import json
 import time
 from collections.abc import Callable
@@ -143,6 +144,12 @@ class BranchArm:
     def setup(self, ctx: ForkContext) -> None:
         runner = ctx.runner
         device = runner.env.device
+        # The previous arm's Runner (parameters, optimizer state: ~0.67 GB on Dense42M) sits in
+        # reference cycles and would live until the collector happens to run; free it before this
+        # arm allocates its basis, so that every arm's peak is its own.
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
         self._sw = _Sw(device)
         self.layout = ParamLayout(runner)
         self.tap = DisplacementTap(runner, self.layout)

@@ -1,7 +1,7 @@
 # T-0044 · H07-P1 gate-1 engine: entry points, outputs, measured costs
 
 Mandate DOC-0072 (`research/work/T-0041/prep1-gate1-engine.md`, plan.md §2). Code: `src/physopt/experiments/h07_p1/`,
-config `src/physopt/configs/h07_p1/gate1.yaml`, tests `tests/h07_p1/` (54 tests, ~35 s on CPU). Shared code
+config `src/physopt/configs/h07_p1/gate1.yaml`, tests `tests/h07_p1/` (63 tests, ~30 s on CPU). Shared code
 (Runner, `p1_forks`, `p1_prefix`, probes) is untouched.
 
 ## 1. Run it
@@ -81,75 +81,82 @@ for `ext`.
 
 ## 4. Smoke on the L4 (Dense42M, my own 101-step prefix)
 
-Prefix: `src/physopt/configs/h07_p1/smoke_prefix.yaml` (R1's recipe, 101 steps, checkpoints at 20 and 101). Engine:
-`smoke_gate1_r8.yaml` (early 20, 64-step basis window, 16-step second window, fork 101, arms full / proj8 / comp8 /
-fresh8, 24 branch steps, one evaluation at 24). Outputs under `/home/yu/workspace/llm-opt-runs/T-0044/smoke/`.
-The retention numbers of this toy prefix mean nothing and are not reported.
+Prefix: `src/physopt/configs/h07_p1/smoke_prefix.yaml` (R1's recipe, 101 steps, checkpoints at 20 and 101). Engine,
+two ranks as the real run: `smoke_gate1.yaml` (early 20, 64-step basis window, 16-step second window, fork 101, arms
+full / proj8 / proj16 / comp8 / fresh16, 24 branch steps, one evaluation at 24, sketches on the GPU). Outputs under
+`/home/yu/workspace/llm-opt-runs/T-0044/smoke/` (`out-r16`). The retention numbers of this toy prefix mean nothing
+and are not reported. Both runs below ran on an idle L4 (no other GPU process), one process, `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
+for the two-rank run, which reached exit 0 in 7 min 5 s, replay included.
 
-**What was measured and what was not.** The L4 is shared. Two launches were made while other jobs held 10–14 GB of it:
-the first replay died with CUDA OOM in its first step, and the isolated benchmark below ran at a reduced D. The
-rank-8 integrated run (below) ran when the card was idle (0–3 % other utilization). **Rank 16 was never run
-integrated** (the card had at most 19 GB free when I could use it, and the coordinator has since queued the L4 for
-T-0046): `proj16`, the two-rank replay and the two-rank memory are computed from measured parts, marked *computed*.
-GPU launches: prefix, the OOM'd replay, the benchmark, a CPU-sketch run I killed after ~35 s when the card freed up,
-and the rank-8 integrated run: five, one over the "≤ 4 short trials" envelope if the OOM'd and killed ones count.
+**Measured, two ranks, idle L4**
 
-| Measured, idle L4, rank 8, sketch on the GPU | value |
+| | value |
 |---|---|
-| replay, 81 steps, wall | 121 s: train step 0.34 s, sketch append 0.14 s, FP64 window record 0.058 s, exact-window store 0.10 s (64 steps), exact-window diagnostic 26 s once, ~45 s checkpoint / basis I/O |
-| sketch second projection pass | 80 of 81 appends |
-| sketch vs exact top-8 | max principal angle 2.56°, mean 0.58°, singular values within 0.1 % |
-| replayed fork state vs prefix checkpoint | bitwise identical (310 tensors); 81 / 81 steps equal in loss, lr, grad-norm |
-| branch step, median | full 0.38 s; proj8 0.53 s; comp8 0.54 s; fresh8 0.55 s (training step 0.31 s forward+backward) |
-| projection work per step (rank 8) | 0.19 s (Uᵀd and Uc) + ~0.10 s amortized span checks |
-| one full-dev evaluation (980 sequences) | 6.6 s |
-| arm fixed cost (restore, basis load, final checkpoint) | ~11 s per arm; full arm: 3 metered evaluations (19.7 s) + 1 `Runner.evaluate` check (~6.6 s) |
-| replay peak CUDA | 11.08 GB allocated (train 6.9 + sketch 2.83 + U8 1.33), 14.76 GB reserved |
-| replay peak CPU | 13.9 GB RSS (64 × D window columns 10.7 GB + 3.2 GB) |
-| arm peak CUDA allocated | full 8.74 GB; proj / comp / fresh 8.9 GB (the measured 9.41 / 9.92 / 10.42 GB included a leak, below) |
-| L4 use of the smoke | ledger 0.10 L4·h (prefix 91 s, replay 121 s, arms 139 s, the OOM'd replay 6 s) plus ~2 min unledgered (benchmark, aborted run) |
+| replay, 81 steps, wall | 224.5 s = train step 0.334 s + sketch append r8 0.139 s + r16 0.224 s + FP64 window record 0.113 s + exact-window store 0.066 s (64 steps), per step; exact-window diagnostic 18 s once (both ranks); ~136 s checkpoint and basis I/O (8 GB of bases to NFS, fork checkpoint, compare) |
+| sketch second projection pass | 80 of 81 appends, both ranks |
+| sketch vs exact top-r (64-step window) | r8: max principal angle 2.56°, mean 0.58°; r16: max 1.16°, mean 0.18° |
+| replayed fork state vs prefix checkpoint | bitwise identical (310 tensors); 81 / 81 steps equal in loss, lr, grad-norm; orthonormality error 1e-7 |
+| branch step, median | full 0.46 s (observes both fixed bases: +0.12 s); proj8 0.53; proj16 0.56; comp8 0.53; fresh16 0.56 (forward + backward 0.31) |
+| branch step, mean with the span checks (every 4th step) | full 0.46; proj8 0.62; proj16 0.66–0.99 (outlier steps); comp8 0.55; fresh16 0.66 |
+| one full-dev evaluation (980 sequences, 1,003,520 tokens) | 6.5–6.9 s; V_0 repeat bitwise equal; totals equal `Runner.evaluate` (relative difference 8e-10, Runner-style sum bitwise equal) |
+| arm fixed cost (restore, basis load, final checkpoint) | ~10 s; full arm 3 metered evaluations (20 s) + 1 `Runner.evaluate` check (~6.6 s) |
+| replay peak CUDA | **19.24 GB allocated, 20.56 GB reserved** (train 6.9 + sketches 8.33 + fixed U 4.0); the card has 22.03 GiB = 23.65 GB |
+| replay peak CPU | **15.3 GB RSS** (64 × D window columns 10.7 GB + the rest) |
+| arm peak CUDA allocated | full 11.4 GB (observers U8+U16); proj8 9.4; proj16 11.2; comp8 10.4; fresh16 9.7 (the spread of ±1 GB is the previous arm's Runner being collected late, fixed below, not re-measured); reserved ≤ 11.8 GB after the first arm |
+| projection work per step | rank 8 0.19 s, rank 16 0.22 s (Uᵀd and Uc) + span check ~0.1 s amortized |
+| L4 use of the task | ledger 0.21 L4·h (prefix 91 s, rank-8 run 260 s, two-rank run 407 s, OOM'd replay 6 s) plus ~2 min unledgered (benchmark, aborted run): ≈ 0.24 L4·h |
 
-Throughput on the contended card was 2.7× lower (prefix 18.1k tokens/s against T-0034's 49.5k idle).
+An earlier rank-8 run on the same prefix (`smoke_gate1_r8.yaml`, ~12 GB) agrees: replay 121 s, train 0.34 s, sketch r8
+0.14 s, peak 11.08 / 14.76 GB (without `expandable_segments`, the reserved slack was 3.7 GB, in the two-rank run with
+it 1.3 GB). On the shared, contended card throughput was 2.7× lower (prefix 18.1k tokens/s against T-0034's 49.5k idle).
+GPU launches: prefix, an OOM'd replay (the card was full), the benchmark, a CPU-sketch run killed after ~35 s when the card
+freed up, the rank-8 run, the two-rank run: six, two over the "≤ 4 short trials" envelope if the OOM'd and killed ones count.
 
-**Isolated operation benchmark** (`research/work/T-0044/bench_ops.py`, D/8 and D/4 rows, contended GPU, so upper
-bounds; results in `smoke/bench_gpu.json`, `bench_cpu.json`): doubling the rows costs 1.7–2.7× (contention noise),
-so the figures below are D/4 values × 4. At full D, contended GPU: sketch append 0.29 s (r8) / 0.42 s (r16) with
-random columns (real displacements need the second pass 80 / 81 times, the benchmark's columns 6–8 / 20: the
-measured r8 append of 0.14 s on the idle card is the better number), projection coefficients 0.06 / 0.12 s, apply
-0.26 / 0.27 s, span check 0.33 / 0.42 s. On the host (loaded, 2 threads) an append
-costs 2.5 s (r8) / 3.3 s (r16), coefficients plus apply 5 s at r16.
+**Isolated operation benchmark** (`research/work/T-0044/bench_ops.py`, contended GPU, D/8 and D/4 rows, so upper bounds;
+`smoke/bench_gpu.json`, `bench_cpu.json`): host sketches cost, at full D (D/4 × 4), 2.5 s per append at r8 and 3.3 s at
+r16 on the loaded host (2 threads), coefficients plus apply 5 s at r16. This is the `sketch_device: cpu` fallback; it
+was not run integrated.
 
-**Sizing the execute run (computed from the above; check against a first two-rank fork).**
+**Cost of the execute run (from the measured steps; three forks, primary, 128 steps)**
 
-| | per fork |
+| per fork | |
 |---|---|
-| replay, GPU sketches | 321 steps × (0.34 + 0.14 + ~0.25 for r16 + ~0.1 record + 0.1 store) ≈ 5 min, + 26 s diagnostic × 2 ranks + ~1.5 min I/O ≈ 7–8 min |
-| replay, `sketch_device: cpu` | ≈ 321 × (0.5 + 2.5 + 3.3) ≈ 34 min |
-| primary arms, 128 steps | full 0.38 s/step; proj8 0.53 typical, 0.61 mean with the span checks; proj16 ~0.6 typical, ~0.7 mean (computed: coefficient time doubles with r, apply does not); comp8 and fresh like proj; plus ~11 s fixed and 3 × 6.6 s evaluation per arm: ≈ 11 min for six arms |
-| extension, 512 steps (full, proj8, proj16) | ≈ 17 min |
-| **three forks, primary** | **≈ 1 h on the L4 (take 1.3 L4·h with margin); ≈ 12 GB disk each** |
+| replay | 321 × 0.876 s + 18 s + ~136 s ≈ 7.3 min |
+| six arms (full, proj8, proj16, comp8, fresh8, fresh16) | steps 479 s (full 0.46, proj / fresh 0.62–0.75, comp 0.55 s per step), fixed 6 × 10 s, evaluations 3 per arm plus the full arm's 2 checks ≈ 130 s: ≈ 11 min |
+| extension (full, proj8, proj16 to 512) | ≈ 18 min, only for a fork that is not identifiable at 128 |
+| **primary, three forks** | **≈ 55 min = 0.92 L4·h; each extension adds 0.30 L4·h; disk ≈ 12 GB per fork** |
 
-| Peak memory, two ranks (computed) | |
-|---|---|
-| replay, GPU sketches | 19.2 GB allocated (train 6.9 + sketches 8.33 + fixed U 4.0); the rank-8 run reserved 3.7 GB above allocated, so 21–23 GB reserved on a 22 GiB card: needs the whole L4, with `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` |
-| replay, `sketch_device: cpu` | ~11 GB on the GPU, +8.3 GB host RSS (~22 GB total) |
-| full arm (observes U8 and U16) | ~11.4 GB; proj16 ~10.3 GB; comp / fresh16 similar |
+**Plan §2 budgeted about 0.3 L4·h (+ up to 0.2 for an extension), i.e. ≈ 0.5 L4·h for gate 1. The engine's measured
+cost is about twice that for the primary runs (0.92 L4·h) and up to ≈ 1.8 L4·h if every fork needs the extension. The
+scientist should re-budget (still inside the card's 4 GPU·h).** The excess comes from the sketches (0.36 s per step),
+the recorded FP64 series (0.11 s), the exact-window store, ~2.3 min of I/O per fork and ~21 full-dev evaluations
+per fork, none of which the plan's 50k tokens/s figure included.
 
-**First action for the execute task:** run `smoke_gate1.yaml` (both ranks, GPU sketches, ~7 min) on an idle L4. It
-turns the computed rows into measured ones, and decides `sketch_device`.
+**Memory the default configuration needs.** The default `sketch_device: auto` (sketches on the GPU) peaks at
+20.56 GB reserved: it works when the L4 is the run's alone (about 3 GB of headroom) and with
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`; any other process holding more than ~2.5 GiB can make it OOM. If
+the card is shared, set `sketch_device: cpu` in the config: the GPU then needs about 11.4 GB (full arm) and the host
+about 22 GB RSS, at ≈ 34 min per fork for the replay (computed from the host benchmark, not run integrated).
 
 ## 5. Found in the smoke and fixed
 
-`BranchArm.release()` did not drop `self.layout`, whose slots hold the arm's Parameters: every finished arm kept one
-copy of its parameters (and the attached state) alive, ~0.5 GB per arm on Dense42M (proj8 / comp8 / fresh8 peaked at
-9.41 / 9.92 / 10.42 GB for identical code). Fixed, with a CPU regression test
-(`tests/h07_p1/test_retention.py`: live tensor bytes are equal at the start of every arm). Not re-measured on the GPU.
-Also fixed after the e2e test: the `full` arm's captured fractions were not aggregated (`mean_captured_by_rank`), and
-counters now separate the intervention's matvecs from diagnostics.
+- `BranchArm.release()` did not drop `self.layout`, whose slots hold the arm's Parameters: every finished arm kept
+  one copy of them alive (~0.5 GB on Dense42M; proj8 / comp8 / fresh8 peaked at 9.41 / 9.92 / 10.42 GB for identical
+  code in the first rank-8 run). Fixed with a CPU regression test (live tensor bytes are equal at the start of every arm).
+- The previous arm's Runner (parameters and optimizer state, ~0.67 GB) sits in reference cycles and was freed only when the
+  garbage collector happened to run, which made arm peaks vary by ±1 GB in the two-rank run. `BranchArm.setup` now collects
+  before it allocates; the CPU test runs the grid with the automatic collector disabled and fails without it
+  (`tests/h07_p1/test_retention.py`). Neither fix is re-measured on the GPU (the card is queued for others).
+- After the e2e test: the `full` arm's captured fractions are aggregated (`mean_captured_by_rank`), and the counters
+  separate the intervention's matvecs from the diagnostics.
+- After review RV-0049: `analyze` takes the configured horizons; a checkpoint whose `full` evaluations stop elsewhere,
+  whose extension stops short, or whose `proj{r}` arm lacks the judged step is `incomplete` (listed with its problem,
+  not in the gate), and `gate1.final` is false while a configured fork has no results or a checkpoint is incomplete
+  or waits for its extension (a `fail` stays final: more checkpoints cannot undo a failing rank).
 
 ## 6. Limits to know
 
 - The tap needs `lr_scale == 1.0`; single rank only; the arms assume FP32 parameters (R1: FP32 params, BF16 autocast).
 - The realized displacement of a projected step is only in the span up to FP32 rounding of θ' (above).
 - The fork grid saves a final checkpoint per arm (shared code); delete them after `analyze` if disk matters.
-- The sketch sits on the GPU by default (`sketch_device: auto`); `cpu` is the fallback with the cost above.
+- `sketch_device: cpu` and `expandable_segments` off were not run integrated.
