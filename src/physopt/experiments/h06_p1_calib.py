@@ -1,6 +1,9 @@
-"""E-0020 (H-0036) H06-P1 dev calibration on one local L4. Design: src/physopt/configs/h06_p1/calib/DESIGN.md.
+"""E-0020 (H-0036) H06-P1 dev calibration on Miyabi GH200 (revision 2; the local L4 only runs the smoke).
+Design: src/physopt/configs/h06_p1/calib/DESIGN.md. The stage script ops/h06_p1_calib_stages.sh runs these
+commands (stage `smoke` locally and on GH200, then `r4` and `calib` as PBS jobs); `smoke-check` checks the
+smoke and sizes the R4 and calibration walltimes.
 
-Stages, in order, each one process (the BRIEF registers one attempt per stage):
+Stages, in order, each one process (the BRIEF registers one attempt per arm):
 
     uv run --frozen physopt run --config src/physopt/configs/p1_prefix/r4_v2.yaml \
         --runs-root OUT/r4 --ledger OUT/r4/ledger.jsonl                     # R4 (formal, reused by E-b)
@@ -259,6 +262,135 @@ def freeze(out: Path) -> dict:
     return frozen
 
 
+# ---- trials: smoke check and walltime estimates (revision 2) ------------------------------------------------
+SMOKE_PREFIX_STEPS = 100  # R4 steps run by the smoke stage (a paused R4 that parents the smoke forks)
+SMOKE_ARMS = ("fast", "ctrl", "extra")  # forks of the smoke stage (configs calib/smoke/<arm>.yaml, 96 steps)
+R4_STEPS = 6103
+CALIB_ARMS = {  # calibration arm: (base arm, first step, stop step); tune_cap1 counted as if it runs
+    **{f"fast_{lr}": ("fast", 0, FINAL_STEP) for lr in LRS},
+    "slow": ("slow", 0, FINAL_STEP),
+    "fastpert": ("fast", BRANCH_STEP, FINAL_STEP),
+    **{name: ("ctrl", BRANCH_STEP, TUNE_STOP) for name in [*TUNE_GRID, "tune_cap1"]},
+}
+WALL_FACTOR = 1.5  # PBS walltime = 1.5 x estimate, rounded up to 5 min
+WALL_LIMIT_S = {"r4": 3600, "calib": 7200}  # E-0020 budget per job
+JOB_PRELUDE_S = 120  # module load and imports per job
+
+
+def event_steps(spec: ForkSpec) -> set[int]:
+    """Steps with per-refresh work in the driver: on w = 0.1 arms the refresh-grid steps that serve the ramp
+    (block snapshot; ctrl/rand refresh, extra updates) and the ramp end (snapshot); none on slow."""
+    return spec.refresh_steps() | {spec.ramp_end()} if spec.width == 0.1 else set()
+
+
+def eval_cadence(spec: ForkSpec) -> list[int]:
+    return sorted({0, spec.steps, *range(spec.eval_every, spec.steps, spec.eval_every)})
+
+
+def arm_counts(spec: ForkSpec, start: int, stop: int) -> dict[str, int]:
+    """Steps, event steps, evaluations and checkpoints a fork run from `start` (0 = fresh, evaluated at 0;
+    otherwise a branch whose earlier records are copied) to `stop` executes."""
+    def within(steps):
+        return sum(1 for t in steps if start < t <= stop)
+
+    return {
+        "steps": stop - start,
+        "events": within(event_steps(spec)),
+        "evals": within(eval_cadence(spec)) + (start == 0),
+        "checkpoints": within(set(spec.checkpoint_steps) | {stop}),
+    }
+
+
+def step_walls(rows: list[dict], start: float) -> dict[int, float]:
+    """Per-step wall seconds from the fork metrics' cumulative wall_seconds, minus that step's evaluation and
+    checkpoint time (so logging and other untimed per-step work counts)."""
+    walls, previous = {}, start
+    for row in sorted(rows, key=lambda r: r["step"]):
+        times = row["times_s"]
+        walls[row["step"]] = row["wall_seconds"] - previous - times.get("eval", 0.0) - times.get("checkpoint", 0.0)
+        previous = row["wall_seconds"]
+    return walls
+
+
+def fork_costs(run: Path) -> dict[str, float]:
+    """Unit costs of one smoke fork: setup, ordinary step, extra cost of an event step, evaluation, checkpoint."""
+    result = json.loads((run / "result.json").read_text())
+    spec = ForkSpec(**result["config"])
+    rows, ev = _jsonl(run / "metrics.jsonl"), _jsonl(run / "eval.jsonl")
+    walls = step_walls(rows, ev[0]["wall_seconds"])
+    events = event_steps(spec)
+    ordinary = [w for t, w in walls.items() if t not in events]
+    step_s = sum(ordinary) / len(ordinary)
+    extra = [w - step_s for t, w in walls.items() if t in events]
+    ckpts = [r["times_s"]["checkpoint"] for r in rows if r["times_s"].get("checkpoint")]
+    return {
+        "setup_s": ev[0]["wall_seconds"] - ev[0]["times_s"]["eval"],
+        "step_s": step_s,
+        "event_s": sum(extra) / len(extra) if extra else 0.0,
+        "eval_s": sum(e["times_s"]["eval"] for e in ev) / len(ev),
+        "checkpoint_s": sum(ckpts) / len(ckpts) if ckpts else 0.0,
+    }
+
+
+def r4_costs(r4_root: Path) -> dict[str, float]:
+    """Setup and per-step seconds of the smoke R4 from `physopt run`'s sampled rows (wall_s since start)."""
+    runs = sorted(r4_root.glob("*/metrics.jsonl"))
+    if len(runs) != 1:
+        raise ValueError(f"expected one smoke R4 run under {r4_root}")
+    rows = [r for r in _jsonl(runs[0]) if r.get("accepted") and "wall_s" in r]
+    if len(rows) < 2:
+        raise ValueError("the smoke R4 logged fewer than two sampled steps")
+    first, last = rows[0], rows[-1]
+    step_s = (last["wall_s"] - first["wall_s"]) / (last["step"] - first["step"])
+    return {"setup_s": first["wall_s"] - first["step"] * step_s, "step_s": step_s, "last_step": last["step"]}
+
+
+def _walltime(estimate: float) -> int:
+    return 300 * math.ceil(WALL_FACTOR * estimate / 300)
+
+
+def smoke_check(out: Path) -> dict:
+    """Checks of OUT/smoke (the smoke stage) and the walltimes of the r4 and calib jobs on its platform: the R4
+    runs SMOKE_PREFIX_STEPS steps and checkpoints there; fast, ctrl and extra complete their 96 smoke steps;
+    ctrl refreshes exactly on its smoke grid and moves the block only on ramp steps; extra runs ctrl's units.
+    Estimates scale each measured unit cost by its count in the formal job (arm_counts), not by step ratio."""
+    smoke = out / "smoke"
+    checks: dict[str, bool] = {}
+    r4 = r4_costs(smoke / "r4")
+    checks["r4_paused_at_prefix"] = len(list(smoke.glob(f"r4/*/checkpoints/step-{SMOKE_PREFIX_STEPS:06d}"))) == 1
+    results = {}
+    for arm in SMOKE_ARMS:
+        result = json.loads((smoke / arm / "result.json").read_text())
+        results[arm] = result
+        spec = ForkSpec(**result["config"])
+        checks[f"{arm}_complete"] = result["status"] == "complete" and result["steps"] == spec.steps and spec.smoke
+    ctrl_spec = ForkSpec(**results["ctrl"]["config"])
+    rows = _jsonl(smoke / "ctrl" / "metrics.jsonl")
+    checks["ctrl_refresh_grid"] = {r["step"] for r in rows if r["refresh"]} == ctrl_spec.refresh_steps()
+    checks["ctrl_moves_on_ramp_only"] = any(r["delta_norm"] > 0 for r in rows) and all(
+        r["delta_norm"] == 0 for r in rows if not r["delta_lambda"]
+    )
+    units = results["ctrl"].get("control_units") or 0
+    checks["extra_matched"] = units > 0 and results["extra"].get("extra_units") == units
+    costs = {arm: fork_costs(smoke / arm) for arm in ("fast", "ctrl")}
+    arms = {}
+    for name, (base, start, stop) in CALIB_ARMS.items():
+        n = arm_counts(ForkSpec.load(CONFIGS / f"{base}.yaml"), start, stop)
+        c = costs["ctrl" if base == "ctrl" else "fast"]
+        arms[name] = {**n, "estimate_s": c["setup_s"] + n["steps"] * c["step_s"] + n["events"] * c["event_s"]
+                      + n["evals"] * c["eval_s"] + n["checkpoints"] * c["checkpoint_s"]}
+    r4_est = JOB_PRELUDE_S + r4["setup_s"] + R4_STEPS * r4["step_s"] + costs["fast"]["checkpoint_s"]
+    calib_est = JOB_PRELUDE_S + sum(a["estimate_s"] for a in arms.values())
+    jobs = {}
+    for job, est in (("r4", r4_est), ("calib", calib_est)):
+        wall = _walltime(est)
+        jobs[job] = {"estimate_s": est, "walltime_s": wall, "walltime": f"{wall // 3600:02d}:{wall % 3600 // 60:02d}:00",
+                     "within_budget": wall <= WALL_LIMIT_S[job]}
+    passed = all(checks.values()) and all(j["within_budget"] for j in jobs.values())
+    return {"passed": passed, "checks": checks, "units": {"ctrl": units, "extra": results["extra"].get("extra_units")},
+            "costs": {"r4": r4, **costs}, "arms": arms, "jobs": jobs}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -267,7 +399,8 @@ def main() -> None:
     c = sub.add_parser("choose")
     c.add_argument("stage", choices=["lr", "margin", "control"])
     sub.add_parser("freeze")
-    for p in (a, c, sub.choices["freeze"]):
+    sub.add_parser("smoke-check")
+    for p in (a, c, sub.choices["freeze"], sub.choices["smoke-check"]):
         p.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     if args.cmd == "arm":
@@ -275,6 +408,12 @@ def main() -> None:
         print(json.dumps({k: result.get(k) for k in ("status", "run_id", "final_eval")}, default=str))
     elif args.cmd == "choose":
         print(json.dumps(choose(args.stage, args.out), indent=1))
+    elif args.cmd == "smoke-check":
+        result = smoke_check(args.out)
+        (args.out / "smoke" / "smoke_check.json").write_text(json.dumps(result, indent=1, allow_nan=False))
+        print(json.dumps(result, indent=1))
+        if not result["passed"]:
+            raise SystemExit(1)
     else:
         print(json.dumps(freeze(args.out), indent=1))
 

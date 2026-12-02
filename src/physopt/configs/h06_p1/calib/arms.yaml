@@ -1,10 +1,11 @@
-# E-0020 (H-0036) H06-P1 dev calibration manifest. Design: DESIGN.md; run: BRIEF.md (stage order and commands).
-# Each arm is one attempt, run in the listed order on the local L4 (one process at a time). "config" names the
+# E-0020 (H-0036) H06-P1 dev calibration manifest, revision 2 (Miyabi GH200). Design: DESIGN.md; run: BRIEF.md.
+# Each arm is one attempt, run in the listed order on one GH200 node (PBS job r4, then job calib; one process at a
+# time; ops/h06_p1_calib_stages.sh). "config" names the
 # command; the fork arms' resolved configs are written by h06_p1_calib to OUT/configs/<arm>.yaml from the
 # recorded choices (arm_plan), so no value is typed by hand.
 experiment: E-0020
 hypothesis: H-0036
-platform: local L4
+platform: Miyabi GH200 (one node); smoke also on the local L4
 data: src/physopt/configs/data/v2.json
 arms:
   - {name: r4, seeds: [0], split: dev, minutes: 45,
@@ -21,6 +22,9 @@ arms:
   - {name: tune_c1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: {command: "h06_p1_calib arm tune_c1_a1", base: h06_p1/ctrl.yaml, lr: chosen, damping: 1.0, alpha: 1.0, cap: 0.3, resume: "fast_<lr>@1344", stop: 1830}}
   - {name: tune_cap1, seeds: [0], split: dev, minutes: 8, after: "choose control", when: "choices.control.needs_cap1",
      config: {command: "h06_p1_calib arm tune_cap1", base: h06_p1/ctrl.yaml, lr: chosen, damping: pick, alpha: pick, cap: 1.0, resume: "fast_<lr>@1344", stop: 1830}}
+trials:  # not evidence (rl run register --trial); smoke-check must pass on both before the r4 job
+  - {name: smoke_l4, where: local L4, stage: smoke, runs: "R4 100 steps; fast, ctrl, extra 96-step smoke forks (calib/smoke/*.yaml)"}
+  - {name: smoke_gh200, where: Miyabi, stage: smoke, job: "ops/miyabi_h06_p1_calib.pbs H06_STAGE=smoke", sizes: "r4 and calib walltimes (smoke_check.json jobs)"}
 stages:  # not runs: deterministic choices between arms, written to OUT/choices.json
   - {choose: lr, after: [fast_1e-4, fast_3e-4, fast_6e-4]}
   - {choose: margin, after: [slow, fastpert]}
@@ -30,4 +34,4 @@ stages:  # not runs: deterministic choices between arms, written to OUT/choices.
 metrics: [V_end at T (fast arms), V_end after the kick (fast vs fastpert), V_end at 2745 (slow), V_end at 1830 (tuning)]
 outputs: [OUT/choices.json, OUT/frozen.json, OUT/r4/*/checkpoints/step-006103]
 stop_when: "a stage fails: stop and report; do not rerun a finished stage (choices.json refuses a changed choice)"
-budget: {gpus: 1, wall_hours: 3.5, main_tokens: 370M, trials: 1 per arm, gpu_hours: "3.5 L4·h (local), 0 GH200·h"}
+budget: {gpus: 1, wall_hours: 3.0, main_tokens: 370M, trials: 1 per arm, gpu_hours: "≤2.5 GH200·h (smoke, r4 ≤1 h, calib ≤2 h, one retry margin); local L4 smoke only (~3 min)"}
