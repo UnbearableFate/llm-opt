@@ -149,12 +149,15 @@ The machine has an L4, so the CUDA cases ran (a skip below is a skip by design, 
 
 | selection | commit | collected | ran (passed) | skipped | deselected | failed | time |
 |---|---|---|---|---|---|---|---|
-| done check: `tests/methods/h02_refresh tests/optim` (`rl task test T-0045`, outcome **pass**) | 36e99b3 | 267 | 266 | 1 | 0 | 0 | 12 min 34 s |
+| done check: `tests/methods/h02_refresh tests/optim` (`rl task test T-0045`, outcome **pass**), after merging `main` | 735ad9c | 267 | 266 | 1 | 0 | 0 | 12 min 59 s |
+| the same selection before the merge | 36e99b3 | 267 | 266 | 1 | 0 | 0 | 12 min 34 s |
 | of which `tests/methods/h02_refresh` | 36e99b3 | 154 | 153 | 1 | 0 | 0 | |
 | of which `tests/optim` (pre-existing) | 36e99b3 | 113 | 113 | 0 | 0 | 0 | |
-| regression of the shared code the package touches: `tests/runtime tests/driver tests/p1_forks tests/p1_prefix tests/p1_probes` | b091323 (runtime/ and optim/ sources unchanged since; later commits touch only `methods/h02_refresh`) | 256 | 256 | 0 | 0 | 0 | 17 min |
+| regression of the shared code the package touches: `tests/runtime tests/driver tests/p1_forks tests/p1_prefix tests/p1_probes` (before the merge) | b091323 (runtime/ and optim/ sources unchanged until the merge) | 256 | 256 | 0 | 0 | 0 | 17 min |
+| extra check of the merge, CPU only (`CUDA_VISIBLE_DEVICES=` empty): `tests/methods/h02_refresh tests/optim tests/p1_h08 tests/p1_forks` | 735ad9c | 430 | 392 | 38 | 0 | 0 | 13 min 42 s |
 
-* The one skip: `tests/methods/h02_refresh/test_h02_equivalence.py:52` "FP64 parameters are covered on CPU (the L4 case is FP32, as in T-0005)" (the FP64-parameter equivalence case on CUDA).
+* The 38 skips of the CPU-only row are all CUDA cases ("no CUDA device" / "CUDA not available") of `h02_refresh`, `optim` and `p1_h08`, hidden on purpose; the CUDA cases of the first two ran in the done check above.
+* The one skip of the done check: `tests/methods/h02_refresh/test_h02_equivalence.py:52` "FP64 parameters are covered on CPU (the L4 case is FP32, as in T-0005)" (the FP64-parameter equivalence case on CUDA).
 * The first `rl task test` at b48d1dd **failed at collection** (3 errors): `from conftest import DEVICES` resolved to `tests/optim/conftest.py` when both directories run in one session. Fixed in 36e99b3 (`DEVICES` is in `h02_helpers.py`); the counts above are from the run after the fix.
 * Per file (`tests/methods/h02_refresh`): `test_h02_schedules.py` (schedule shapes, ages, windows, J seeds, validation), `test_h02_equivalence.py` (bitwise stock equivalence, blocks = independent stock optimizers, negative controls),
   `test_h02_blocks_events.py` (blocks, events, counters, report cadence, batching, failure semantics), `test_h02_blend_repair.py` (S hand computation, QR convergence on a fixed SPD factor, `qr_basis` holds `lam`),
