@@ -1,0 +1,19 @@
+experiment: E-0028
+hypothesis: H-0042
+arms:
+  - name: finite_window
+    split: holdout
+    seeds: [71]
+    config:
+      families: [weak, strong]
+      instances_per_family: 20
+      calibration_draws: 512
+      calibration_critical: 4.5
+      shape_limit: 0.8
+      label_repeats: 64
+      label_critical: 4.74
+      bootstrap_draws: 20000
+      bootstrap_confidence: 0.99375
+metrics: [completed_structures, calibrated_structures, shared_correct, independent_correct, shared_strengths_at_5pct, independent_strengths_at_5pct]
+allowed: []
+stop_when: Complete the fixed 40 structures once, or stop at 30 single-core wall minutes. Interrupted and invalid runs are partial. No outcome-based reseeding or replacement.

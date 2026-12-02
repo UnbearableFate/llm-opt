@@ -1,0 +1,15 @@
+{
+ "V_target": 2.3015277561238534,
+ "control": {
+  "alpha": 0.25,
+  "cap": 0.3,
+  "damping": 0.1,
+  "rank": 8,
+  "refresh_every": 32
+ },
+ "lr": 0.0006,
+ "lr_label": "6e-4",
+ "margin": 0.005,
+ "n_hat": 0.00047326353226084805,
+ "r4_checkpoint": "/work/xg24i002/x10041/llm-opt/runs/T-0052/calib/r4/20261202T121615-p1-prefix-r4-v2-c50a5d51-1ea6/checkpoints/step-006103"
+}

@@ -1,0 +1,17 @@
+# E-0016 rev 3 target-environment smoke prefix (RV-0069 F3): like smoke_prefix.yaml but runs 48 steps past the
+# smoke fork (101) with per-step logs and update norms, so the full arm's R1-log rule and the replay drift limits
+# are exercised for primary (24 steps) and extension (48 steps). Not evidence for anything.
+extends: ../p1_prefix/r1.yaml
+experiment:
+  tag: h07p1-smoke-prefix-full
+protocol:
+  target_main_tokens: 2441216  # 149 steps of 16 x 1,024 tokens
+  steps: 149
+  checkpoint_steps: [20, 101]
+  log_every: 1
+runtime:
+  track_update_norm: true
+resources:
+  max_main_tokens: 2441216
+  max_wall_hours: 1
+  max_gpu_hours: 0.2

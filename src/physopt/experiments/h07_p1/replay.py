@@ -35,7 +35,7 @@ from physopt.experiments.compare import compare_states
 from physopt.experiments.driver import SOURCE_FACTORIES, gpu_cards, runner_config, seed_rank
 from physopt.experiments.evidence import RunDir, new_run_id
 from physopt.experiments.h07_p1.config import ForkPoint, Gate1Config
-from physopt.experiments.h07_p1.drift import measure_drift
+from physopt.experiments.h07_p1.drift import check_drift, measure_drift
 from physopt.experiments.h07_p1.integrity import compare_with_r1_log
 from physopt.experiments.h07_p1.layout import Displacement, DisplacementTap, ParamLayout
 from physopt.experiments.h07_p1.linalg import basis_coefficients, norm64
@@ -126,7 +126,7 @@ def run_replay(
     fork_path = cfg.checkpoint(fork, fork.fork_step).resolve()
     early_manifest, fork_manifest = read_manifest(early_path), read_manifest(fork_path)
     spec = RunSpec.from_dict(early_manifest["runspec"])
-    if l4_fixed_bases is not None and not spec.runtime.track_update_norm:
+    if (l4_fixed_bases is not None or cfg.drift_limits) and not spec.runtime.track_update_norm:
         raise ValueError("cross-platform drift requires R1 to have tracked update norms")
     digest = spec.digest()
     if digest != early_manifest["runspec_digest"] or digest != fork_manifest["runspec_digest"]:
@@ -415,7 +415,7 @@ def _replay(
     compare["reference"] = str(fork_path)
     compare["replayed"] = str(state_path)
     platform_drift = {}
-    if l4_fixed_bases is not None:
+    if l4_fixed_bases is not None or cfg.drift_limits:
         started = time.perf_counter()
         platform_drift = measure_drift(
             fork_path=fork_path,
@@ -427,6 +427,10 @@ def _replay(
             device=device,
         )
         timers.add("platform_drift", time.perf_counter() - started)
+        if cfg.drift_limits:
+            platform_drift["limits_check"] = check_drift(
+                platform_drift, cfg.drift_limits, fork.name
+            )
     if not cfg.keep_replay_checkpoint:
         shutil.rmtree(state_path)
         compare["replayed"] = None

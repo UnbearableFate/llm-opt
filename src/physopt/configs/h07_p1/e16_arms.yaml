@@ -1,0 +1,76 @@
+# E-0016 manifest (rev 3, Miyabi GH200): H07-P1 gate 1 (H-0039). Pre-registered rule: research/work/T-0041/plan.md
+# § 2 and § 5 (sr/T-0041). Engine: physopt.experiments.h07_p1 (T-0044, Miyabi port T-0054). Run configuration:
+# src/physopt/configs/h07_p1/gate1.yaml (tests/h07_p1/test_e16_manifest.py pins both files to the plan).
+experiment: E-0016
+hypothesis: H-0039
+config: src/physopt/configs/h07_p1/gate1.yaml
+
+# R1 is the L4 run of T-0043 (04b620e, data v2), synced to Miyabi by T-0054 (sha256 of all 30 files checked).
+r1:
+  config: src/physopt/configs/p1_prefix/r1.yaml
+  data_manifest: src/physopt/configs/data/v2.json  # RQ-0004 option A (T-0049); dev split byte-identical to v1
+  run_dir: /work/xg24i002/x10041/llm-opt/runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834
+  local_run_dir: /home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834
+  commit: 04b620e6ecb2ebb2a87f9680701c1456d8447fe3
+  checkpoints: [2731, 3052, 5783, 6104, 8834, 9155]
+  l4_fixed_bases_50M: /work/xg24i002/x10041/llm-opt/runs/T-0047/l4-ref/50M  # from stopped L4 ATT-0374-1
+
+# Constraint 36adc0c: GPU jobs over 10 min run on Miyabi. Every arm of a comparison runs on GH200; branches start
+# from R1's saved fork checkpoints; the replay crosses platforms and is held to gate1.yaml drift_limits (a fork over
+# a limit stops before any arm: DriftLimitError). One PBS job per fork and tag through ops/miyabi_h07_gate1.pbs
+# (one GH200, one process, nvidia/25.9 + nv-hpcx/25.9, environment 0c24bf4b58d2-cu130 from uv.lock; submit from a
+# clean detached checkout of the sealed commit with ssh miyabi-g; walltime 6 min per primary or ext, 3 min analyze;
+# T-0054 measured ~4 min per primary fork). Outputs: /work/xg24i002/x10041/llm-opt/runs/T-0047/e16 (its t0054-*
+# subdirectories are T-0054's trials, not part of E-0016).
+platform: {resource: miyabi, gpu: GH200, nodes: 1, pbs: ops/miyabi_h07_gate1.pbs, queue: regular-g or debug-g}
+arms:
+  - name: fork_50M
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, fork: 50M, tag: primary, early_step: 2731, fork_step: 3052,
+             arms: [full, proj8, proj16, comp8, fresh8, fresh16], horizon: 128, eval_steps: [32, 64, 128]}
+  - name: fork_100M
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, fork: 100M, tag: primary, early_step: 5783, fork_step: 6104,
+             arms: [full, proj8, proj16, comp8, fresh8, fresh16], horizon: 128, eval_steps: [32, 64, 128]}
+  - name: fork_150M
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, fork: 150M, tag: primary, early_step: 8834, fork_step: 9155,
+             arms: [full, proj8, proj16, comp8, fresh8, fresh16], horizon: 128, eval_steps: [32, 64, 128]}
+  # Conditional, pre-registered (plan § 2): only for a fork whose analysis after its primary run reports
+  # needs_extension (Δ_base not identifiable at 128 steps).
+  - name: ext_<fork>
+    seeds: [0]
+    split: text.train (branches) / text.dev (evaluation)
+    config: {kind: run-fork, tag: ext, arms: [full, proj8, proj16], horizon: 512,
+             eval_steps: [32, 64, 128, 256, 512], when: needs_extension}
+  - name: analysis
+    seeds: [0]
+    split: text.dev
+    config: {kind: analyze, forks: [50M, 100M, 150M], cpu_only: true}
+
+order: [fork_50M, fork_100M, fork_150M, "ext_<fork> where needed", analysis]  # analysis also after each fork
+
+metrics:
+  gate: ["identifiable (paired bootstrap 2.5 % quantile of Δ_base > 0)", "R_r,c for proj8/proj16", G1_8, G1_16,
+         "gate1 outcome (pass | fail | undetermined)"]
+  descriptive: [R for comp8 / fresh8 / fresh16, V at 32/64/128, captured fractions, sketch-vs-exact angles,
+                window series x_n / u_n / s_n]
+  validity: [replay vs R1 fork checkpoint, replay and full arm vs R1 log, V_0 repeat, "per-sequence totals vs Runner.evaluate",
+             "grid pairing and equal clocks / backward passes / decay", "intended span residual <= 1e-5",
+             "extension V_0 equal to primary"]
+
+stop_when:
+  - "done: all forks have their primary run, every needs_extension fork its ext run, and analysis reports gate1.final"
+  - "a non-finite branch is a failed arm: keep and record it, finish the remaining arms; never rerun to hide it"
+  - "replay drift over gate1.yaml drift_limits (DriftLimitError, before any arm): stop that fork, block the task with replay.json's platform_drift; no rerun to get under the limit"
+  - "full arm vs R1's log outside check_full_arm (every branch step in R1's log, LR relative <= 1e-12, loss relative <= drift_limits.loss_rel; DriftLimitError after run.json is written): stop that fork and block the task with run.json's full_vs_r1_limits"
+  - "replay_drift original_state_rule (moments included, the plan's original wording) is recorded for every fork and reported, never stopping (amendment D-0052)"
+  - "another integrity check fails (grid pairing broken, unequal clocks / backward passes / decay across arms): stop that fork and block the task with the evidence; do not patch the engine in this task"
+  - "before the first evidence job: the smoke-full trial (H07_MODE=smoke-full) passes on GH200 at the sealed commit"
+  - "budget cap: 0.5 GH200·h in total including reruns and failed or withdrawn jobs; 0 L4 GPU"
+
+budget: {gpus: 1, platform: GH200, wall_hours_max: 2, main_tokens_max: 160000000, attempts_max: 10,
+         gh200_hours_max: 0.5, l4_hours: 0, disk_gb: 60}

@@ -62,6 +62,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--eval-steps", help="comma-separated branch steps to evaluate (default: the tag's)"
     )
     p.add_argument("--skip-replay", action="store_true", help="fail instead of replaying")
+    p.add_argument(
+        "--l4-fixed-bases", type=Path, help="L4 fixed bases for the replay's drift angles"
+    )
     p = sub.add_parser("analyze", help="gate analysis over the outputs under --out")
     common(p)
     p.add_argument("--forks", help="comma-separated fork names (default: all)")
@@ -104,6 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         horizon=args.horizon,
         eval_steps=_ints(args.eval_steps),
         skip_replay=args.skip_replay,
+        l4_fixed_bases=args.l4_fixed_bases,
     )
     print(json.dumps({"grid_ok": run["grid_ok"], "arms": run["arms"], "tag": run["tag"]}))
     return 0 if run["grid_ok"] else 1
