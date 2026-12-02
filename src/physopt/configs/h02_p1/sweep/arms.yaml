@@ -109,6 +109,6 @@ stop_when:
 budget:
   max_gpus: 1 per job, at most 4 jobs at once (project cap 8 GH200 at once)
   runs: smoke, prefix, 5 row jobs (25 forks) = 7 jobs (+ result-less reruns)
-  tokens: prefix 100.0M + 25 forks x 20.0M = about 600M (+ smoke 0.1M)
-  gpu_hours: PENDING from E-0017 timing (cap set before sealing)
-  walltime_per_job: PENDING from E-0017 timing (about 1.5x the estimate)
+  tokens: prefix 100.0M + 25 forks x 20.0M = about 600M (+ 70 smoke updates, 1,146,880 tokens)
+  gpu_hours: 7.0 GH200 h maximum including one result-less retry per job; C+D training estimate 1.246 h
+  walltime_per_job: smoke 20 min, prefix 18 min, row 25 min each; one permitted retry at 1.5x

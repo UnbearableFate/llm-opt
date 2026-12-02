@@ -13,7 +13,7 @@ data:
 optimizer:
   lr: 0.001                 # AdamW part, fixed (E-0017 ADAMW_LR)
   matrix:
-    lr: 0.003               # E-0017 choice (calib.choose_lr) -- PENDING: set from E-0017's summary before sealing
+    lr: 0.001               # E-0017 choice (calib.choose_lr, EV-0019)
 protocol:
   steps: 6104               # 100,007,936 tokens
   target_main_tokens: 100000000

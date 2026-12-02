@@ -22,12 +22,14 @@ something blocks, block the task and say what.
 
 1. `smoke` alone (walltime 20 min). It must end with status complete (the job exits 0 and prints
    `{"arm": "smoke", "status": "complete"}`). Otherwise stop and block with the log.
-2. `prefix` alone (walltime PENDING). It refuses to start without a complete `H02_OUT/smoke/result.json`. A failed
+2. `prefix` alone (walltime 18 min). It refuses to start without a complete `H02_OUT/smoke/result.json`. A failed
    prefix (status failed: an instability, fewer than 6104 updates, no checkpoint, non-finite dev NLL) stops the
    experiment: block with its result.json.
-3. The five row jobs `row_b0.8`, `row_b0.9`, `row_b0.95`, `row_b0.98`, `rep_b0.9` (walltime PENDING each; at most
+3. The five row jobs `row_b0.8`, `row_b0.9`, `row_b0.95`, `row_b0.98`, `rep_b0.9` (walltime 25 min each; at most
    4 at once, so the fifth goes in when one ends). Each runs five forks one after another from the prefix
    checkpoint.
+
+E-0017 estimates 10.49 min of training for the prefix and 12.86 min per row from measured step times. Requests allow for staging, checkpoint I/O and dev evaluations. The seven first requests total 163 min. Even with one 1.5× retry each, the maximum is under 7 GH200 h.
 
 Queues (Miyabi-G, 2026-12-02: small-g has a backlog of about 15 h; debug-g allows at most 30 min, short-g at most
 8 h; the queue is a submission choice, not part of the design). `smoke`: debug-g. `prefix` and the rows: debug-g if
