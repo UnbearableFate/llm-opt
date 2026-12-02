@@ -10,6 +10,7 @@
 - 评审轮次（用户 2026-11-29）：一轮评审仍最多两次；若一轮结束时仍有 medium 或 high 的问题未解决，作者修复后可对同一目标再开一轮新评审（`rl review request <target>`，不带 --recheck-of），新一轮同样最多两次，请求时在 --question 中注明前一轮编号与未解决的问题。最多只追加这一轮；之后仍未解决的问题留作标记，由验收方判断。
 - 插件问题记录（用户 2026-11-30，对所有角色生效）：运行中遇到与 smooth-research 插件（rl CLI、watcher、钩子、验收/合并流程、session 管理等）有关的问题，在 docs/bug-report/ 下新建一个 issue 文件（`NNN-<简短英文slug>.md`，编号顺延），写明：现象、复现/触发条件、相关记录 ID（T-x/RV-x/D-x 等）、影响、已采取的绕过办法。不修改插件本身；记录后照常继续工作。
 - 合并后清理 worktree（用户 2026-11-30，对科学家与协调者生效）：任务验收并合并（`rl task accept` 显示 merged）后，验收者清理该任务的 worktree：`git worktree remove /home/yu/workspace/llm-opt-worktrees/T-x`（不加 --force）；若因未提交/未跟踪文件被拒，先确认这些文件无需保留或已另存，再处理，并在给用户或科学家的说明中写明。保留分支 sr/T-x（记录引用它）。仍在进行或被退回的任务、被取消但未合并的任务不清理；hypothesis 任务的 worktree 在其所有子任务结束、该任务被接受后清理。
+- 临时目录（用户 2026-12-02，对所有角色生效）：本机 `/` 是多人共用的 393 GB 本地盘，不得把测试、评审、编译缓存的临时文件放在 `/tmp`。测试与评审的临时目录建在 `/home/yu/workspace/llm-opt-runs/tmp/` 下，并在 shell 与测试命令里设 `TMPDIR`、`TORCHINDUCTOR_CACHE_DIR` 指向它；`pytest` 用 `--basetemp` 或同一个 `TMPDIR`。插件暂存产生的只读 worktree 删除前先 `chmod -R u+w`。评审、任务或测试结束后，由建目录的一方删除自己的临时目录；检查点和运行输出仍按“重的运行放 llm-opt-runs”。
 
 ## Data and compute: what may be used, and for what
 
@@ -20,7 +21,7 @@
 - 分布式底座：原生 torch.distributed——Runner 自管梯度累积（按全局有效 token 数归一化）、DDP no_sync、scheduler/LR 时钟；DeviceMesh 组织数据并行；矩阵优化器按层 owner 更新整块矩阵后广播，不对矩阵分片；checkpoint 用 torch.distributed.checkpoint，复制状态与 rank 私有状态分开；跨 rank 决策由 rank 0 决定后广播。不使用 HF Accelerate、DeepSpeed、Megatron-LM；NeMo Automodel 只作参考（FSDP2/专家并行），引入为依赖需用户先批准。本机多 rank 语义测试用 gloo（CPU），NCCL 与性能在 Miyabi 多节点上验证。
 - 上游代码：Emerging-Optimizers v0.5.0（`78d0548380adb01fcb62455dff0586c5b7a4a32e`）、muon-moe-routing（`7c5c66a7bbb36efcd8f036b931fc2018c8cc1f7d`）；保留 MIT / Apache-2.0 归属。/home/yu/workspace/bb-muon 可作为参考实现（EO/MoE 适配、Miyabi PBS 脚本与预算台账），复用时注明来源。
 - 本机：1 × NVIDIA L4 24GB（x86_64，32 核，251GB 内存）。用途：编码、单元/契约测试、CPU P0、单卡 smoke 与恢复验收，以及 P1 级正式运行；L4 上的结果可计入结论（用户 2026-11-29 决定），L4 与 GH200 分别计时，配对比较须在同一平台内完成。
-- Miyabi-G：GH200（aarch64，每节点 1 张 GPU，PBS 调度，多卡即多节点）。用途：平台依赖锁与计时、DDP 配对验收、P1（可选）、P2 与 P3。已接入（用户 2026-12-01）：smooth-research.yaml 的 compute 资源 `miyabi`（pi-env-mcp 主机 miyabi-g、作业服务 miyabi-pbs，组 xg24i002，工作目录 /work/xg24i002/x10041/llm-opt），代码经 GitHub 私有仓库 UnbearableFate/llm-opt（code: git）暂存为只读 detached worktree。规则：新增代码先在本机测试（单元/契约/冒烟），通过后再上 Miyabi 测试；正式实验只用已封存的提交。
+- Miyabi-G：GH200（aarch64，每节点 1 张 GPU，PBS 调度，多卡即多节点）。用途：平台依赖锁与计时、DDP 配对验收、P1（可选）、P2 与 P3。已接入（用户 2026-12-01）：smooth-research.yaml 的 compute 资源 `miyabi`（pi-env-mcp 主机 miyabi-g、作业服务 miyabi-pbs，组 xg24i002，工作目录 /work/xg24i002/x10041/llm-opt），代码经 GitHub 私有仓库 UnbearableFate/llm-opt（code: git）暂存为只读 detached worktree。规则：新增代码先在本机测试（单元/契约/冒烟），通过后再上 Miyabi 测试；正式实验只用已封存的提交。不在 Miyabi 上做 CPU 测试（单元/契约/CPU 冒烟、CPU P0 都在本机做）；Miyabi 只跑涉及 GPU 的测试（平台依赖、CUDA/NCCL、GH200 冒烟与计时、DDP 配对验收）和正式实验（用户 2026-12-02）。
 - 所有 GPU 作业只从已记录的 commit 与解析后的配置启动；带 dirty diff 的开发试跑须标记，不能混入确认结果。
 
 ## Resource ceiling
