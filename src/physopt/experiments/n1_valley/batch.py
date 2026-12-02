@@ -228,9 +228,15 @@ def simulate(
 
 
 def branch_means(
-    instance: Instance, valley: Valley, seeds: list[Seed], shared: bool, *, third_only: bool = False
+    instance: Instance,
+    valley: Valley,
+    seeds: list[Seed],
+    shared: bool,
+    *,
+    third_only: bool = False,
+    antithetic: bool = False,
 ) -> tuple[Array, ...]:
-    """Collect per-repeat verification tail means, isolated from deployment."""
+    """Collect verification tails, averaging two full trajectories per antithetic seed."""
     n = instance.cell.steps
     draws = [
         batch_noise(instance, seed, (0, 0, n), shared)[2:]
@@ -238,10 +244,18 @@ def branch_means(
         else batch_noise(instance, seed, (n, n, 0), shared)[:2]
         for seed in seeds
     ]
-    return tuple(
-        _tail(_path(valley, np.stack(branch, axis=1), np.full(n, ETA)))
-        for branch in zip(*draws, strict=True)
-    )
+    rates = np.full(n, ETA)
+    means = []
+    for branch in zip(*draws, strict=True):
+        noise = np.stack(branch, axis=1)
+        if antithetic:
+            noise = np.concatenate((noise, -noise), axis=1)
+        tail = _tail(_path(valley, noise, rates))
+        if antithetic:
+            positive, negative = np.split(tail, 2)
+            tail = (positive + negative) / 2
+        means.append(tail)
+    return tuple(means)
 
 
 def coefficients(costs: dict) -> dict:
