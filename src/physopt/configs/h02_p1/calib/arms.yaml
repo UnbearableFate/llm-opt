@@ -1,0 +1,63 @@
+# E-0017 · H02-P1 calibration (H-0007, T-0038 plan stage B). Fixed before any number of these arms exists.
+# Driver: python -m physopt.experiments.h02_p1.calib {run-arm --arm A | next-arms | summarize} --out OUT
+# Platform: Miyabi-G, one GH200 per job (PBS: ops/miyabi_h02_p1.pbs). Data: v1 text train (20M tokens of the
+# 25M, under one epoch) and the full v1 text dev split (980 sequences, 1,003,520 predicted tokens).
+experiment: E-0017
+hypothesis: H-0007
+recipe: src/physopt/configs/h02_p1/gh200_dense42m_shampoo_refresh.yaml
+common:
+  model: dense_42m (41,689,600 params), FP32 params + BF16 autocast, deterministic, TF32 off in the optimizer
+  data: v1 text train, seq 1024, 16 sequences = 16,384 target tokens per update, microbatch 16 x 1
+  optimizer: shampoo_refresh F K=10, beta1 0.9, shampoo_beta 0.95, eps 1e-8, p_root_inv 4, spectral, block 1024, wd 0.1
+  adamw_part: lr 1e-3 (fixed, not screened), betas (0.9, 0.95), wd 0.1
+  clip: global 1.0
+  schedule: 2 % linear warmup of the 100M-token horizon (122 updates), then constant (min_lr_ratio 1.0)
+  seed: 0 (init and data order), schedule_seed 0
+arms:
+  - name: gpu_tests
+    what: CUDA cases of tests/methods/h02_refresh (pytest -k cuda) on the GH200; first job, gates the rest
+    seeds: []
+    split: none
+    pass: >
+      returncode 0, passed > 0, failed 0, errors 0; counts recorded (local L4 at f120492 - 18 of 176 selected,
+      17 passed, 1 skipped by design (FP64-on-CUDA case), 158 deselected)
+  - name: lr_<value>
+    what: from scratch, 1221 updates (20,004,864 tokens), matrix LR = value; dev NLL after 0, 305, 610, 916, 1221 updates
+    values: [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]   # the ladder; which ones run is the rule below
+    seeds: [0]
+    split: train (updates), dev (evaluation)
+    rule: >
+      Round 1: 3e-4, 3e-3, 3e-2. Then, repeatedly, the untested ladder neighbours of the LR with the lowest final dev
+      NLL (calib.next_lrs; `calib next-arms` prints them), until both neighbours of the best are tested or outside the
+      ladder. At most 8 runs. A run that fails by instability (non-finite loss, update or dev NLL, rejected step,
+      RefreshError or LinAlgError, also when wrapped in OptimizerStepError: calib.instability_cause) counts as tested
+      and is never best; it is kept and reported, not retried. Any other exception is a bug: it propagates, writes no
+      result and stops the experiment for a fix. A job that ends without a result.json (walltime kill, node or
+      scheduler failure, never started) is not a result: it is rerun once as a new attempt of the same run with 1.5x
+      the walltime; a second loss is reported and blocks the task.
+  - name: timing_<mode>
+    what: smoke.run_mode on the GH200 config, 20 untimed + 200 timed updates, timing and R_t on
+    modes: [F_K8, F_K64, every, qr_full_K16]
+    seeds: [0]
+    split: train
+metrics:
+  primary: final dev NLL (1221 updates) per LR arm
+  secondary: dev NLL at 305/610/916; train loss mean of the last 100 updates; max spike (loss minus median of the
+    previous 50); update RMS (before lr) per role group; R_t median at events; tokens/s, s/event, s/repair step,
+    peak memory per timing mode
+decision:
+  chosen_lr: >
+    The smallest LR whose final dev NLL is within 0.01 nats of the best finite one (calib.choose_lr). If the best is
+    not bracketed when the rule stops, or is at a ladder end (at_edge: 1e-4 or 1e-1), the choice is still made and
+    flagged.
+  costs: GH200 hours of stages C-F derived from the timing arms (calib.stage_costs), used to size the next experiments
+stop_when:
+  - gpu_tests fails -> stop all, fix locally, new design commit
+  - the LR rule returns no further arm
+budget:
+  max_gpus: 1 per job, at most 4 jobs at once
+  runs: 1 + at most 8 + 4 = 13 jobs (+ failed starts)
+  tokens: at most 8 x 20.0M + 4 x 3.6M = about 175M
+  gpu_hours: 1.5 (cap; estimate about 0.8)
+  walltime_per_job: first requests gpu_tests 15 min, lr 20 min, timing 10 min; after the first LR and timing jobs,
+    about 1.5x their measured wall time
