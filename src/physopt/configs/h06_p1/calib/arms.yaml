@@ -8,19 +8,19 @@ platform: local L4
 data: src/physopt/configs/data/v2.json
 arms:
   - {name: r4, seeds: [0], split: dev, minutes: 45,
-     config: "physopt run --config src/physopt/configs/p1_prefix/r4_v2.yaml --runs-root OUT/r4 --ledger OUT/r4/ledger.jsonl"}
-  - {name: fast_1e-4, seeds: [0], split: dev, minutes: 25, config: "h06_p1_calib arm fast_1e-4 (fast.yaml, lr 1e-4)"}
-  - {name: fast_3e-4, seeds: [0], split: dev, minutes: 25, config: "h06_p1_calib arm fast_3e-4 (fast.yaml, lr 3e-4)"}
-  - {name: fast_6e-4, seeds: [0], split: dev, minutes: 25, config: "h06_p1_calib arm fast_6e-4 (fast.yaml, lr 6e-4)"}
-  - {name: slow, seeds: [0], split: dev, minutes: 25, after: "choose lr", config: "h06_p1_calib arm slow (slow.yaml, chosen lr)"}
+     config: {command: "physopt run --config src/physopt/configs/p1_prefix/r4_v2.yaml --runs-root OUT/r4 --ledger OUT/r4/ledger.jsonl", runspec: p1_prefix/r4_v2.yaml}}
+  - {name: fast_1e-4, seeds: [0], split: dev, minutes: 25, config: {command: "h06_p1_calib arm fast_1e-4", base: h06_p1/fast.yaml, lr: 1.0e-4}}
+  - {name: fast_3e-4, seeds: [0], split: dev, minutes: 25, config: {command: "h06_p1_calib arm fast_3e-4", base: h06_p1/fast.yaml, lr: 3.0e-4}}
+  - {name: fast_6e-4, seeds: [0], split: dev, minutes: 25, config: {command: "h06_p1_calib arm fast_6e-4", base: h06_p1/fast.yaml, lr: 6.0e-4}}
+  - {name: slow, seeds: [0], split: dev, minutes: 25, after: "choose lr", config: {command: "h06_p1_calib arm slow", base: h06_p1/slow.yaml, lr: chosen}}
   - {name: fastpert, seeds: [0], split: dev, minutes: 15, after: "choose lr",
-     config: "h06_p1_calib arm fastpert (fast.yaml, chosen lr, branch at 1344, kick 1e-3 before 1374)"}
-  - {name: tune_c0.1_a0.25, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c0.1_a0.25 (ctrl.yaml)"}
-  - {name: tune_c0.1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c0.1_a1 (ctrl.yaml)"}
-  - {name: tune_c1_a0.25, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c1_a0.25 (ctrl.yaml)"}
-  - {name: tune_c1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: "h06_p1_calib arm tune_c1_a1 (ctrl.yaml)"}
+     config: {command: "h06_p1_calib arm fastpert", base: h06_p1/fast.yaml, lr: chosen, resume: "fast_<lr>@1344", kick: {before_step: 1374, rel: 1.0e-3, seed: 12345}}}
+  - {name: tune_c0.1_a0.25, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: {command: "h06_p1_calib arm tune_c0.1_a0.25", base: h06_p1/ctrl.yaml, lr: chosen, damping: 0.1, alpha: 0.25, cap: 0.3, resume: "fast_<lr>@1344", stop: 1830}}
+  - {name: tune_c0.1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: {command: "h06_p1_calib arm tune_c0.1_a1", base: h06_p1/ctrl.yaml, lr: chosen, damping: 0.1, alpha: 1.0, cap: 0.3, resume: "fast_<lr>@1344", stop: 1830}}
+  - {name: tune_c1_a0.25, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: {command: "h06_p1_calib arm tune_c1_a0.25", base: h06_p1/ctrl.yaml, lr: chosen, damping: 1.0, alpha: 0.25, cap: 0.3, resume: "fast_<lr>@1344", stop: 1830}}
+  - {name: tune_c1_a1, seeds: [0], split: dev, minutes: 8, after: "choose margin", config: {command: "h06_p1_calib arm tune_c1_a1", base: h06_p1/ctrl.yaml, lr: chosen, damping: 1.0, alpha: 1.0, cap: 0.3, resume: "fast_<lr>@1344", stop: 1830}}
   - {name: tune_cap1, seeds: [0], split: dev, minutes: 8, after: "choose control", when: "choices.control.needs_cap1",
-     config: "h06_p1_calib arm tune_cap1 (the pick with cap 1.0)"}
+     config: {command: "h06_p1_calib arm tune_cap1", base: h06_p1/ctrl.yaml, lr: chosen, damping: pick, alpha: pick, cap: 1.0, resume: "fast_<lr>@1344", stop: 1830}}
 stages:  # not runs: deterministic choices between arms, written to OUT/choices.json
   - {choose: lr, after: [fast_1e-4, fast_3e-4, fast_6e-4]}
   - {choose: margin, after: [slow, fastpert]}
