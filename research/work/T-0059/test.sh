@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -eu
+parent=/home/yu/workspace/llm-opt-runs/tmp
+mkdir -p "$parent"
+export TMPDIR
+TMPDIR=$(mktemp -d "$parent/T-0059-test.XXXXXXXX")
+trap 'rm -rf -- "$TMPDIR"' EXIT
+export TORCHINDUCTOR_CACHE_DIR="$TMPDIR/inductor"
+mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src PYTEST_ADDOPTS=
+/home/yu/workspace/llm-opt/.venv/bin/python -B -m pytest -q -ra -p no:cacheprovider tests/n1_scalar

@@ -1,0 +1,8 @@
+# R4 on data v2 (RQ-0004, user 2026-12-02): identical to r4.yaml except the data manifest. v2 keeps v1's sources,
+# rules, seed and held-out splits and raises text.train to 0.5B and code.train to 100M tokens, so R4 (50M per
+# domain) and one 50M H06-P1 fork (25M per domain) see no repeated training sequence. Used by H06-P1 only.
+extends: r4.yaml
+experiment:
+  tag: p1-prefix-r4-v2
+data:
+  manifest: src/physopt/configs/data/v2.json

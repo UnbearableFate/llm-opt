@@ -1,0 +1,53 @@
+{
+ "arm": "timing_every",
+ "artifacts": [
+  {
+   "digest": "blake2b:8af72293b13bb06891a1880d3c2cf618ed3be72f6195ea0d4a1e38df48617330",
+   "path": "research/work/T-0048/e0017/timing_every/result.json"
+  },
+  {
+   "digest": "blake2b:dc56a059471d90471a4d2e166159d13f79bc4bf7e20349e190bc7a1058f17266",
+   "path": "research/work/T-0048/e0017/timing_every/every/result.json"
+  },
+  {
+   "digest": "blake2b:2b436a2c616b96916f678f15d5e0cf8db8fb1c08b5594abbddbe0af28a9e75d9",
+   "path": "research/work/T-0048/e0017/timing_every/every/steps.jsonl"
+  }
+ ],
+ "commit": "2c5a77e1e16b96fb8590635ee2502c4af6b8bc37",
+ "config": {
+  "mode": "every"
+ },
+ "metrics": {
+  "all_finite": 1.0,
+  "cuda_peak_allocated_mb": 11851.205078125,
+  "event_steps": 200.0,
+  "repair_steps": 0.0,
+  "seconds_per_event": 0.1374244423675537,
+  "seconds_per_repair_step": 0.0,
+  "step_seconds_mean": 0.2419970298849512,
+  "tokens_per_second": 67703.31027529215
+ },
+ "run_config": {
+  "arm": "timing_every",
+  "batched_linalg": true,
+  "diagnostics": {
+   "r_t": true,
+   "timing": true,
+   "update_rms": false
+  },
+  "mode": "every",
+  "runspec": "src/physopt/configs/h02_p1/gh200_dense42m_shampoo_refresh.yaml",
+  "schedule": {
+   "K": 1,
+   "arm": "every",
+   "repair": "none"
+  },
+  "seed": 0,
+  "timed_steps": 200,
+  "untimed_steps": 20
+ },
+ "seed": 0,
+ "split": "train",
+ "status": "complete"
+}

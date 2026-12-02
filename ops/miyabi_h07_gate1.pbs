@@ -1,0 +1,138 @@
+#!/bin/bash
+# Single process on one Miyabi-G GH200. Submit from the staged commit, with SR_COMMIT set.
+# Select H07_MODE and set the measured walltime for that mode with qsub -l walltime=...
+#PBS -j oe
+#PBS -l select=1:mpiprocs=1
+set -euo pipefail
+
+cd -- "${PBS_O_WORKDIR:?}"
+export GIT_OPTIONAL_LOCKS=0
+commit="$(git rev-parse HEAD)"
+if [[ "$commit" != "${SR_COMMIT:?}" ]]; then
+    echo "Staged commit differs from the registered commit" >&2
+    exit 2
+fi
+status="$(git status --porcelain=v1 --untracked-files=all)"
+if [[ -n "$status" ]]; then
+    printf 'Staged worktree is dirty:\n%s\n' "$status" >&2
+    exit 2
+fi
+
+workspace=/work/xg24i002/x10041/llm-opt
+gate_root="$workspace/runs/T-0047/e16"
+r1="$workspace/runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834"
+l4_bases="$workspace/runs/T-0047/l4-ref/50M"
+mode="${H07_MODE:?set to run-fork, analyze, replay, smoke, or smoke-full}"
+case "$mode" in
+    run-fork|analyze) default_out="$gate_root" ;;
+    replay|smoke) default_out="$gate_root/t0054-$mode-${PBS_JOBID:?}" ;;
+    smoke-full) default_out="$gate_root/trial-$mode-${PBS_JOBID:?}" ;;
+    *) echo "Unknown H07_MODE: $mode" >&2; exit 2 ;;
+esac
+out="$(realpath -m -- "${H07_OUT:-$default_out}")"
+if [[ "$out" != "$gate_root" && "$out" != "$gate_root/"* ]]; then
+    echo "H07_OUT must be within $gate_root" >&2
+    exit 2
+fi
+if [[ "$mode" == replay || "$mode" == smoke || "$mode" == smoke-full ]]; then
+    if [[ "$out" == "$gate_root" || -e "$out" ]]; then
+        echo "A trial requires a new output directory under $gate_root" >&2
+        exit 2
+    fi
+fi
+ledger="$out/ledger.jsonl"
+
+if ! type module >/dev/null 2>&1; then
+    source /etc/profile.d/modules.sh
+fi
+module load nvidia/25.9 nv-hpcx/25.9
+env_name="$(git rev-parse --short=12 HEAD:uv.lock)-cu130"
+python="$workspace/envs/$env_name/bin/python"
+if [[ ! -x "$python" ]]; then
+    echo "Missing frozen environment: $python" >&2
+    exit 2
+fi
+export PYTHONPATH="$PWD/src:$PWD/vendor/muon-moe-routing/code"
+export PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+export CUBLAS_WORKSPACE_CONFIG=:4096:8 PYTORCH_ALLOC_CONF=expandable_segments:True
+# The data loader appends the manifest version (v2) to its root.
+export PHYSOPT_DATA_ROOT="$workspace/data/59c327ffc4cf"
+test -d "$PHYSOPT_DATA_ROOT/v2"
+
+job_dir="$out/pbs/${PBS_JOBID:?}"
+mkdir -p -- "$out/pbs"
+mkdir -- "$job_dir"
+{
+    printf 'pbs_job=%s\nmode=%s\ncommit=%s\nenvironment=%s\npython=%s\ndata_root=%s\n' \
+        "$PBS_JOBID" "$mode" "$commit" "$env_name" "$python" "$PHYSOPT_DATA_ROOT"
+    printf 'git_status_porcelain=%s\n' "$status"
+} > "$job_dir/provenance.txt"
+export TMPDIR="$job_dir/tmp" TORCHINDUCTOR_CACHE_DIR="$job_dir/tmp/inductor"
+mkdir -p -- "$TORCHINDUCTOR_CACHE_DIR"
+trap 'rm -rf -- "$TMPDIR"' EXIT
+
+gate=("$python" -m physopt.experiments.h07_p1)
+if [[ "$mode" != analyze ]]; then
+    nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv | tee "$job_dir/gpu.csv"
+fi
+
+case "$mode" in
+    run-fork)
+        tag="${H07_TAG:-primary}"
+        args=()
+        case "$tag" in
+            primary) ;;
+            ext) args+=(--skip-replay) ;;
+            *) echo "Unknown H07_TAG: $tag" >&2; exit 2 ;;
+        esac
+        if [[ "$tag" == primary && "${H07_FORK:?}" == 50M ]]; then
+            # E-0016 rev 3: the 50M replay's fixed bases are checked against the L4 bases
+            test -f "$l4_bases/fixed_r8.npy" && test -f "$l4_bases/fixed_r16.npy" || exit 2
+            args+=(--l4-fixed-bases "$l4_bases")
+        fi
+        "${gate[@]}" run-fork --fork "${H07_FORK:?}" --tag "$tag" --r1-run "$r1" \
+            --out "$out" --ledger "$ledger" --device cuda "${args[@]}"
+        ;;
+    analyze)
+        "${gate[@]}" analyze --out "$out"
+        ;;
+    replay)
+        test -f "$l4_bases/fixed_r8.npy" && test -f "$l4_bases/fixed_r16.npy" || exit 2
+        "${gate[@]}" replay --fork 50M --r1-run "$r1" --out "$out" --ledger "$ledger" \
+            --device cuda --l4-fixed-bases "$l4_bases"
+        ;;
+    smoke)
+        config=src/physopt/configs/h07_p1
+        "$python" -m physopt.cli run --config "$config/smoke_prefix.yaml" \
+            --runs-root "$out/prefix" --ledger "$ledger"
+        shopt -s nullglob
+        manifests=("$out"/prefix/*/manifest.json)
+        if (( ${#manifests[@]} != 1 )); then
+            echo "Expected exactly one smoke prefix manifest" >&2
+            exit 2
+        fi
+        smoke_args=(--config "$config/smoke_gate1.yaml" --out "$out" \
+                    --r1-run "${manifests[0]%/manifest.json}")
+        "${gate[@]}" run-fork --fork S --tag primary "${smoke_args[@]}" --ledger "$ledger" --device cuda
+        "${gate[@]}" analyze "${smoke_args[@]}"
+        ;;
+    smoke-full)
+        # E-0016 rev 3 target-environment smoke (RV-0069 F3): six primary arms, the extension and
+        # analysis through the drift limits, on a prefix that runs past its fork.
+        config=src/physopt/configs/h07_p1
+        "$python" -m physopt.cli run --config "$config/smoke_prefix_full.yaml" \
+            --runs-root "$out/prefix" --ledger "$ledger"
+        shopt -s nullglob
+        manifests=("$out"/prefix/*/manifest.json)
+        if (( ${#manifests[@]} != 1 )); then
+            echo "Expected exactly one smoke prefix manifest" >&2
+            exit 2
+        fi
+        smoke_args=(--config "$config/smoke_gate1_full.yaml" --out "$out" \
+                    --r1-run "${manifests[0]%/manifest.json}")
+        "${gate[@]}" run-fork --fork S --tag primary "${smoke_args[@]}" --ledger "$ledger" --device cuda
+        "${gate[@]}" run-fork --fork S --tag ext --skip-replay "${smoke_args[@]}" --ledger "$ledger" \
+            --device cuda
+        "${gate[@]}" analyze "${smoke_args[@]}"
+        ;;
+esac

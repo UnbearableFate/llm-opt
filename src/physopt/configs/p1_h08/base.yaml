@@ -1,0 +1,23 @@
+# H08-P1 base: Dense 42M on one CUDA card (L4: microbatch 8 x 2 accumulation), v1 text train (R5: v2), seq 1024,
+# 16 sequences = 16,384 target tokens per update, FP32 parameters + BF16 autocast, deterministic, warmup 5 %,
+# cosine to 10 %. Optimizer h08_rowcol with every selected matrix in full momentum and the shadow observer on.
+# Run from the repository root with CUBLAS_WORKSPACE_CONFIG=:4096:8 (see the T-0034 BRIEF for the entry):
+#   uv run --frozen physopt run --config src/physopt/configs/p1_h08/<config>.yaml --runs-root "$runs" \
+#       --ledger "$runs/ledger.jsonl"
+extends: [../e2_ready/base_adamw.yaml, ../e2_ready/data_text.yaml, ../e2_ready/shape_l4_dense42m.yaml, optim_h08_rowcol.yaml]
+experiment:
+  hypothesis: H-0031
+  stage: P1
+  matched_baseline: h08_rowcol_full
+  recipe: common_hypotheses
+  seed: 0
+runtime:
+  deterministic: true
+  track_update_norm: false
+  timing: true
+protocol:
+  track_domain_exposure: true
+  log_every: 10
+resources:
+  max_gpus: 1
+  max_trials: 1

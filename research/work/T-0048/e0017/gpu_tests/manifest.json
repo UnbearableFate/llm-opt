@@ -1,0 +1,38 @@
+{
+ "arm": "gpu_tests",
+ "artifacts": [
+  {
+   "path": "/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/result.json"
+  },
+  {
+   "path": "/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest.log"
+  }
+ ],
+ "commit": "531c52ae69e8000ba965c550d07b47d553181b42",
+ "config": {
+  "command": [
+   "/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/bin/python",
+   "-m",
+   "pytest",
+   "-q",
+   "-rs",
+   "-p",
+   "no:cacheprovider",
+   "--basetemp=/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest",
+   "tests/methods/h02_refresh",
+   "-k",
+   "cuda"
+  ]
+ },
+ "metrics": {
+  "deselected": 165.0,
+  "errors": 0.0,
+  "failed": 6.0,
+  "passed": 11.0,
+  "skipped": 1.0,
+  "xfailed": 0.0
+ },
+ "seed": 0,
+ "split": "dev",
+ "status": "failed"
+}

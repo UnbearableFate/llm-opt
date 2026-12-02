@@ -10,23 +10,23 @@
 version: 1
 models:
   coordinator:
-  - claude:claude-opus-5-5@medium
-  - codex:gpt-6-astra@high
-  scientist:
-  - claude:claude-opus-5-5@xhigh
-  - codex:gpt-6.2-astra@high
-  researcher:
-  - claude:claude-sonnet-5-5@xhigh
   - codex:gpt-6.2-sol@xhigh
-  reviewer:
+  - claude:claude-sonnet-5-5@high
+  scientist:
   - codex:gpt-6.2-astra@high
-  - claude:claude-opus-5-5@high
+  - claude:claude-opus-5-5@xhigh
+  researcher:
+  - codex:gpt-6.2-sol@xhigh
+  - claude:claude-sonnet-5-5@xhigh
+  reviewer:
+  - claude:claude-sonnet-5-5@xhigh
+  - codex:gpt-6.2-astra@high
   advisor:
   - codex:gpt-6-astra@max
   - claude:claude-fable-5-2@max
   tree:
+  - codex:gpt-6.2-astra@high
   - claude:claude-opus-5-5@high
-  - codex:gpt-6.2-astra@xhigh
 agents:
   args:
     claude:

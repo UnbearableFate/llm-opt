@@ -1,0 +1,51 @@
+# H02-P1 (H-0007): refresh-scheduled Shampoo on Dense 42M, data v1 text, seq 1024, 16 sequences (16,384
+# target tokens) per update. FP32 params + BF16 autocast, deterministic. AdamW (0.9, 0.95), wd 0.1 for the
+# non-matrix parameters, global clip 1.0. LR: 2 % linear warmup of the 100M-token prefix horizon (6,104
+# steps), then constant (min_lr_ratio 1.0) through the prefix and every fork: P1 is a mechanism scan in the
+# stable segment, no cooldown. PLACEHOLDERS (screened later, not tuned): matrix lr 0.01, AdamW lr 1e-3, and the
+# resources limits below.
+experiment:
+  hypothesis: H-0007
+  stage: P1
+  seed: 0
+  matched_baseline: shampoo_refresh-every-K1   # the K = 1 (refresh every step) reference fork of the same beta1
+  recipe: common_hypotheses
+optimizer:
+  lr: 0.001            # AdamW base LR (PLACEHOLDER) and the Runner's schedule reference
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.1
+  decay_rule: ndim_lt_2
+  warmup_fraction: 0.02
+  min_lr_ratio: 1.0    # constant after warmup
+  clip_policy: global
+  clip_norm: 1.0
+model:
+  name: dense_42m
+  precision: fp32_params_bf16_autocast
+data:
+  kind: fixed_tokens
+  domain: text
+  split: train
+  manifest: src/physopt/configs/data/v1.json  # relative to the repository root (launch from there)
+  sequence_length: 1024
+  global_batch_sequences: 16
+runtime:
+  backend: single
+  deterministic: true
+  nonfinite_policy: fail_run
+  accumulation_owner: runner
+  schedule_clock: committed_main_tokens
+  resume_mode: resume
+  track_update_norm: false   # the optimizer reports the update RMS per role group itself
+protocol:
+  steps: 6104                       # ceil(100M / 16,384): the 100M-token prefix
+  target_main_tokens: 100000000     # LR horizon
+  final_checkpoint: true
+  log_every: 10
+resources:                          # PLACEHOLDERS: the calibration experiment's manifest fixes them
+  max_gpus: 1
+  max_wall_hours: 6
+  max_gpu_hours: 6
+  max_main_tokens: 100007936        # 6,104 x 16,384
+  max_trials: 1
