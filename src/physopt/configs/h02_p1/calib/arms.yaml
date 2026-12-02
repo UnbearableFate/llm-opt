@@ -1,0 +1,116 @@
+# E-0017 · H02-P1 calibration (H-0007, T-0038 plan stage B). Fixed before any number of these arms exists.
+# Driver: python -m physopt.experiments.h02_p1.calib {run-arm --arm A | next-arms | summarize} --out OUT
+# Platform: Miyabi-G, one GH200 per job (PBS: ops/miyabi_h02_p1.pbs). Data: v1 text train (20M tokens of the
+# 25M, under one epoch) and the full v1 text dev split (980 sequences, 1,003,520 predicted tokens).
+experiment: E-0017
+hypothesis: H-0007
+recipe: src/physopt/configs/h02_p1/gh200_dense42m_shampoo_refresh.yaml
+common:
+  model: dense_42m (41,689,600 params), FP32 params + BF16 autocast, deterministic, TF32 off in the optimizer
+  data: v1 text train, seq 1024, 16 sequences = 16,384 target tokens per update, microbatch 16 x 1
+  optimizer: shampoo_refresh F K=10, beta1 0.9, shampoo_beta 0.95, eps 1e-8, p_root_inv 4, spectral, block 1024, wd 0.1
+  adamw_part: lr 1e-3 (fixed, not screened), betas (0.9, 0.95), wd 0.1
+  clip: global 1.0
+  schedule: 2 % linear warmup of the 100M-token horizon (122 updates), then constant (min_lr_ratio 1.0)
+  seed: 0 (init and data order), schedule_seed 0
+# Revision 3: concrete arm names (rl matches a run's arm name exactly; revision 2 had the templates lr_<value> and
+# timing_<mode>), and gpu_tests without a seeds key (it takes no seed). No code changed.
+# Revision 3, after review RV-0066: every arm declares the config its result manifest reports (calib.arm_identity: matrix_lr, mode; the
+# full run configuration is the manifest's run_config), the result manifests report the arm's split, and their
+# artifacts are repository paths under research/work/T-0048/e0017/<arm>/ with blake2b digests (the fetched copies).
+lr_ladder: [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]   # one arm per value; which ones run is lr_rule
+lr_rule: >
+    Round 1: 3e-4, 3e-3, 3e-2. Then, repeatedly, the untested ladder neighbours of the LR with the lowest final dev
+    NLL (calib.next_lrs; `calib next-arms` prints them), until both neighbours of the best are tested or outside the
+    ladder. At most 8 runs. A run that fails by instability (non-finite loss, update or dev NLL, rejected step,
+    RefreshError or LinAlgError, also when wrapped in OptimizerStepError: calib.instability_cause) counts as tested
+    and is never best; it is kept and reported, not retried. Any other exception is a bug: it propagates, writes no
+    result and stops the experiment for a fix. A job that ends without a result.json (walltime kill, node or
+    scheduler failure, never started) is not a result: it is rerun once as a new attempt of the same run with 1.5x
+    the walltime; a second loss is reported and blocks the task.
+arms:
+  - name: gpu_tests
+    what: CUDA cases of tests/methods/h02_refresh (pytest -k cuda) on the GH200; first job, gates the rest
+    split: none
+    pass: >
+      returncode 0, passed > 0, failed 0, errors 0; counts recorded (18 of 183 selected, 165 deselected; expected
+      17 passed, 1 skipped by design (FP64-on-CUDA case)). Revision 2: the job script uses the system GCC for
+      torch Inductor (revision 1 failed this gate on the GH200 with nvc++ from the nvidia module, ATT-0368-1), and
+      the S-blend test's tolerance includes the FP32 read-back resolution of its applied update. Passed at
+      revision 2 (d498c0f, ATT-0372-1: 17 passed, 1 skipped, 165 deselected); revision 3 changes no code.
+  - name: lr_1e-4
+    what: &lr_what from scratch, 1221 updates (20,004,864 tokens), matrix LR = the value in the arm name; dev NLL after 0, 305, 610, 916, 1221 updates; run only when lr_rule asks for it
+    seeds: [0]
+    config: {matrix_lr: 1.0e-4}
+    split: train (updates), dev (evaluation)
+  - name: lr_3e-4
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 3.0e-4}
+    split: train (updates), dev (evaluation)
+  - name: lr_1e-3
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 1.0e-3}
+    split: train (updates), dev (evaluation)
+  - name: lr_3e-3
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 3.0e-3}
+    split: train (updates), dev (evaluation)
+  - name: lr_1e-2
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 1.0e-2}
+    split: train (updates), dev (evaluation)
+  - name: lr_3e-2
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 3.0e-2}
+    split: train (updates), dev (evaluation)
+  - name: lr_1e-1
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 1.0e-1}
+    split: train (updates), dev (evaluation)
+  - name: timing_F_K8
+    what: &timing_what smoke.run_mode on the GH200 config, 20 untimed + 200 timed updates, timing and R_t on
+    seeds: [0]
+    config: {mode: F_K8}
+    split: train
+  - name: timing_F_K64
+    what: *timing_what
+    seeds: [0]
+    config: {mode: F_K64}
+    split: train
+  - name: timing_every
+    what: *timing_what
+    seeds: [0]
+    config: {mode: every}
+    split: train
+  - name: timing_qr_full_K16
+    what: *timing_what
+    seeds: [0]
+    config: {mode: qr_full_K16}
+    split: train
+metrics:
+  primary: final dev NLL (1221 updates) per LR arm
+  secondary: dev NLL at 305/610/916; train loss mean of the last 100 updates; max spike (loss minus median of the
+    previous 50); update RMS (before lr) per role group; R_t median at events; tokens/s, s/event, s/repair step,
+    peak memory per timing mode
+decision:
+  chosen_lr: >
+    The smallest LR whose final dev NLL is within 0.01 nats of the best finite one (calib.choose_lr). If the best is
+    not bracketed when the rule stops, or is at a ladder end (at_edge: 1e-4 or 1e-1), the choice is still made and
+    flagged.
+  costs: GH200 hours of stages C-F derived from the timing arms (calib.stage_costs), used to size the next experiments
+stop_when:
+  - gpu_tests fails -> stop all, fix locally, new design commit
+  - the LR rule returns no further arm
+budget:
+  max_gpus: 1 per job, at most 4 jobs at once
+  runs: 1 + at most 8 + 4 = 13 jobs (+ failed starts)
+  tokens: at most 8 x 20.0M + 4 x 3.6M = about 175M
+  gpu_hours: 1.5 (cap; estimate about 0.8)
+  walltime_per_job: first requests gpu_tests 15 min, lr 20 min, timing 10 min; after the first LR and timing jobs,
+    about 1.5x their measured wall time

@@ -1,0 +1,23 @@
+experiment: E-0029
+hypothesis: H-0042
+arms:
+  - name: weak
+    seeds: [72]
+    split: holdout
+    config: &base
+      family: weak
+      instances: 20
+      calibration_draws: 8192
+      blocks: 8192
+      max_paths: 32
+      critical: 4.5
+      shape_limit: 0.8
+      bias_tolerance: 0.01
+      bootstrap_draws: 20000
+  - {name: strong, seeds: [72], split: holdout, config: {<<: *base, family: strong}}
+  - {name: harmonic, seeds: [72], split: holdout, config: {<<: *base, family: harmonic}}
+  - {name: reversed, seeds: [72], split: holdout, config: {<<: *base, family: reversed}}
+  - {name: no_noise, seeds: [72], split: holdout, config: {<<: *base, family: no_noise}}
+metrics: [completed_instances, calibrated_instances, shared_expected, independent_expected, shared_insufficient, independent_insufficient]
+allowed: []
+stop_when: Each family runs its 20 prespecified structures once. Wall cap 105 minutes per nonzero family or 3 minutes for no_noise. Preserve completed instances and modes on interruption. No outcome-dependent extension.

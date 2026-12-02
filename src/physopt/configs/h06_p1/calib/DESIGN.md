@@ -1,4 +1,9 @@
-# E-0020 · H06-P1 dev calibration (H-0036)
+# E-0020 · H06-P1 dev calibration (H-0036) — revision 2: Miyabi GH200
+
+Revision 2 (constraint 36adc0c, 2026-12-02: the local L4 runs only tests and smokes; GPU runs over 10 minutes go
+to Miyabi). The stages, rules and code of revision 1 are unchanged; they now run on one Miyabi GH200 node as two
+PBS jobs (`r4`, then `calib`), after a smoke stage run locally and on GH200 (trials). Revision 1 never ran
+(its one local attempt was cancelled before any result).
 
 Scientist: scientist-H1.6.2.1 (T-0040). Execute task T-0052. Code: src/physopt/experiments/h06_p1_calib.py on the
 T-0046 driver src/physopt/experiments/h06_p1.py. Manifest arms.yaml; run instructions BRIEF.md; tests
@@ -15,7 +20,7 @@ Background: H06 doc § 3 (base LR in {1e-4, 3e-4, 6e-4}; control grid; 10M-token
 (V_target "fixed by an independent pilot"), H-0035/D-0028 (Krylov basis, r = 8, used-refresh accounting).
 Data v2 (RQ-0004): R4 + one fork use 75M of 500M text and 100M code train tokens; no sequence repeats.
 
-## Stages and rules (all on one local L4, sequentially; dev evaluations only)
+## Stages and rules (one Miyabi GH200 node, one process at a time; dev evaluations only)
 
 1. **R4.** `physopt run --config src/physopt/configs/p1_prefix/r4_v2.yaml` (T-0034 entry, data v2): 6103
    steps, 99.99M tokens, λ = 0.2, AdamW peak 3e-4, 5 % warmup, cosine to 10 %.
@@ -55,8 +60,20 @@ choices.json, frozen.json, configs/<arm>.yaml (resolved).
   three full forks.
 - **One noise sample.** n̂ is a single paired perturbation (max over 7 evaluations), doubled. It is a floor for
   "differences this small are noise", not a confidence interval; the verdict says so.
-- **Platform.** All calibration runs on the same L4 (selection is within platform). E-b's paired comparisons run
-  on GH200; LR, m and V_target are platform-independent loss values.
+- **Platform.** All calibration runs on GH200, as E-b's forks do, from the same R4: the choices, the noise floor
+  behind m and V_target come from the platform E-b compares on. Runs: `ops/miyabi_h06_p1_calib.pbs` with
+  `H06_STAGE=r4`, then `H06_STAGE=calib` (ops/h06_p1_calib_stages.sh lists the commands; one process per arm).
+- **Trials first** (not evidence): stage `smoke` locally on the L4 (~3 min) and as a GH200 job: a 100-step R4
+  (`--stop-after-steps`), then 96-step fast, ctrl and extra smoke forks from it (calib/smoke/*.yaml: the formal
+  arms with steps 96, K 8, evals every 48). `smoke_check` must pass: the R4 checkpoint at 100, all three forks
+  complete, ctrl refreshes exactly on its grid and moves the block only on ramp steps, extra runs ctrl's units.
+  On GH200 it also sizes the two jobs' walltimes: measured unit costs (setup, ordinary step, extra cost of an
+  event step, evaluation, checkpoint; R4 per-step time) times their counts in the formal jobs (`arm_counts`:
+  e.g. a full fork 3051 steps, 11 refresh-grid steps and 1 ramp-end step (each priced from its own smoke
+  steps), 12 evaluations, 2 checkpoints; a tuning branch 486, 11 + 1, 2, 1), × 1.5; over 1 h (r4), 2 h
+  (calib) or 2.25 h together stops the task. The L4 smoke gates on the functional checks only (its timings
+  are not GH200's). Before each submission the GH200 time already used (all attempts) plus the requested
+  walltimes must stay within 2.5 GH200·h.
 
 ## Limits
 

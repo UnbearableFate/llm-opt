@@ -35,6 +35,7 @@ from physopt.experiments.compare import compare_states
 from physopt.experiments.driver import SOURCE_FACTORIES, gpu_cards, runner_config, seed_rank
 from physopt.experiments.evidence import RunDir, new_run_id
 from physopt.experiments.h07_p1.config import ForkPoint, Gate1Config
+from physopt.experiments.h07_p1.drift import check_drift, measure_drift
 from physopt.experiments.h07_p1.integrity import compare_with_r1_log
 from physopt.experiments.h07_p1.layout import Displacement, DisplacementTap, ParamLayout
 from physopt.experiments.h07_p1.linalg import basis_coefficients, norm64
@@ -118,12 +119,15 @@ def run_replay(
     env: DistEnv,
     ledger: RunLedger | None = None,
     on_runner: Callable[[Runner], None] | None = None,
+    l4_fixed_bases: Path | None = None,
 ) -> dict[str, Any]:
     """Replay one fork's prefix and write everything under ``out_dir``; returns ``replay.json``."""
     early_path = cfg.checkpoint(fork, fork.early_step).resolve()
     fork_path = cfg.checkpoint(fork, fork.fork_step).resolve()
     early_manifest, fork_manifest = read_manifest(early_path), read_manifest(fork_path)
     spec = RunSpec.from_dict(early_manifest["runspec"])
+    if (l4_fixed_bases is not None or cfg.drift_limits) and not spec.runtime.track_update_norm:
+        raise ValueError("cross-platform drift requires R1 to have tracked update norms")
     digest = spec.digest()
     if digest != early_manifest["runspec_digest"] or digest != fork_manifest["runspec_digest"]:
         raise ValueError("the early and fork checkpoints do not share one RunSpec digest")
@@ -160,7 +164,17 @@ def run_replay(
     status, reason, info = "failed", "error", {}
     try:
         info = _replay(
-            cfg, fork, spec, env, evidence, early_path, fork_path, out_dir, provenance, on_runner
+            cfg,
+            fork,
+            spec,
+            env,
+            evidence,
+            early_path,
+            fork_path,
+            out_dir,
+            provenance,
+            on_runner,
+            l4_fixed_bases,
         )
         status, reason = "finished", "fork_reached"
     except BaseException as exc:
@@ -194,6 +208,7 @@ def _replay(
     out_dir: Path,
     provenance: dict[str, Any],
     on_runner: Callable[[Runner], None] | None,
+    l4_fixed_bases: Path | None,
 ) -> dict[str, Any]:
     device = env.device
     if device.type == "cuda":
@@ -291,6 +306,7 @@ def _replay(
                 "loss": result.loss,
                 "lr": eta,
                 "grad_norm": result.grad_norm,
+                "update_norm": result.update_norm,
             }
         )
         evidence.metric(
@@ -303,6 +319,7 @@ def _replay(
                 "lr": eta,
                 "grad_norm": result.grad_norm,
                 "clip_coef": result.clip_coef,
+                **({"update_norm": result.update_norm} if spec.runtime.track_update_norm else {}),
                 "d_norm": d_norm,
                 "wall_s": wall_step,
             }
@@ -397,6 +414,23 @@ def _replay(
     compare["ranks"] = report["ranks"]
     compare["reference"] = str(fork_path)
     compare["replayed"] = str(state_path)
+    platform_drift = {}
+    if l4_fixed_bases is not None or cfg.drift_limits:
+        started = time.perf_counter()
+        platform_drift = measure_drift(
+            fork_path=fork_path,
+            state_path=state_path,
+            rows=log_rows,
+            start_step=start_step,
+            fixed_files=files["fixed"],
+            l4_fixed_bases=l4_fixed_bases,
+            device=device,
+        )
+        timers.add("platform_drift", time.perf_counter() - started)
+        if cfg.drift_limits:
+            platform_drift["limits_check"] = check_drift(
+                platform_drift, cfg.drift_limits, fork.name
+            )
     if not cfg.keep_replay_checkpoint:
         shutil.rmtree(state_path)
         compare["replayed"] = None
@@ -428,6 +462,7 @@ def _replay(
         "window_series": {"path": str(series_path), "digest": file_digest(series_path)},
         "compare_fork": compare,
         "r1_log_check": compare_with_r1_log(early_path.parent.parent, log_rows),
+        **({"platform_drift": platform_drift} if platform_drift else {}),
         "sketch_stats": sketch_stats,
         "sketch_bytes": sketch_bytes,
         "timing": timers.summary(),

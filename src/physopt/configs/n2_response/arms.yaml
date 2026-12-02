@@ -1,0 +1,18 @@
+experiment: E-0024
+hypothesis: H-0050
+arms:
+  - name: dimension16
+    seeds: [5078100]
+    split: synthetic_confirmation
+    config: {dimension: 16, first_instance: 5078100, last_instance: 5078119, families: all_seven}
+  - name: dimension128
+    seeds: [5078100]
+    split: synthetic_confirmation
+    config: {dimension: 128, first_instance: 5078100, last_instance: 5078119, families: all_seven}
+  - name: analysis
+    seeds: [240050]
+    split: synthetic_confirmation
+    config: {requires: [dimension16, dimension128], bootstrap: 5000, resampling_unit: system_instance}
+metrics: [kernel_nrmse, relative_reduction, correct_instances, resolvable_instances, oracle_fraction_improvement, cpu_measurement]
+allowed: []
+stop_when: Run each dimension once, sequentially (20 min per dimension), then one analysis (5 min). Keep partial artifacts on failure. One infrastructure retry only, in a new attempt directory, and within 2 total CPU core hours. No seed substitutions. No GPU, real data, or training tokens.

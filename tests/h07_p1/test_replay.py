@@ -8,12 +8,13 @@ import numpy as np
 import torch
 from h07p1_helpers import BASIS_STEPS, EARLY, FORK, RANKS, WINDOW_STEPS, fresh_runner
 
+from physopt.experiments.evidence import read_jsonl
 from physopt.experiments.h07_p1.layout import Displacement, DisplacementTap, ParamLayout
 from physopt.experiments.h07_p1.linalg import basis_coefficients, orthonormal_error
 from physopt.experiments.h07_p1.replay import run_replay
 from physopt.experiments.h07_p1.sketch import RHO, WeightedSketch
 from physopt.experiments.h07_p1.store import load_basis
-from physopt.runtime.checkpoint import file_digest, read_manifest
+from physopt.runtime.checkpoint import file_digest, load_tensors, read_manifest
 
 
 def test_replay_reaches_the_saved_fork_state_bitwise(replayed):
@@ -128,8 +129,15 @@ def test_changing_data_after_the_basis_window_does_not_change_fixed_u(replayed, 
 
         runner.source.get = get
 
+    out = tmp_path / "perturbed"
     info = run_replay(
-        cfg, fork, tmp_path / "perturbed", env=tiny["env"], ledger=tiny["ledger"], on_runner=perturb
+        dataclasses.replace(cfg, keep_replay_checkpoint=True),
+        fork,
+        out,
+        env=tiny["env"],
+        ledger=tiny["ledger"],
+        on_runner=perturb,
+        l4_fixed_bases=replayed["replay_dir"] / "bases",
     )
     base = replayed["replay"]["bases"]["digests"]
     for r in RANKS:
@@ -141,7 +149,30 @@ def test_changing_data_after_the_basis_window_does_not_change_fixed_u(replayed, 
     series = np.load(tmp_path / "perturbed" / "window_series.npz")
     original = np.load(replayed["replay_dir"] / "window_series.npz")
     assert not np.array_equal(series["captured_r2"], original["captured_r2"])
-    json.loads((tmp_path / "perturbed" / "replay.json").read_text())
+    drift = json.loads((out / "replay.json").read_text())["platform_drift"]
+    assert set(drift["fixed_basis_angles"]) == {"2", "4"}
+    assert all(a["max_angle_deg"] < 0.05 for a in drift["fixed_basis_angles"].values())
+    ref = read_jsonl(tiny["r1_run"] / "metrics.jsonl")[EARLY:FORK]
+    actual = read_jsonl(out / "run" / "metrics.jsonl")
+    assert [s["step"] for s in drift["step_drift"]["steps"]] == list(range(EARLY + 1, FORK + 1))
+    for key in ("loss", "grad_norm", "update_norm"):
+        expected = [abs(a[key] - b[key]) / abs(b[key]) for a, b in zip(actual, ref, strict=True)]
+        assert expected == [s["relative"][key] for s in drift["step_drift"]["steps"]]
+        assert drift["step_drift"]["max_relative"][key] == max(expected)
+
+    state_path = info["compare_fork"]["replayed"]
+    ref_state, replay_state = load_tensors(tiny["fork"]), load_tensors(state_path)
+    for group in ("parameters", "exp_avg", "exp_avg_sq"):
+        keys = [
+            k
+            for k in ref_state
+            if k.startswith("model/" if group == "parameters" else "opt/")
+            and (group == "parameters" or k.endswith("/" + group))
+        ]
+        a = torch.cat([replay_state[k].double().flatten() for k in keys])
+        b = torch.cat([ref_state[k].double().flatten() for k in keys])
+        assert np.isclose(drift["fork_state"][group]["rel_l2"], (a - b).norm() / b.norm())
+        assert drift["fork_state"][group]["max_abs"] == float((a - b).abs().max())
 
 
 def test_optimizer_scale_statistics_are_log_rms_of_the_state(tiny):

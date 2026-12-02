@@ -1,0 +1,37 @@
+{
+ "arm": "gpu_tests",
+ "command": [
+  "/work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/bin/python",
+  "-m",
+  "pytest",
+  "-q",
+  "-rs",
+  "-p",
+  "no:cacheprovider",
+  "--basetemp=/work/xg24i002/x10041/llm-opt/runs/e0017-531c52ae69e8/gpu_tests/pytest",
+  "tests/methods/h02_refresh",
+  "-k",
+  "cuda"
+ ],
+ "commit": "531c52ae69e8000ba965c550d07b47d553181b42",
+ "counts": {
+  "deselected": 165,
+  "errors": 0,
+  "failed": 6,
+  "passed": 11,
+  "skipped": 1,
+  "xfailed": 0
+ },
+ "environment": {
+  "cuda": "13.0",
+  "cuda_available": true,
+  "gpu": "NVIDIA GH200 120GB",
+  "gpu_free_mb": 96496,
+  "gpu_total_mb": 97280,
+  "python": "3.13.13",
+  "torch": "2.12.1+cu130"
+ },
+ "returncode": 1,
+ "seconds": 34.56048347102478,
+ "status": "failed"
+}

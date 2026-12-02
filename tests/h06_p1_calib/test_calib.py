@@ -170,3 +170,114 @@ def test_choose_and_freeze_flow(tmp_path, cap_active, cap1_better):
     with pytest.raises(ValueError):  # a recorded choice cannot silently change
         _write(tmp_path / "fast_1e-4", {s: 2.0 for s in steps})
         C.choose("lr", tmp_path)
+
+
+# ---- revision 2: smoke check and walltime estimates ---------------------------------------------------------------
+def test_arm_counts_match_the_formal_schedule():
+    full = {"steps": 3051, "grid": 11, "ramp_end": 1, "evals": 12, "checkpoints": 2}
+    expected = {"fast_1e-4": full, "fast_3e-4": full, "fast_6e-4": full, "slow": {**full, "grid": 0, "ramp_end": 0},
+                "fastpert": {"steps": 1707, "grid": 11, "ramp_end": 1, "evals": 7, "checkpoints": 1},
+                **{n: {"steps": 486, "grid": 11, "ramp_end": 1, "evals": 2, "checkpoints": 1}
+                   for n in [*C.TUNE_GRID, "tune_cap1"]}}
+    for name, (base, start, stop) in C.CALIB_ARMS.items():
+        assert C.arm_counts(ForkSpec.load(C.CONFIGS / f"{base}.yaml"), start, stop) == expected[name], name
+    ctrl = ForkSpec.load(C.CONFIGS / "ctrl.yaml")
+    assert C.event_steps(ctrl) == ctrl.refresh_steps() | {max(C.RAMP) + 1}
+
+
+def test_smoke_configs_are_compressed_formal_arms():
+    for arm in C.SMOKE_ARMS:
+        smoke = ForkSpec.load(C.CONFIGS / "calib" / "smoke" / f"{arm}.yaml")
+        formal = ForkSpec.load(C.CONFIGS / f"{arm}.yaml")
+        assert smoke.smoke and smoke.steps == 96 and len(smoke.refresh_steps()) == 2
+        assert ForkSpec(**{**vars(smoke), "steps": formal.steps, "refresh_every": formal.refresh_every,
+                           "eval_every": formal.eval_every, "checkpoint_steps": formal.checkpoint_steps,
+                           "smoke": False}) == formal
+    script = (Path(__file__).resolve().parents[2] / "ops" / "h06_p1_calib_stages.sh").read_text()
+    assert f"--stop-after-steps {C.SMOKE_PREFIX_STEPS}" in script
+
+
+STEP, EVENT, END, EVAL, CKPT, SETUP = 0.2, 1.0, 0.25, 2.0, 0.5, 7.0
+
+
+def _smoke_fork(root: Path, arm: str, units: int = 24, moves: bool = True):
+    from dataclasses import asdict
+
+    spec = ForkSpec.load(C.CONFIGS / "calib" / "smoke" / f"{arm}.yaml")
+    grid, end = C.event_classes(spec)
+    root.mkdir(parents=True)
+    wall = SETUP + EVAL
+    evals = [{"step": 0, "V_end": 3.0, "wall_seconds": wall, "times_s": {"eval": EVAL}}]
+    rows = []
+    for t in range(1, spec.steps + 1):
+        times = {"main": STEP + (EVENT if t in grid else END if t in end else 0.0), "eval": 0.0, "checkpoint": 0.0}
+        wall += times["main"] + 0.0
+        if t in C.eval_cadence(spec):
+            times["eval"] = EVAL
+            wall += EVAL
+            evals.append({"step": t, "V_end": 3.0, "wall_seconds": wall, "times_s": {"eval": EVAL}})
+        if t in spec.checkpoint_steps:
+            times["checkpoint"] = CKPT
+            wall += CKPT
+        refresh = {"units": 12} if arm == "ctrl" and t in spec.refresh_steps() else None
+        rows.append({"step": t, "times_s": times, "wall_seconds": wall, "refresh": refresh,
+                     "delta_lambda": spec.delta(t), "delta_norm": 0.1 if (moves and spec.delta(t)) else 0.0})
+    result = {"status": "complete", "steps": spec.steps, "config": asdict(spec),
+              "control_units": units if arm == "ctrl" else 0, "extra_units": units if arm == "extra" else 0}
+    (root / "result.json").write_text(json.dumps(result))
+    (root / "eval.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evals))
+    (root / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def _smoke(out: Path, extra_units: int = 24):
+    run = out / "smoke" / "r4" / "20261202-r4"
+    (run / "checkpoints" / "step-000100").mkdir(parents=True)
+    rows = [{"step": s, "accepted": True, "wall_s": 5.0 + 0.1 * s} for s in range(10, 101, 10)]
+    (run / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    for arm in C.SMOKE_ARMS:
+        _smoke_fork(out / "smoke" / arm, arm, units=extra_units if arm == "extra" else 24)
+
+
+def test_smoke_check_recovers_unit_costs_and_sizes_the_jobs(tmp_path):
+    _smoke(tmp_path)
+    out = C.smoke_check(tmp_path)
+    assert out["passed"] and all(out["checks"].values()), out["checks"]
+    for arm in ("fast", "ctrl"):
+        c = out["costs"][arm]
+        assert c["step_s"] == pytest.approx(STEP) and c["grid_s"] == pytest.approx(EVENT)
+        assert c["ramp_end_s"] == pytest.approx(END)  # priced apart from the grid steps
+        assert (c["eval_s"], c["checkpoint_s"], c["setup_s"]) == (pytest.approx(EVAL), pytest.approx(CKPT), pytest.approx(SETUP))
+    assert out["costs"]["r4"]["step_s"] == pytest.approx(0.1) and out["costs"]["r4"]["setup_s"] == pytest.approx(5.0)
+    fast = SETUP + 3051 * STEP + 11 * EVENT + END + 12 * EVAL + 2 * CKPT
+    assert out["arms"]["fast_1e-4"]["estimate_s"] == pytest.approx(fast)
+    tune = SETUP + 486 * STEP + 11 * EVENT + END + 2 * EVAL + CKPT
+    assert out["arms"]["tune_c1_a1"]["estimate_s"] == pytest.approx(tune)
+    r4 = out["jobs"]["r4"]
+    assert r4["estimate_s"] == pytest.approx(C.JOB_PRELUDE_S + 5.0 + 6103 * 0.1 + CKPT)
+    assert r4["walltime_s"] % 300 == 0 and r4["walltime_s"] >= 1.5 * r4["estimate_s"] and r4["within_budget"]
+
+
+def test_smoke_check_fails_on_unmatched_extra_or_off_ramp_moves(tmp_path):
+    _smoke(tmp_path / "a", extra_units=23)
+    assert not C.smoke_check(tmp_path / "a")["checks"]["extra_matched"]
+    _smoke(tmp_path / "b")
+    rows = [json.loads(l) for l in (tmp_path / "b" / "smoke" / "ctrl" / "metrics.jsonl").read_text().splitlines()]
+    rows[0]["delta_norm"] = 0.1  # step 1: delta_lambda == 0
+    (tmp_path / "b" / "smoke" / "ctrl" / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    check = C.smoke_check(tmp_path / "b")
+    assert not check["passed"] and not check["checks"]["ctrl_moves_on_ramp_only"]
+
+
+def test_budget_gates_only_the_gh200_smoke(tmp_path, monkeypatch):
+    """RV-0067#F1/F3: L4 timings never fail the local smoke; on GH200 each job and both together are bounded."""
+    _smoke(tmp_path)
+    assert C.smoke_check(tmp_path, gate_budget=True)["passed"]
+    monkeypatch.setattr(C, "PLANNED_LIMIT_S", 600)  # r4 + calib exceed it, each within its own limit
+    local, gh200 = C.smoke_check(tmp_path), C.smoke_check(tmp_path, gate_budget=True)
+    assert local["passed"] and local["functional_passed"] and not local["budget_ok"]
+    assert not gh200["passed"] and gh200["functional_passed"] and all(j["within_budget"] for j in gh200["jobs"].values())
+    monkeypatch.setattr(C, "PLANNED_LIMIT_S", 10**6)
+    monkeypatch.setattr(C, "WALL_LIMIT_S", {"r4": 3600, "calib": 60})
+    assert not C.smoke_check(tmp_path, gate_budget=True)["passed"] and C.smoke_check(tmp_path)["passed"]
+    script = (Path(__file__).resolve().parents[2] / "ops" / "miyabi_h06_p1_calib.sh").read_text()
+    assert "export H06_GATE_BUDGET=1" in script
