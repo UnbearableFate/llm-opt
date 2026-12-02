@@ -1,0 +1,182 @@
+{
+ "choice": {
+  "at_edge": false,
+  "best": 0.001,
+  "best_nll": 4.253371890710325,
+  "bracketed": true,
+  "chosen": 0.001,
+  "complete": true,
+  "within_tie": [
+   0.001
+  ]
+ },
+ "commit": "2c5a77e1e16b96fb8590635ee2502c4af6b8bc37",
+ "gpu_tests": null,
+ "lr_screen": [
+  {
+   "dev": {
+    "0": 10.462333640273737,
+    "305": 5.491159618144133,
+    "610": 4.9420981465553755,
+    "916": 4.6923932523143534,
+    "1221": 4.523272740111059
+   },
+   "dev_nll_final": 4.523272740111059,
+   "events": 123,
+   "failure": null,
+   "lr": 0.0003,
+   "max_spike": {
+    "step": 1056,
+    "value": 0.3276228904724121
+   },
+   "status": "complete",
+   "train_loss_last100_mean": 4.456236510276795,
+   "update_rms_median": {
+    "attention": 0.1127060629242282,
+    "mlp": 0.16878024022548876
+   },
+   "wall_seconds": 144.05431631207466
+  },
+  {
+   "dev": {
+    "0": 10.462333640273737,
+    "305": 5.357966325720962,
+    "610": 4.8230321767378825,
+    "916": 4.437407088766292,
+    "1221": 4.253371890710325
+   },
+   "dev_nll_final": 4.253371890710325,
+   "events": 123,
+   "failure": null,
+   "lr": 0.001,
+   "max_spike": {
+    "step": 1056,
+    "value": 0.3050217628479004
+   },
+   "status": "complete",
+   "train_loss_last100_mean": 4.186285865306854,
+   "update_rms_median": {
+    "attention": 0.11654120525757754,
+    "mlp": 0.15408003041845153
+   },
+   "wall_seconds": 150.27212300896645
+  },
+  {
+   "dev": {
+    "0": 10.462333640273737,
+    "305": 5.364997081367337,
+    "610": 4.87475318714064,
+    "916": 4.490929356399848,
+    "1221": 4.322281740149673
+   },
+   "dev_nll_final": 4.322281740149673,
+   "events": 123,
+   "failure": null,
+   "lr": 0.003,
+   "max_spike": {
+    "step": 1056,
+    "value": 0.2916073799133301
+   },
+   "status": "complete",
+   "train_loss_last100_mean": 4.2605912446975704,
+   "update_rms_median": {
+    "attention": 0.1091987278736881,
+    "mlp": 0.11587393188381011
+   },
+   "wall_seconds": 151.62152603000868
+  },
+  {
+   "dev": {
+    "0": 10.462333640273737,
+    "305": 5.8475397148910835,
+    "610": 5.636552487587442,
+    "916": 5.448673906131667,
+    "1221": 5.324517627638214
+   },
+   "dev_nll_final": 5.324517627638214,
+   "events": 123,
+   "failure": null,
+   "lr": 0.01,
+   "max_spike": {
+    "step": 1086,
+    "value": 0.30605196952819824
+   },
+   "status": "complete",
+   "train_loss_last100_mean": 5.245253181457519,
+   "update_rms_median": {
+    "attention": 0.07979842911704807,
+    "mlp": 0.055679018615955825
+   },
+   "wall_seconds": 145.763367646985
+  },
+  {
+   "dev": {
+    "0": 10.462333640273737,
+    "305": 6.40805924668604,
+    "610": 6.255501447405134,
+    "916": 6.1844949839066485,
+    "1221": 6.170586656064403
+   },
+   "dev_nll_final": 6.170586656064403,
+   "events": 123,
+   "failure": null,
+   "lr": 0.03,
+   "max_spike": {
+    "step": 1086,
+    "value": 0.3905482292175293
+   },
+   "status": "complete",
+   "train_loss_last100_mean": 6.098072228431701,
+   "update_rms_median": {
+    "attention": 0.04321269099916455,
+    "mlp": 0.023515023445389003
+   },
+   "wall_seconds": 147.75667656498263
+  }
+ ],
+ "next_lrs": [],
+ "stage_costs": {
+  "base_step_s": 0.08936268703739234,
+  "every_step_s": 0.2419970298849512,
+  "gpu_hours": {
+   "C_prefix": 0.17485131511912416,
+   "D_sweep": 1.0712566572969453,
+   "E_bands": 4.7229795014396725,
+   "F_seeds": 0.998893258006106,
+   "total": 6.967980731861848
+  },
+  "note": "compute only; evaluation, start-up and queue overheads not included",
+  "qr_step_s": 0.45410199199512136,
+  "seconds_per_event": 0.13760631184895833
+ },
+ "timing": {
+  "F_K64": {
+   "cuda_peak_allocated_mb": 11851.205078125,
+   "seconds_per_event": 0.13413122049967446,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.0914267817151267,
+   "tokens_per_second": 179203.5079070189
+  },
+  "F_K8": {
+   "cuda_peak_allocated_mb": 11851.205078125,
+   "seconds_per_event": 0.1410814031982422,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.11262794097478036,
+   "tokens_per_second": 145470.11921019407
+  },
+  "every": {
+   "cuda_peak_allocated_mb": 11851.205078125,
+   "seconds_per_event": 0.1374244423675537,
+   "seconds_per_repair_step": null,
+   "step_seconds_mean": 0.2419970298849512,
+   "tokens_per_second": 67703.31027529215
+  },
+  "qr_full_K16": {
+   "cuda_peak_allocated_mb": 11852.205078125,
+   "seconds_per_event": 0.13962854131062827,
+   "seconds_per_repair_step": 0.37541138360855414,
+   "step_seconds_mean": 0.45410199199512136,
+   "tokens_per_second": 36080.000283672
+  }
+ }
+}

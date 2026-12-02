@@ -1,6 +1,6 @@
-# T-0048 · E-0017@2 report (H02-P1 calibration on Miyabi GH200)
+# T-0048 · E-0017@3 report (H02-P1 calibration on Miyabi GH200)
 
-Status: in progress. Section 1 is written before any LR or timing arm, as the brief requires. The rest follows at the end.
+Calibration complete. The revision 2 GPU gate and revision 3 calibration ran on Miyabi GH200.
 
 ## 1. Gate: gpu_tests at revision 2 (ATT-0372-1, RUN-0372)
 
@@ -66,3 +66,38 @@ and returned `lr_1e-3 lr_1e-2`. Both were submitted with the seed, configuration
 |---|---|---|---|---:|
 | `lr_1e-3` | 4364402.opbs | ATT-0394-1 | debug-g | 00:04:06 |
 | `lr_1e-2` | 4364409.opbs | ATT-0395-1 | debug-g | 00:04:06 |
+
+| Arm | PBS job | Queue wait | Wall time used | GPU·h | Result |
+|---|---|---:|---:|---:|---|
+| `timing_qr_full_K16` retry | 4364397.opbs | 00:01:01 | 00:02:04 | 0.03444 (U-0044) | RES-0369 |
+| `lr_1e-3` | 4364402.opbs | 00:00:56 | 00:02:49 | 0.04694 (U-0045) | RES-0370 |
+| `lr_1e-2` | 4364409.opbs | 00:01:15 | 00:02:46 | 0.04611 (U-0046) | RES-0371 |
+
+Total PBS usage was 00:22:26 (0.37389 GH200 GPU·h), including both GPU gate jobs and the failed QR timing attempt.
+The withdrawn preparation ATT-0375-1 had no PBS allocation. All nine completed revision 3 results were usable.
+The QR timeout was the only retry in revision 3.
+
+## 3. LR screen, timing and stage costs
+
+The tables and decision below are from the sealed driver's [summary](e0017/summary.md).
+The revision 2 GPU gate is documented in section 1. The final `calib next-arms` returned no further LR arm.
+
+| lr | status | dev NLL by step | final | train last100 | max spike | update RMS |
+|---|---|---|---|---|---|---|
+| 0.0003 | complete | 0: 10.4623, 305: 5.4912, 610: 4.9421, 916: 4.6924, 1221: 4.5233 | 4.523272740111059 | 4.456236510276795 | 0.3276228904724121 | attention 0.113, mlp 0.169 |
+| 0.001 | complete | 0: 10.4623, 305: 5.3580, 610: 4.8230, 916: 4.4374, 1221: 4.2534 | 4.253371890710325 | 4.186285865306854 | 0.3050217628479004 | attention 0.117, mlp 0.154 |
+| 0.003 | complete | 0: 10.4623, 305: 5.3650, 610: 4.8748, 916: 4.4909, 1221: 4.3223 | 4.322281740149673 | 4.2605912446975704 | 0.2916073799133301 | attention 0.109, mlp 0.116 |
+| 0.01 | complete | 0: 10.4623, 305: 5.8475, 610: 5.6366, 916: 5.4487, 1221: 5.3245 | 5.324517627638214 | 5.245253181457519 | 0.30605196952819824 | attention 0.0798, mlp 0.0557 |
+| 0.03 | complete | 0: 10.4623, 305: 6.4081, 610: 6.2555, 916: 6.1845, 1221: 6.1706 | 6.170586656064403 | 6.098072228431701 | 0.3905482292175293 | attention 0.0432, mlp 0.0235 |
+
+choice: {'chosen': 0.001, 'best': 0.001, 'best_nll': 4.253371890710325, 'bracketed': True, 'at_edge': False, 'complete': True, 'within_tie': [0.001]}
+next LR arms by the rule: []
+
+| mode | tokens/s | step s | s/event | s/repair step | peak MB |
+|---|---|---|---|---|---|
+| F_K8 | 145470 | 0.1126 | 0.1410814031982422 | None | 11851 |
+| F_K64 | 179204 | 0.0914 | 0.13413122049967446 | None | 11851 |
+| every | 67703 | 0.2420 | 0.1374244423675537 | None | 11851 |
+| qr_full_K16 | 36080 | 0.4541 | 0.13962854131062827 | 0.37541138360855414 | 11852 |
+
+stage costs (GH200 h): {"base_step_s": 0.08936268703739234, "seconds_per_event": 0.13760631184895833, "every_step_s": 0.2419970298849512, "qr_step_s": 0.45410199199512136, "gpu_hours": {"C_prefix": 0.17485131511912416, "D_sweep": 1.0712566572969453, "E_bands": 4.7229795014396725, "F_seeds": 0.998893258006106, "total": 6.967980731861848}, "note": "compute only; evaluation, start-up and queue overheads not included"}
