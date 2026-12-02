@@ -1,0 +1,74 @@
+{
+ "arm": "lr_3e-3",
+ "artifacts": [
+  {
+   "digest": "blake2b:4f4309795cb28b9a6094226f06ac9d005f8c3fe5a5c63888c8e775affa2bc569",
+   "path": "research/work/T-0048/e0017/lr_3e-3/result.json"
+  },
+  {
+   "digest": "blake2b:642f97d8296f5d8ac792127d4f880deb4b9ce253da0da68d4fbce9339100a843",
+   "path": "research/work/T-0048/e0017/lr_3e-3/steps.jsonl"
+  },
+  {
+   "digest": "blake2b:5c68ed7b41680eb26ac2bc6c1065bdeda6978e320f33544ff3a12efd45c1ab13",
+   "path": "research/work/T-0048/e0017/lr_3e-3/reports.jsonl"
+  }
+ ],
+ "commit": "2c5a77e1e16b96fb8590635ee2502c4af6b8bc37",
+ "config": {
+  "matrix_lr": 0.003
+ },
+ "metrics": {
+  "dev_nll_final": 4.322281740149673,
+  "failed": 0.0,
+  "max_spike": 0.2916073799133301,
+  "steps_done": 1221,
+  "tokens": 20004864,
+  "train_loss_last100_mean": 4.2605912446975704,
+  "wall_seconds": 151.62152603000868
+ },
+ "outcome": "complete",
+ "run_config": {
+  "adamw_lr": 0.001,
+  "arm": "lr_3e-3",
+  "dev_sequences": null,
+  "eval_at": [
+   0,
+   305,
+   610,
+   916,
+   1221
+  ],
+  "matrix": {
+   "K": 10,
+   "arm": "F",
+   "block_size": 1024,
+   "delta": null,
+   "eps": 1e-08,
+   "lr": 0.003,
+   "momentum": 0.9,
+   "p_root_inv": 4,
+   "q": 4,
+   "repair": "none",
+   "scale_mode": "spectral",
+   "schedule_seed": 0,
+   "shampoo_beta": 0.95,
+   "weight_decay": 0.1,
+   "window": 1024
+  },
+  "matrix_lr": 0.003,
+  "overrides": [
+   "optimizer.matrix.lr=0.003",
+   "optimizer.lr=0.001",
+   "protocol.steps=1221",
+   "protocol.final_checkpoint=false",
+   "experiment.seed=0"
+  ],
+  "runspec": "src/physopt/configs/h02_p1/gh200_dense42m_shampoo_refresh.yaml",
+  "runspec_digest": "992ebd1952e853c50f5122fea8b118fb",
+  "steps": 1221
+ },
+ "seed": 0,
+ "split": "train (updates), dev (evaluation)",
+ "status": "complete"
+}

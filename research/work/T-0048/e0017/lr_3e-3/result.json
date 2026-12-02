@@ -1,0 +1,129 @@
+{
+ "arm": "lr_3e-3",
+ "commit": "2c5a77e1e16b96fb8590635ee2502c4af6b8bc37",
+ "config": {
+  "adamw_lr": 0.001,
+  "arm": "lr_3e-3",
+  "dev_sequences": null,
+  "eval_at": [
+   0,
+   305,
+   610,
+   916,
+   1221
+  ],
+  "matrix": {
+   "K": 10,
+   "arm": "F",
+   "block_size": 1024,
+   "delta": null,
+   "eps": 1e-08,
+   "lr": 0.003,
+   "momentum": 0.9,
+   "p_root_inv": 4,
+   "q": 4,
+   "repair": "none",
+   "scale_mode": "spectral",
+   "schedule_seed": 0,
+   "shampoo_beta": 0.95,
+   "weight_decay": 0.1,
+   "window": 1024
+  },
+  "matrix_lr": 0.003,
+  "overrides": [
+   "optimizer.matrix.lr=0.003",
+   "optimizer.lr=0.001",
+   "protocol.steps=1221",
+   "protocol.final_checkpoint=false",
+   "experiment.seed=0"
+  ],
+  "runspec": "src/physopt/configs/h02_p1/gh200_dense42m_shampoo_refresh.yaml",
+  "runspec_digest": "992ebd1952e853c50f5122fea8b118fb",
+  "steps": 1221
+ },
+ "cuda_peak_allocated_mb": 11826.455078125,
+ "dev": [
+  {
+   "nll": 10.462333640273737,
+   "sequences": 980,
+   "step": 0,
+   "tokens": 1003520
+  },
+  {
+   "nll": 5.364997081367337,
+   "sequences": 980,
+   "step": 305,
+   "tokens": 1003520
+  },
+  {
+   "nll": 4.87475318714064,
+   "sequences": 980,
+   "step": 610,
+   "tokens": 1003520
+  },
+  {
+   "nll": 4.490929356399848,
+   "sequences": 980,
+   "step": 916,
+   "tokens": 1003520
+  },
+  {
+   "nll": 4.322281740149673,
+   "sequences": 980,
+   "step": 1221,
+   "tokens": 1003520
+  }
+ ],
+ "dev_nll_final": 4.322281740149673,
+ "dirty": false,
+ "environment": {
+  "cuda": "13.0",
+  "cuda_available": true,
+  "data": {
+   "base": "/work/xg24i002/x10041/llm-opt/data/4285c08cfa03/v1",
+   "files": [
+    "text/dev/group_idx",
+    "text/dev/groups",
+    "text/dev/offsets",
+    "text/dev/src_ordinal",
+    "text/dev/tokens",
+    "text/train/group_idx",
+    "text/train/groups",
+    "text/train/offsets",
+    "text/train/src_ordinal",
+    "text/train/tokens"
+   ],
+   "manifest_fingerprint": "4285c08cfa03f71d33a451cbe99a9847be44c2780b700da51f65c10b384dc70b"
+  },
+  "determinism": {
+   "allow_tf32": false,
+   "cublas_workspace_config": ":4096:8",
+   "cudnn_deterministic": true,
+   "deterministic_algorithms": true,
+   "float32_matmul_precision": "highest",
+   "requested": true
+  },
+  "device": "cuda:0",
+  "gpu": "NVIDIA GH200 120GB",
+  "gpu_free_mb": 96722,
+  "gpu_total_mb": 97280,
+  "python": "3.13.13",
+  "torch": "2.12.1+cu130"
+ },
+ "events": 123,
+ "failure": null,
+ "max_spike": {
+  "step": 1056,
+  "value": 0.2916073799133301
+ },
+ "r_t_median_over_events": 0.16096149314595828,
+ "status": "complete",
+ "steps_done": 1221,
+ "tokens": 20004864,
+ "train_loss_last100_mean": 4.2605912446975704,
+ "update_rms_median": {
+  "attention": 0.1091987278736881,
+  "mlp": 0.11587393188381011
+ },
+ "wall_seconds": 151.62152603000868
+}
