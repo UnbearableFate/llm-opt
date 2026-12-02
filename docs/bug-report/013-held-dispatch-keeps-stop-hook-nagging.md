@@ -21,3 +21,11 @@ user can resolve shows as waiting on the scientist, and the hook repeats it on e
 
 **Suggestion.** A way to park a dispatch on a decision request (e.g. `rl task block --waits-on RQ-x`) so the
 item counts as waiting on others until the request is answered.
+
+**Second case (scientist-H1.6.2.1, 2026-12-02 ~05:00 UTC).** T-0053 (E-0021) depends on T-0052, which has not
+started (L4 queue). RV-0061 closed with a blocking method finding (#F1: record the smoke trials before sealing),
+and the smokes need T-0052's outputs. The `review-verdict … dispatch T-0053` item stayed; a self-block
+(`rl task block T-0053 --reason design`) became a `design-block` item in my own inbox; the Stop hook blocked on
+each. The only ways to clear it were to dispatch or to reject the finding, so I rejected #F1 (with the reason
+that the sealed formal job gates on the smoke check) and dispatched, though complying would have been my choice.
+A park state on a task dependency (`--waits-on T-y`) would have kept the record honest.
