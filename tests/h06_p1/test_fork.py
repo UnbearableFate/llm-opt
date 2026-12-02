@@ -206,6 +206,22 @@ def test_refresh_and_extra_do_not_change_main_state(prefix, tmp_path):
     assert block_state["step"] == 4
 
 
+def test_extra_can_resume_after_the_same_control_reference_is_extended(prefix, tmp_path):
+    parent, _ = prefix
+    ctrl, extra = tmp_path / "ctrl", tmp_path / "extra"
+    checkpoint = "checkpoints/step-000011"
+    run_fork(config("ctrl"), parent, ctrl, stop=11)
+    run_fork(config("extra"), parent, extra, stop=11, control=ctrl)
+    reference = run_fork(config("ctrl"), parent, ctrl, resume=ctrl / checkpoint)
+    resumed = run_fork(config("extra"), parent, extra, resume=extra / checkpoint, control=ctrl)
+    assert resumed["sample_sequence_digest"] == reference["sample_sequence_digest"]
+    assert resumed["extra_units"] == reference["control_units"]
+    full = tmp_path / "straight"
+    run_fork(config("extra"), parent, full, control=ctrl)
+    final = "checkpoints/step-000024"
+    assert compare_states(extra / final, full / final)["identical"]
+
+
 def test_integral_interpolates_crossing_and_requires_consecutive_passes():
     evals = [{"wall_seconds": 2 * i, "V_end": loss} for i, loss in enumerate([3, 1, 3, 1, 1])]
     assert target_metrics(evals, 2) == (1.5, 8)

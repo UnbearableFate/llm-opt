@@ -112,7 +112,7 @@ def control_reference(root: Path, expected: dict, fork: ForkSpec, stop: int) -> 
     ctrl = ForkSpec(**meta["config"])
     if ctrl.arm != "ctrl" or replace(ctrl, arm=fork.arm, extra_rule=fork.extra_rule) != fork:
         raise ValueError("extra requires the corresponding ctrl configuration")
-    for key in ("seed", "parent_fingerprint", "data_fingerprint"):
+    for key in ("seed", "parent_fingerprint", "data_fingerprint", "platform", "lock_hash"):
         if meta[key] != expected[key]:
             raise ValueError(f"control reference has different {key}")
     rows = indexed_steps(read_jsonl(root / "metrics.jsonl"))
@@ -396,8 +396,6 @@ def _run(
         return prior_wall + time.perf_counter() - started
 
     try:
-        if env.device.type == "cuda":
-            torch.cuda.reset_peak_memory_stats(env.device)
         runner = make_runner(parent_spec, env)
         run.step_getter = lambda: runner.fork_step
         runner.event_sink = run.event
@@ -414,8 +412,13 @@ def _run(
         )
         evaluator = evaluator or make_evaluator(parent_spec)
 
+        def reset_peaks() -> None:
+            if env.device.type == "cuda":
+                torch.cuda.reset_peak_memory_stats(env.device)
+
         def evaluate(step: int, lam: float) -> None:
             timer = Timer(env.device)
+            reset_peaks()
             val_a, val_b = evaluator(runner)
             row = {
                 "step": step,
@@ -436,8 +439,10 @@ def _run(
             evaluate(0, fork.lam(1))
         for t in range(start_step + 1, stop + 1):
             timer = Timer(env.device)
+            reset_peaks()
             result = runner.train_step()
             train_seconds = timer.lap()
+            train_peaks = cuda_peaks(env.device)
             if not result.accepted or runner.fork_step != t or result.n_tokens != batch_tokens:
                 raise RuntimeError(f"main step {t} rejected or has an unexpected token count")
             if t % fork.eval_every == 0 or t == fork.steps:
@@ -451,7 +456,7 @@ def _run(
                 "grad_norm": result.grad_norm,
                 "clip_coefficient": result.clip_coef,
                 "wall_seconds": wall(),
-                "peaks": cuda_peaks(env.device),
+                "peaks": train_peaks,
                 "times_s": {
                     **method.times,
                     "main": max(0.0, train_seconds - sum(method.times.values())),
@@ -530,6 +535,8 @@ def summarize(roots: list[Path], target: float) -> dict:
         raise ValueError("V_target must be finite")
     rows = {}
     paired_digests = set()
+    reference_digest = None
+    control_digest = None
     for root in roots:
         result = read_json(root / "result.json")
         arm = result["arm"]
@@ -539,9 +546,25 @@ def summarize(roots: list[Path], target: float) -> dict:
         stream = digest([r["sample_ids_digest"] for r in steps.values()])
         if stream != result["sample_sequence_digest"] or len(steps) != result["steps"]:
             raise ValueError(f"step log and result disagree for {arm}")
-        paired_digests.add((result["seed"], result["parent_fingerprint"], stream))
         evals = read_jsonl(root / "eval.jsonl")
         spec = ForkSpec(**result["config"])
+        paired_digests.add(
+            (
+                stream,
+                result["seed"],
+                result["parent_fingerprint"],
+                result["platform"],
+                result["lock_hash"],
+                spec.lr,
+                spec.warmup_fraction,
+                spec.min_lr_ratio,
+                spec.eval_every,
+            )
+        )
+        if arm == "ctrl":
+            control_digest = control_cost_digest(steps, spec.steps)
+        elif arm == "extra":
+            reference_digest = result["control_reference"]["cost_digest"]
         cadence = sorted({0, spec.steps, *range(spec.eval_every, spec.steps, spec.eval_every)})
         if [row["step"] for row in evals] != cadence:
             raise ValueError(f"incomplete or mismatched evaluation cadence for {arm}")
@@ -566,11 +589,16 @@ def summarize(roots: list[Path], target: float) -> dict:
         }
     if set(rows) != set(ARMS) or len(paired_digests) != 1:
         raise ValueError(
-            "expected five arms with the identical ordered sample stream from one parent"
+            "expected five paired arms with identical sample streams and base schedules"
         )
+    if (
+        reference_digest != control_digest
+        or rows["extra"]["extra_units"] != rows["ctrl"]["control_units"]
+    ):
+        raise ValueError("extra was not matched to the selected control run")
     return {
         "V_target": target,
-        "sample_sequence_digest": next(iter(paired_digests))[2],
+        "sample_sequence_digest": next(iter(paired_digests))[0],
         "arms": {arm: rows[arm] for arm in ARMS},
     }
 
