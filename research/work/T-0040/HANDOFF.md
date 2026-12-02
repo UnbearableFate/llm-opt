@@ -1,5 +1,31 @@
 # T-0040 handoff (H-0036, H06-P1)
 
+## E-0020 accepted on 2026-12-02
+
+T-0052 merged at `7aefd00ad5da`. Its 32 semantic tests passed at the
+delivered commit. All 58 distinct local artifacts matched their imported
+digests. The paired fast/fastpert evaluations reproduce the frozen noise
+floor, 0.00047326353226084805. The three LR endpoints, four tuning endpoints
+and slow target reproduce the frozen choices. The paired sample, dev split
+and single seed define the scope of EV-0032. PBS charged 2,248 GH200 seconds.
+
+Keep the following in place for E-0021 and verification of EV-0032.
+
+- Miyabi `/work/xg24i002/x10041/llm-opt/runs/T-0052/calib/` contains the
+  authoritative freeze and the R4 checkpoint identified by its
+  `r4_checkpoint` field (step 6103), plus the original stage outputs.
+- Local `/home/yu/workspace/llm-opt-runs/T-0052/calib/` contains the local
+  step-100 smoke parent and imported artifacts. Retain original logs,
+  checkpoints and recorded outputs. The accepted branch `sr/T-0052` and
+  mainline contain the report, choices and freeze. The verified SHA-256 of
+  the freeze is `0043fb19a865727705862109dee57ca530ba5d966692521b7a7ea47184682716`.
+- The redundant checkout, its private environment and disposable test
+  caches can be removed. None of the recorded artifacts depend on them.
+
+The T-0053 researcher merged mainline at `0f677fef935e` and owns both
+revision-2 smoke trials (MSG-0289). The independent design review and
+redispatch follow the smoke results. H-0036 awaits the five-arm experiment.
+
 ## Resumed 2026-12-02
 
 The coordinator confirmed the user's resume instruction in MSG-0207. The
