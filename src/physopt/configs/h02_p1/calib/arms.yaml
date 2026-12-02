@@ -18,7 +18,8 @@ arms:
     what: CUDA cases of tests/methods/h02_refresh (pytest -k cuda) on the GH200; first job, gates the rest
     seeds: []
     split: none
-    pass: returncode 0, passed > 0, failed 0, errors 0; counts recorded (local L4 at f120492: 18 of 176 selected,
+    pass: >
+      returncode 0, passed > 0, failed 0, errors 0; counts recorded (local L4 at f120492 - 18 of 176 selected,
       17 passed, 1 skipped by design (FP64-on-CUDA case), 158 deselected)
   - name: lr_<value>
     what: from scratch, 1221 updates (20,004,864 tokens), matrix LR = value; dev NLL after 0, 305, 610, 916, 1221 updates
