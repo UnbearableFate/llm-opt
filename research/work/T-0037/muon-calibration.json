@@ -1,0 +1,46 @@
+{
+  "commit": "66b2d7919564781d22ea12f485b2d90237f027c6",
+  "limits": {
+    "loss_abs": 1e-06,
+    "parameter_max_abs": 1.516193151473999e-06,
+    "parameter_rel_l2": 1e-06
+  },
+  "observed": {
+    "repeat": {
+      "loss_abs": 2.384185791015625e-07,
+      "parameter_max_abs": 3.0174851417541504e-07,
+      "parameter_rel_l2": 7.274678899753075e-08
+    },
+    "reverse": {
+      "loss_abs": 0.0,
+      "parameter_max_abs": 3.7904828786849976e-07,
+      "parameter_rel_l2": 7.467457962702927e-08
+    }
+  },
+  "pair": "muon",
+  "profile": "miyabi",
+  "rule": {
+    "bounds": {
+      "loss_abs": [
+        1e-06,
+        0.001
+      ],
+      "parameter_max_abs": [
+        1e-06,
+        0.001
+      ],
+      "parameter_rel_l2": [
+        1e-06,
+        0.0001
+      ]
+    },
+    "multiplier": 4
+  },
+  "schema": 1,
+  "seed": 0,
+  "sources": {
+    "muon_w1": "blake2b:becd037ff2fee5a7a94da8bab27165c7a161e126477bac518f0d485f654b4435",
+    "muon_w1_repeat": "blake2b:4ca7c6eed6c9d3cc2f2d034b2d835918db86015842797358defcadc076813362",
+    "muon_w1_reverse": "blake2b:fbe441888235f5abb643ea62e99c45b0599863b46c84a19a22a444d49e23fe18"
+  }
+}
