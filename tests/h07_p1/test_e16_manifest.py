@@ -43,6 +43,13 @@ def test_gate1_config_is_the_preregistered_design():
     assert cfg.eval_at_fork_arms == ("full",) and cfg.check_runner_evaluate
     assert (cfg.bootstrap_resamples, cfg.bootstrap_seed) == (10_000, 0)
     assert cfg.retention_threshold == 0.9 and cfg.alpha == 0.05
+    # rev 3 (T-0041 plan section 5): cross-platform replay drift limits
+    assert cfg.drift_limits == {
+        "loss_rel": 0.01,
+        "param_rel_l2": 0.01,
+        "angle_max_deg": 10.0,
+        "angle_forks": ["50M"],
+    }
 
 
 def test_forks_are_r1_scheduled_checkpoints():
@@ -58,8 +65,14 @@ def test_manifest_matches_config():
     cfg = load_config(GATE1)
     assert man["experiment"] == "E-0016" and man["hypothesis"] == "H-0039"
     assert Path(man["config"]) == GATE1.relative_to(ROOT)
-    assert man["r1"]["checkpoints"] == sorted({s for f in cfg.forks for s in (f.early_step, f.fork_step)})
-    primary = [a for a in man["arms"] if a["config"]["kind"] == "run-fork" and a["config"]["tag"] == "primary"]
+    assert man["r1"]["checkpoints"] == sorted(
+        {s for f in cfg.forks for s in (f.early_step, f.fork_step)}
+    )
+    primary = [
+        a
+        for a in man["arms"]
+        if a["config"]["kind"] == "run-fork" and a["config"]["tag"] == "primary"
+    ]
     assert [a["config"]["fork"] for a in primary] == [f.name for f in cfg.forks]
     for a in primary:
         c = a["config"]
@@ -68,8 +81,10 @@ def test_manifest_matches_config():
     (ext,) = [a for a in man["arms"] if a["config"].get("tag") == "ext"]
     assert tuple(ext["config"]["arms"]) == cfg.extension.arms
     assert ext["config"]["horizon"] == cfg.extension.horizon
-    assert man["budget"]["gh200_hours"] == 0
     assert (ROOT / man["r1"]["data_manifest"]).is_file()
+    assert man["platform"]["gpu"] == "GH200" and (ROOT / man["platform"]["pbs"]).is_file()
+    assert man["budget"]["l4_hours"] == 0 and man["budget"]["gh200_hours_max"] == 0.5
+    assert man["r1"]["commit"].startswith("04b620e")
 
 
 def _ckpt(status, r8=None, r16=None):

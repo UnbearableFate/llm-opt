@@ -84,6 +84,11 @@ case "$mode" in
             ext) args+=(--skip-replay) ;;
             *) echo "Unknown H07_TAG: $tag" >&2; exit 2 ;;
         esac
+        if [[ "$tag" == primary && "${H07_FORK:?}" == 50M ]]; then
+            # E-0016 rev 3: the 50M replay's fixed bases are checked against the L4 bases
+            test -f "$l4_bases/fixed_r8.npy" && test -f "$l4_bases/fixed_r16.npy" || exit 2
+            args+=(--l4-fixed-bases "$l4_bases")
+        fi
         "${gate[@]}" run-fork --fork "${H07_FORK:?}" --tag "$tag" --r1-run "$r1" \
             --out "$out" --ledger "$ledger" --device cuda "${args[@]}"
         ;;

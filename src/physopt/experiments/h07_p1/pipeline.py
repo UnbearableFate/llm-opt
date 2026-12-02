@@ -34,6 +34,10 @@ from physopt.runtime.dist import DistEnv
 from physopt.runtime.runner import Runner
 
 
+class DriftLimitError(RuntimeError):
+    """The replay drifted from R1 beyond the pre-registered limits; no arm was run."""
+
+
 def tag_defaults(cfg: Gate1Config, tag: str) -> tuple[tuple[str, ...], int, tuple[int, ...]]:
     if tag == "primary":
         return tuple(a.name for a in cfg.arms), cfg.horizon, cfg.eval_steps
@@ -78,8 +82,12 @@ def run_fork(
     eval_steps: tuple[int, ...] | None = None,
     skip_replay: bool = False,
     on_runner: Any = None,
+    l4_fixed_bases: Path | None = None,
 ) -> dict[str, Any]:
-    """Replay (unless its record exists), run the arms, write ``<tag>/run.json``; returns it."""
+    """Replay (unless its record exists), run the arms, write ``<tag>/run.json``; returns it.
+
+    With ``cfg.drift_limits`` the replay's cross-platform drift must be within the limits, or
+    this raises ``DriftLimitError`` before any arm runs."""
     fork = cfg.fork_named(fork_name)
     root = Path(out_root) / fork.name
     replay_json = root / "replay" / "replay.json"
@@ -91,8 +99,18 @@ def run_fork(
         raise FileNotFoundError(f"{replay_json} is missing and --skip-replay was given")
     else:
         replay = run_replay_for(
-            cfg, fork_name, out_root, env=env, ledger=ledger, on_runner=on_runner
+            cfg,
+            fork_name,
+            out_root,
+            env=env,
+            ledger=ledger,
+            on_runner=on_runner,
+            l4_fixed_bases=l4_fixed_bases,
         )
+    if cfg.drift_limits:
+        check = (replay.get("platform_drift") or {}).get("limits_check")
+        if not check or not check["ok"]:
+            raise DriftLimitError(f"{fork.name}: replay drift outside the limits: {check}")
     if (root / tag / "run.json").exists():
         raise FileExistsError(f"{root / tag / 'run.json'} exists: tag {tag!r} already ran")
     defaults = tag_defaults(cfg, tag) if tag in ("primary", "ext") else (None, None, None)

@@ -1,22 +1,28 @@
-# E-0016 manifest: H07-P1 gate 1 (H-0039). Pre-registered rule: research/work/T-0041/plan.md § 2 (sr/T-0041).
-# Engine: physopt.experiments.h07_p1 (T-0044). Run configuration: src/physopt/configs/h07_p1/gate1.yaml (all values
-# below are read from it; tests/h07_p1/test_e16_manifest.py pins both files to the plan).
+# E-0016 manifest (rev 3, Miyabi GH200): H07-P1 gate 1 (H-0039). Pre-registered rule: research/work/T-0041/plan.md
+# § 2 and § 5 (sr/T-0041). Engine: physopt.experiments.h07_p1 (T-0044, Miyabi port T-0054). Run configuration:
+# src/physopt/configs/h07_p1/gate1.yaml (tests/h07_p1/test_e16_manifest.py pins both files to the plan).
 experiment: E-0016
 hypothesis: H-0039
 config: src/physopt/configs/h07_p1/gate1.yaml
 
-# R1 is produced once by scientist-H1.8.1 (T-0039; docs/plans/p1-shared-runs.md), not here. Its run directory
-# (checkpoints step-002731/003052/005783/006104/008834/009155, metrics log, RunSpec) and commit are given to the
-# researcher at dispatch and passed as --r1-run. The branches run on R1's platform (L4 per p1-shared-runs.md).
+# R1 is the L4 run of T-0043 (04b620e, data v2), synced to Miyabi by T-0054 (sha256 of all 30 files checked).
 r1:
-  config: src/physopt/configs/p1_prefix/r1.yaml   # re-pointed to data v2 on sr/T-0043 (04b620e), data layer only
+  config: src/physopt/configs/p1_prefix/r1.yaml
   data_manifest: src/physopt/configs/data/v2.json  # RQ-0004 option A (T-0049); dev split byte-identical to v1
-  run_dir: null        # from T-0043's delivery; its RunSpec must name data v2 and these checkpoint steps
+  run_dir: /work/xg24i002/x10041/llm-opt/runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834
+  local_run_dir: /home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834
+  commit: 04b620e6ecb2ebb2a87f9680701c1456d8447fe3
   checkpoints: [2731, 3052, 5783, 6104, 8834, 9155]
+  l4_fixed_bases_50M: /work/xg24i002/x10041/llm-opt/runs/T-0047/l4-ref/50M  # from stopped L4 ATT-0374-1
 
-# One rank, one GPU, deterministic: CUBLAS_WORKSPACE_CONFIG=:4096:8 OMP_NUM_THREADS=2
-# PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; PHYSOPT_DATA_ROOT set; outputs under
-# /home/yu/workspace/llm-opt-runs/T-0047/e16 (never /tmp). The L4 is shared: the coordinator schedules it.
+# Constraint 36adc0c: GPU jobs over 10 min run on Miyabi. Every arm of a comparison runs on GH200; branches start
+# from R1's saved fork checkpoints; the replay crosses platforms and is held to gate1.yaml drift_limits (a fork over
+# a limit stops before any arm: DriftLimitError). One PBS job per fork and tag through ops/miyabi_h07_gate1.pbs
+# (one GH200, one process, nvidia/25.9 + nv-hpcx/25.9, environment 0c24bf4b58d2-cu130 from uv.lock; submit from a
+# clean detached checkout of the sealed commit with ssh miyabi-g; walltime 6 min per primary or ext, 3 min analyze;
+# T-0054 measured ~4 min per primary fork). Outputs: /work/xg24i002/x10041/llm-opt/runs/T-0047/e16 (its t0054-*
+# subdirectories are T-0054's trials, not part of E-0016).
+platform: {resource: miyabi, gpu: GH200, nodes: 1, pbs: ops/miyabi_h07_gate1.pbs, queue: regular-g or debug-g}
 arms:
   - name: fork_50M
     seeds: [0]
@@ -59,8 +65,9 @@ metrics:
 stop_when:
   - "done: all forks have their primary run, every needs_extension fork its ext run, and analysis reports gate1.final"
   - "a non-finite branch is a failed arm: keep and record it, finish the remaining arms; never rerun to hide it"
-  - "an integrity check fails (replay differs from R1, full arm differs from R1's log, pairing broken): stop that fork and block the task with the evidence (rl task block); do not patch the engine in this task"
-  - "budget cap: 2.0 L4·h in total including reruns; 0 GH200·h"
+  - "replay drift over gate1.yaml drift_limits (DriftLimitError, before any arm): stop that fork, block the task with replay.json's platform_drift; no rerun to get under the limit"
+  - "another integrity check fails (full arm differs from R1's log beyond its recorded check, pairing broken): stop that fork and block the task with the evidence; do not patch the engine in this task"
+  - "budget cap: 0.5 GH200·h in total including reruns and failed or withdrawn jobs; 0 L4 GPU"
 
-budget: {gpus: 1, platform: L4, wall_hours_max: 3, main_tokens_max: 160000000, attempts_max: 8, l4_hours_max: 2.0,
-         gh200_hours: 0, disk_gb: 45}
+budget: {gpus: 1, platform: GH200, wall_hours_max: 2, main_tokens_max: 160000000, attempts_max: 10,
+         gh200_hours_max: 0.5, l4_hours: 0, disk_gb: 60}

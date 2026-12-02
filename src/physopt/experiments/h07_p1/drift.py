@@ -76,13 +76,14 @@ def measure_drift(
     rows: list[dict[str, Any]],
     start_step: int,
     fixed_files: dict[str, str],
-    l4_fixed_bases: Path,
+    l4_fixed_bases: Path | None,
     device: torch.device,
 ) -> dict[str, Any]:
+    """Step and fork-state drift against R1; principal angles only when L4 bases are given."""
     step_drift = _step_drift(fork_path.parent.parent, rows, start_step)
     state_drift = _state_drift(fork_path, state_path)
     angles = {}
-    for rank, path in fixed_files.items():
+    for rank, path in fixed_files.items() if l4_fixed_bases is not None else ():
         reference = load_basis(l4_fixed_bases / f"fixed_r{rank}.npy", device)
         replayed = load_basis(Path(path), device)
         if reference.shape != replayed.shape or replayed.shape[1] != int(rank):
@@ -90,8 +91,40 @@ def measure_drift(
         angles[rank] = principal_angles(reference, replayed)
         del reference, replayed
     return {
-        "reference_fixed_bases": str(l4_fixed_bases),
+        "reference_fixed_bases": None if l4_fixed_bases is None else str(l4_fixed_bases),
         "step_drift": step_drift,
         "fork_state": state_drift,
         "fixed_basis_angles": angles,
     }
+
+
+def check_drift(drift: dict[str, Any], limits: dict[str, Any], fork_name: str) -> dict[str, Any]:
+    """Pre-registered cross-platform drift limits (E-0016 rev 3, T-0041 plan section 5).
+
+    ``loss_rel``: max per-step relative loss difference against R1's log; ``param_rel_l2``:
+    relative L2 of the replayed fork parameters against R1's fork checkpoint (the AdamW moments
+    are reported, not limited: branches start from R1's saved fork state); ``angle_max_deg``:
+    max principal angle of every fixed basis against the L4 bases, required at ``angle_forks``.
+    """
+    checks = {
+        "loss_rel": {
+            "value": drift["step_drift"]["max_relative"]["loss"],
+            "limit": float(limits["loss_rel"]),
+        },
+        "param_rel_l2": {
+            "value": drift["fork_state"]["parameters"]["rel_l2"],
+            "limit": float(limits["param_rel_l2"]),
+        },
+    }
+    angles = drift.get("fixed_basis_angles") or {}
+    if fork_name in limits.get("angle_forks", ()):
+        if not angles:
+            checks["angle_max_deg"] = {"value": None, "limit": float(limits["angle_max_deg"])}
+        for rank, a in sorted(angles.items()):
+            checks[f"angle_max_deg_r{rank}"] = {
+                "value": a["max_angle_deg"],
+                "limit": float(limits["angle_max_deg"]),
+            }
+    for c in checks.values():
+        c["ok"] = c["value"] is not None and c["value"] <= c["limit"]
+    return {"ok": all(c["ok"] for c in checks.values()), "fork": fork_name, "checks": checks}
