@@ -1,0 +1,30 @@
+experiment: E-0025
+hypothesis: H-0046
+arms:
+  - name: shape_timing
+    split: dev
+    seeds: [67001]
+    config:
+      dimensions: [16, 128]
+      optimizers: [momentum, adam]
+      cell:
+        condition_number: 100.0
+        r2: 0.1
+        curvature_contrast: 0.4
+        gradient_scale: 1.0
+        residual_law: fixed-buffer-mean
+        buffers: 1
+        batches_per_buffer: 256
+        batch_size: 8
+        band_periods: [16, 128]
+        initial_displacement: 0.0
+        probe_displacement: 0.0
+        learning_rate: null
+        beta1: 0.9
+        beta2: 0.999
+        epsilon: 1.0e-8
+        predictor_replicates: 32
+        outcome_replicates: 32
+metrics: [phase_cpu_seconds, wall_seconds, paired_loss_gain_mc_se, half_sample_variance_disagreement, projected_core_hours]
+allowed: []
+stop_when: One run of four development cells, or the first error or 300 seconds of wall time, whichever is earliest. Retain completed outputs. No retries.
