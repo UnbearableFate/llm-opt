@@ -1,0 +1,10 @@
+..........s.......                                                       [100%]
+=============================== warnings summary ===============================
+../../envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/jit/_script.py:365: 14 warnings
+  /work/xg24i002/x10041/llm-opt/envs/0c24bf4b58d2-cu130/lib/python3.13/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/methods/h02_refresh/test_h02_equivalence.py:52: FP64 parameters are covered on CPU (the L4 case is FP32, as in T-0005)
+17 passed, 1 skipped, 165 deselected, 14 warnings in 50.25s
