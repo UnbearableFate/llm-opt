@@ -127,3 +127,25 @@ measured first at 50M by T-0054 against R1's log and checkpoint and against the 
 L4 attempt (ATT-0374-1, stopped in the 50M replay; no branch arm or evaluation ran): per-step loss relative
 difference ≤ 1e-2, fork-state relative L2 ≤ 1e-2, max principal angle ≤ 10° (r 8, 16). E-0016 rev 3 applies the
 first two at every fork and the angle check at 50M; a violation blocks the run.
+
+### 5a. Post-trial amendment of the state limit (D-0052, after RES-0359, before any evidence run; RV-0069)
+
+What the trial showed at 50M (T-0054, RES-0359, GH200 replay of R1's L4 trajectory): per-step loss ≤ 1.3e-4
+relative, parameters 0.0021 relative L2, fixed-basis angles to the L4 bases < 1° (r 8, 16), AdamW exp_avg
+0.0199 and exp_avg_sq 0.0061 relative L2. Under § 5's wording, "fork-state relative L2 ≤ 1e-2", read over the
+moments as T-0054's mandate measured them, 50M **fails** (exp_avg). This failure is kept on the record: every fork's
+replay.json carries `original_state_rule` (moments included), reported in the verdict and never hidden.
+
+Amendment: the limit binds the replayed fork **parameters**; the moments are reported. Reasons, none of which uses a
+gate outcome (no branch has run):
+- The replay's only outputs used downstream are the bases U (from d_n over the window) and the window series. The
+  replayed fork state, moments included, is discarded: every branch loads R1's own saved fork checkpoint.
+- The check that bears on what is used, the basis angle against the R1-bitwise L4 bases, passed by a factor > 10.
+- exp_avg is an EMA of gradients whose per-step relative difference reaches 5e-3 (grad norm, RES-0359), so its
+  relative drift is expected to exceed the parameters'; a moments limit would test the platform, not the basis.
+- Gate, threshold, metric, arms and horizons are unchanged.
+
+Also added before evidence (RV-0069 F2, F3): the full arm (R1's own continuation from the same state, batches and
+LR) must match R1's log at every branch step, LR to 1e-12 and loss to 1e-2 relative, else the fork stops after its
+records are written; and a GH200 smoke (`H07_MODE=smoke-full`: six primary arms, extension, analysis, through the
+limits) must pass at the sealed commit before the first evidence job.
