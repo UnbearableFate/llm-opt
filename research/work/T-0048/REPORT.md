@@ -52,3 +52,17 @@ after all round-1 LR results are available.
 | `lr_3e-3` | 4364289.opbs | 00:05:56 | 00:02:53 | 0.04806 (U-0040) | RES-0365 |
 | `timing_F_K64` | 4364294.opbs | 00:07:05 | 00:00:45 | 0.01250 (U-0039) | RES-0364 |
 | `timing_every` | 4364295.opbs | 00:08:22 | 00:01:16 | 0.02111 (U-0041) | RES-0366 |
+| `lr_3e-2` | 4364292.opbs | 00:12:41 | 00:02:50 | 0.04722 (U-0043) | RES-0368 |
+| `timing_qr_full_K16` | 4364372.opbs | 00:02:51 | 00:01:51 | 0.03083 (U-0042) | RES-0367 (PBS log only) |
+
+PBS killed the first QR timing attempt for exceeding its 00:01:18 request. The application wrote no
+result files. The brief's single retry for `RUN-0393` was submitted as 4364397.opbs (ATT-0393-2,
+`debug-g`, 00:01:57 requested).
+
+After all three round-1 LR results were imported, the frozen environment on Miyabi ran `calib next-arms`
+and returned `lr_1e-3 lr_1e-2`. Both were submitted with the seed, configuration and commit sealed for E-0017@3.
+
+| Arm | PBS job | Attempt | Queue | Wall time requested |
+|---|---|---|---|---:|
+| `lr_1e-3` | 4364402.opbs | ATT-0394-1 | debug-g | 00:04:06 |
+| `lr_1e-2` | 4364409.opbs | ATT-0395-1 | debug-g | 00:04:06 |
