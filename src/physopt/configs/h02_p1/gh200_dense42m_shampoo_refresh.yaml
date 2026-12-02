@@ -1,0 +1,4 @@
+# H02-P1 prefix recipe, GH200 shape (microbatch 16 x 1).
+extends: [base.yaml, optim_shampoo_refresh.yaml, shape_gh200_dense42m.yaml]
+experiment:
+  tag: h02-p1-gh200-dense42m-shampoo_refresh

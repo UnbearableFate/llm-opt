@@ -1,0 +1,19 @@
+# Screen: 3,052 updates (50,003,968 effective tokens, ~0.05B), the R5 schedule shape over its own horizon of
+# 50,000,000 tokens, shadows on. Checkpoints at multiples of 128 so a resume can start a refresh step. The LR is
+# the one of the LR check (lr_check_*.yaml) that the screen's owner picks; 3e-4 until then.
+extends: base.yaml
+experiment:
+  tag: p1-h08-screen
+  seed: 1
+optimizer:
+  matrix:
+    seed: 1
+protocol:
+  target_main_tokens: 50000000
+  steps: 3052
+  checkpoint_steps: [1536, 2560]
+resources:
+  max_main_tokens: 50000000
+  max_wall_hours: 3
+  max_gpu_hours: 3
+  max_trials: 3

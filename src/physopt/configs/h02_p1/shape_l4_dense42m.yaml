@@ -1,0 +1,4 @@
+# One L4 (23 GB, shared): microbatch 8 x 2 accumulation.
+runtime:
+  device: cuda
+  microbatch_size: 8

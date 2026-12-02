@@ -1,0 +1,16 @@
+steps: 3051
+lr: 3.0e-4
+warmup_fraction: 0.05
+min_lr_ratio: 0.1
+refresh_every: 32
+rank: 8
+damping: 0.1
+alpha: 1.0
+cap: 0.3
+ema_decay: 0.9
+residual_limit: 0.001
+block: model.layers.3.mlp.up_proj.weight
+probe_rows_per_domain: 2
+probe_microbatch_size: 2
+eval_every: 305
+checkpoint_steps: [1344, 3051]

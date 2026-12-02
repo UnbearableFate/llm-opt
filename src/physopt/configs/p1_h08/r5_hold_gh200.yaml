@@ -1,0 +1,6 @@
+# The held-out prefix on a GH200: the same global batch (16 x 1,024) in one microbatch of 16 (see r5_cal_gh200).
+extends: r5_hold.yaml
+experiment:
+  tag: p1-h08-r5-hold-gh200
+runtime:
+  microbatch_size: 16
