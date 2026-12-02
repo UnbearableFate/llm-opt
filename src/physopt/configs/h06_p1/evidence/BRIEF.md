@@ -39,10 +39,13 @@ E="uv run --frozen python -m physopt.experiments.h06_p1_evidence"; D="uv run --f
 $E configs --frozen $S/frozen.json --out-dir $S/configs
 for a in slow fast ctrl rand; do $D run --config $S/configs/smoke/$a.yaml --parent "$R4" --out $S/$a; done
 $D run --config $S/configs/smoke/extra.yaml --parent "$R4" --out $S/extra --match-control $S/ctrl
+$E smoke-check --runs $S              # writes $S/smoke_check.json; exit 1 = a check failed: stop and report
 ```
 
-Check: each result.json `complete` at step 96; ctrl and rand have 2 refreshes and some `delta_norm > 0`;
-extra's `extra_units` equal ctrl's `control_units`. Then remove `$S/*/checkpoints` (keep the logs).
+`smoke-check` verifies: all five arms `complete` at step 96 with the configs derived from this frozen.json; the
+driver summary accepts the pairing; ctrl and rand refreshed exactly on the smoke grid (2 refreshes) and moved
+the block only on ramp steps; extra's units equal ctrl's (> 0). Record the trial attempt with the outcome and
+the checks (`rl run record ... --outcome "smoke_check passed: ..."`). Then remove `$S/*/checkpoints`.
 
 ## 3. Stage on Miyabi
 
@@ -72,15 +75,18 @@ ssh miyabi-g "cd $SRC && qsub -q regular-g -W group_list=xg24i002 -l walltime=00
   ops/miyabi_h06_p1.pbs"
 ```
 
-Check as in § 2, plus `job.txt` (GH200, arm start/end times) and `data_verify.txt` (`ok`). From the five
-smoke arms compute the per-step training time s_arm (result.json: wall minus eval and checkpoint time, over 96)
-and the eval time e (one full dev evaluation). Formal estimate F = Σ_arm 3051·s_arm + 55·e + 10 checkpoints;
-formal walltime = 1.5·F rounded up to 5 min. If that exceeds 1 h, stop and report (budget).
+The job ends with `smoke-check` (as in § 2) and `estimate` on its own output; it exits non-zero if the check
+fails or the estimate is over budget. Read `$M/smoke_gh200/{smoke_check,estimate}.json`, `job.txt` (GH200, arm
+start/end) and `data_verify.txt` (`ok`), and record the trial attempt with both. `estimate` scales each smoke
+cost by its formal count: setup once per arm, ordinary steps × 3051, event steps (refresh or ramp end) × 12 on
+w = 0.1 arms, evaluations × 12, checkpoints × 2, plus the job prelude; `walltime` is 1.5 × that, rounded up to
+5 min. If `within_budget` is false (over 1 h), stop and report.
 
 ## 5. Formal job
 
-Register the five attempts, then submit as in § 4 with `H06_MODE=formal`, `H06_OUT=$M/formal`,
-`-l walltime=<from § 4>`. Do not poll in a tight loop: check `ssh miyabi-g qstat -x <job>` at intervals of
+Only after both smoke checks are recorded as passed: register the five attempts, then submit as in § 4 with
+`H06_MODE=formal`, `H06_OUT=$M/formal`, `H06_SMOKE=$M/smoke_gh200`, `-l walltime=<estimate.json walltime>`.
+The job re-runs the smoke check on `H06_SMOKE` against its frozen.json and stops before any arm if it fails. Do not poll in a tight loop: check `ssh miyabi-g qstat -x <job>` at intervals of
 about a tenth of the walltime. After it ends: `job.txt` lists five `end` lines; each `<arm>/result.json` has
 status `complete`; the job's exit status is 0.
 

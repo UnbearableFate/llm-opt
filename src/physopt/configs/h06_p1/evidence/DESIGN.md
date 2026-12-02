@@ -62,7 +62,7 @@ seconds, main-update seconds per step and evaluation seconds, read beside the eq
   so slow and ctrl run on the same GPU in the same job. Each arm is its own process; order puts extra after ctrl
   (it reads ctrl's records).
 - **Training clock includes the evaluations and the step-1344 checkpoint, not process setup**: every arm does
-  the same 10 later evaluations and checkpoint, so they add the same cost and control overhead is what differs.
+  the same 11 later evaluations and checkpoint, so they add the same cost and control overhead is what differs.
   Setup (model build, R4 load, step-0 evaluation) is excluded because slow runs first and may start colder
   (RV-0060#F1); the job also hashes all train/dev files before slow, which warms the page cache.
 - **R4 from the L4, forks on GH200**: the comparisons are among forks of one parent on one platform. The L4
@@ -70,9 +70,12 @@ seconds, main-update seconds per step and evaluation seconds, read beside the eq
   which is why m includes a measured noise floor and the comparisons are within this job.
 - **Test split only after a dev pass, once**: the method is frozen (frozen.json); a dev failure already decides,
   so the split stays closed for later work. The access is logged (`final_test_access` events).
-- **Trials before the formal job**: a local L4 smoke of the five smoke configs (96 steps, K 8; two refreshes on
-  the ramp) and a GH200 smoke job of the same, which also measures the per-arm time that sizes the formal
-  walltime. Neither is evidence.
+- **Trials before the formal job** (not evidence): a local L4 smoke of the five smoke configs (96 steps, K 8;
+  two refreshes on the ramp) and a GH200 smoke job of the same. `smoke_check` must pass on both (configs from
+  this frozen.json, the driver's pairing summary, refreshes exactly on the grid, block moved only on ramp steps,
+  extra units = ctrl units > 0); the formal job re-checks the GH200 smoke and refuses to start otherwise.
+  `walltime_estimate` sizes the formal walltime from the GH200 smoke by event counts (setup once per arm,
+  3051 steps, 12 event steps on w = 0.1 arms, 12 evaluations, 2 checkpoints), × 1.5; over 1 h stops the task.
 
 ## Limits
 

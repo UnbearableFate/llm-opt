@@ -165,6 +165,27 @@ def test_decide_margin_boundary_and_equal_time():
         E.decide(FINAL, 2.9, 0.01, {"ctrl": 3.0, "fast": 3.1, "extra": math.nan, "rand": 3.2})
 
 
+def test_formal_event_and_eval_counts():
+    """The walltime estimate's formal counts (RV-0061#F2): 11 ramp refreshes + the ramp end, 12 evaluations."""
+    ctrl = E.arm_spec("ctrl", FROZEN)
+    assert len(ctrl.refresh_steps()) == 11 and min(ctrl.refresh_steps()) == 1345
+    assert E.event_steps(ctrl) == ctrl.refresh_steps() | {1679}
+    assert E.event_steps(E.arm_spec("extra", FROZEN)) == E.event_steps(ctrl)
+    assert E.event_steps(E.arm_spec("slow", FROZEN)) == set()
+    assert E.eval_steps(ctrl) == [0, *range(305, 3051, 305), 3051] and len(E.eval_steps(ctrl)) == 12
+    smoke = E.arm_spec("ctrl", FROZEN, smoke=True)
+    assert len(smoke.refresh_steps()) == 2 and len(E.eval_steps(smoke)) == 3
+
+
+def test_prelude_from_job_txt(tmp_path):
+    assert E._prelude_seconds(tmp_path) == E.PRELUDE_S
+    (tmp_path / "job.txt").write_text(
+        "job 1.opbs host mg1 commit abc mode smoke start 2026-12-02T05:00:00Z\nNVIDIA GH200\n"
+        "arm slow start 2026-12-02T05:01:30Z\narm slow end 2026-12-02T05:03:00Z\n"
+    )
+    assert E._prelude_seconds(tmp_path) == 90.0
+
+
 # ---- final test split --------------------------------------------------------------------------------------------
 def test_final_test_split_redirects_only_inside_the_context(monkeypatch):
     calls = []
@@ -278,6 +299,30 @@ def test_end_to_end_on_tiny_runs(tiny, tmp_path, monkeypatch):
     ctrl = E.training_clock(read_jsonl(runs / "ctrl" / "eval.jsonl"))
     assert ctrl[0]["wall_seconds"] == 0
     assert out["ctrl_at_slow_wall"] == E.value_at_wall(ctrl, out["slow_wall"])
+    # trials: the smoke check passes on matched runs and the estimate reproduces each arm's wall time when
+    # the formal counts equal the run's (arm_spec is the tiny one here)
+    shutil.copy(frozen, runs / "frozen.json")
+    check = E.smoke_check(runs, frozen)
+    assert check["passed"] and check["units"]["ctrl"] == check["units"]["extra"] > 0, check
+    est = E.walltime_estimate(runs, frozen)
+    for arm in E.ARMS:
+        last = read_jsonl(runs / arm / "metrics.jsonl")[-1]
+        assert est["arms"][arm]["estimate_s"] == pytest.approx(last["wall_seconds"], rel=1e-9)
+    assert (
+        est["arms"]["ctrl"]["events"] == 3 and est["arms"]["slow"]["events"] == 0
+    )  # {9, 13} + ramp end
+    assert est["prelude_s"] == E.PRELUDE_S and est["within_budget"]
+    assert est["walltime_s"] % 300 == 0 and est["walltime_s"] >= 1.5 * est["estimate_s"]
+    bad = tmp_path / "bad"
+    shutil.copytree(runs, bad)
+    result = json.loads((bad / "extra" / "result.json").read_text())
+    (bad / "extra" / "result.json").write_text(
+        json.dumps({**result, "extra_units": 1 + result["extra_units"]})
+    )
+    check = E.smoke_check(bad, frozen)
+    assert not check["passed"] and not check["checks"]["extra_matched"]
+    with pytest.raises(ValueError):  # the smoke must come from the same frozen.json
+        E.smoke_check(runs, frozen_file(tmp_path / "bad", lr=1e-3))
     # a run with another configuration is refused
     monkeypatch.setattr(
         E, "arm_spec", lambda arm, frozen, smoke=False: replace(tiny_spec(arm), lr=1e-3)

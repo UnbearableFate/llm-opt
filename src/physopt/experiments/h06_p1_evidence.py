@@ -6,6 +6,8 @@ copied unchanged to RUNS/frozen.json; the arm configs are generated from it (no 
     python -m physopt.experiments.h06_p1_evidence verify-data --manifest src/physopt/configs/data/v2.json
     python -m physopt.experiments.h06_p1_evidence configs --frozen F --out-dir D   # D/<arm>.yaml, D/smoke/<arm>.yaml
     (Miyabi, one GH200 node) ops/miyabi_h06_p1.pbs                        # both steps above, then the five arms
+    python -m physopt.experiments.h06_p1_evidence smoke-check --runs S    # trials: S/smoke_check.json, must pass
+    python -m physopt.experiments.h06_p1_evidence estimate --runs S       # GH200 smoke -> formal walltime
     python -m physopt.experiments.h06_p1_evidence decide --runs RUNS      # dev rule -> RUNS/decision_dev.json
     python -m physopt.experiments.h06_p1_evidence test-eval --runs RUNS   # local L4, only after a dev pass, once
     python -m physopt.experiments.h06_p1_evidence decide --runs RUNS      # again: adds the test direction
@@ -15,8 +17,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime as dt
 import json
 import math
+import re
 from collections.abc import Iterator
 from dataclasses import asdict, replace
 from itertools import pairwise
@@ -349,6 +353,149 @@ def run_test_eval(runs: Path, frozen_path: Path | None = None) -> dict | None:
     return result
 
 
+# ---- trials: smoke check and walltime estimate -------------------------------------------------------------------
+WALL_FACTOR = 1.5  # PBS walltime = 1.5 x estimate, rounded up to 5 min
+WALL_LIMIT_S = 3600  # E-0021 budget: one job of at most 1 h
+PRELUDE_S = 300  # module load, data check, configs, if the smoke job's job.txt does not give it
+
+
+def event_steps(spec: ForkSpec) -> set[int]:
+    """Steps that carry per-refresh work in the driver: the refresh grid steps that serve the ramp (all
+    w = 0.1 arms snapshot the block there; ctrl and rand refresh, extra runs its extra updates) and the
+    ramp end (snapshot)."""
+    if spec.width != 0.1:
+        return set()
+    return spec.refresh_steps() | {spec.ramp_end()}
+
+
+def smoke_check(runs: Path, frozen_path: Path | None = None) -> dict:
+    """Checks of the five smoke arms in RUNS (RV-0061#F1): each completed its smoke config derived from the
+    same frozen.json; the driver summary accepts the pairing (one complete run per arm, identical samples and
+    schedules, extra matched to ctrl); ctrl and rand refreshed exactly on the smoke refresh grid and moved the
+    block only on ramp steps; extra ran as many units as ctrl charged."""
+    frozen = load_frozen(frozen_path or runs / "frozen.json")
+    if json.loads((runs / "frozen.json").read_text()) != frozen:
+        raise ValueError("the smoke ran from another frozen.json")
+    checks: dict[str, bool] = {}
+    results = {}
+    for arm in ARMS:
+        spec = arm_spec(arm, frozen, smoke=True)
+        result = json.loads((runs / arm / "result.json").read_text())
+        results[arm] = result
+        checks[f"{arm}_complete"] = (
+            result["status"] == "complete"
+            and result["steps"] == spec.steps
+            and ForkSpec(**result["config"]) == spec
+        )
+    try:
+        h06_p1.summarize([runs / arm for arm in ARMS], float(frozen["V_target"]))
+        checks["paired_summary"] = True
+    except (ValueError, KeyError, FileNotFoundError):
+        checks["paired_summary"] = False
+    for arm in ("ctrl", "rand"):
+        spec = arm_spec(arm, frozen, smoke=True)
+        rows = read_jsonl(runs / arm / "metrics.jsonl")
+        checks[f"{arm}_refresh_grid"] = {
+            r["step"] for r in rows if r["refresh"]
+        } == spec.refresh_steps()
+        checks[f"{arm}_moves_on_ramp_only"] = any(r["delta_norm"] > 0 for r in rows) and all(
+            r["delta_norm"] == 0 for r in rows if not r["delta_lambda"]
+        )
+    units = results["ctrl"].get("control_units") or 0
+    checks["extra_matched"] = units > 0 and results["extra"].get("extra_units") == units
+    return {
+        "passed": all(checks.values()),
+        "checks": checks,
+        "units": {"ctrl": units, "extra": results["extra"].get("extra_units")},
+    }
+
+
+def eval_steps(spec: ForkSpec) -> list[int]:
+    """The driver's evaluation cadence (h06_p1.summarize): 0, every eval_every, and the last step; 12 on
+    the formal fork (0, 305, ..., 3050, 3051)."""
+    return sorted({0, spec.steps, *range(spec.eval_every, spec.steps, spec.eval_every)})
+
+
+def step_walls(rows: list[dict], start: float) -> dict[int, float]:
+    """Wall seconds of each step from the metrics rows' cumulative wall_seconds (so logging and other
+    per-step work outside the timers count), minus that step's evaluation and checkpoint time."""
+    walls, previous = {}, start
+    for row in sorted(rows, key=lambda r: r["step"]):
+        times = row["times_s"]
+        walls[row["step"]] = (
+            row["wall_seconds"] - previous - times.get("eval", 0.0) - times.get("checkpoint", 0.0)
+        )
+        previous = row["wall_seconds"]
+    return walls
+
+
+def _prelude_seconds(runs: Path) -> float:
+    """Job start to the first arm's start, from job.txt (UTC stamps written by the job script)."""
+    path = runs / "job.txt"
+    if not path.exists():
+        return PRELUDE_S
+    stamps = re.findall(r"start (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)", path.read_text())
+    if len(stamps) < 2:
+        return PRELUDE_S
+    first, arm = (dt.datetime.strptime(x, "%Y-%m-%dT%H:%M:%SZ") for x in stamps[:2])
+    return (arm - first).total_seconds()
+
+
+def walltime_estimate(runs: Path, frozen_path: Path | None = None) -> dict:
+    """Formal job time from the GH200 smoke (RV-0061#F2): per arm, setup once, the mean ordinary step times
+    the formal step count, the mean extra cost of an event step times the formal event count (11 refreshes +
+    the ramp end on w = 0.1 arms, not a 3051/96 scaling), the mean evaluation times the formal evaluation
+    count (12), the mean checkpoint times the formal checkpoint count; plus the job prelude. With the formal
+    counts equal to the smoke's, this reproduces each smoke arm's wall time exactly."""
+    frozen = load_frozen(frozen_path or runs / "frozen.json")
+    arms = {}
+    for arm in ARMS:
+        smoke, formal = arm_spec(arm, frozen, smoke=True), arm_spec(arm, frozen)
+        rows = read_jsonl(runs / arm / "metrics.jsonl")
+        evals = read_jsonl(runs / arm / "eval.jsonl")
+        if [e["step"] for e in evals] != eval_steps(smoke) or len(rows) != smoke.steps:
+            raise ValueError(f"{arm}: the smoke run is incomplete")
+        walls = step_walls(rows, evals[0]["wall_seconds"])
+        events = event_steps(smoke)
+        ordinary = [w for t, w in walls.items() if t not in events]
+        step_s = sum(ordinary) / len(ordinary)
+        extra = [w - step_s for t, w in walls.items() if t in events]
+        event_s = sum(extra) / len(extra) if extra else 0.0
+        eval_s = sum(e["times_s"]["eval"] for e in evals) / len(evals)
+        ckpts = [r["times_s"]["checkpoint"] for r in rows if r["times_s"].get("checkpoint")]
+        ckpt_s = sum(ckpts) / len(ckpts) if ckpts else 0.0
+        setup_s = evals[0]["wall_seconds"] - evals[0]["times_s"]["eval"]
+        n_events = len(event_steps(formal))
+        total = (
+            setup_s
+            + formal.steps * step_s
+            + n_events * event_s
+            + len(eval_steps(formal)) * eval_s
+            + len(formal.checkpoint_steps) * ckpt_s
+        )
+        arms[arm] = {
+            "setup_s": setup_s,
+            "step_s": step_s,
+            "event_s": event_s,
+            "events": n_events,
+            "evals": len(eval_steps(formal)),
+            "eval_s": eval_s,
+            "checkpoint_s": ckpt_s,
+            "estimate_s": total,
+        }
+    prelude = _prelude_seconds(runs)
+    total = prelude + sum(a["estimate_s"] for a in arms.values())
+    walltime = 300 * math.ceil(WALL_FACTOR * total / 300)
+    return {
+        "arms": arms,
+        "prelude_s": prelude,
+        "estimate_s": total,
+        "walltime_s": walltime,
+        "walltime": f"{walltime // 3600:02d}:{walltime % 3600 // 60:02d}:00",
+        "within_budget": walltime <= WALL_LIMIT_S,
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -359,7 +506,7 @@ def main() -> None:
     c.add_argument("--out-dir", type=Path, required=True)
     v = sub.add_parser("verify-data")
     v.add_argument("--manifest", type=Path, required=True)
-    for name in ("decide", "test-eval"):
+    for name in ("decide", "test-eval", "smoke-check", "estimate"):
         p = sub.add_parser(name)
         p.add_argument("--runs", type=Path, required=True)
         p.add_argument("--frozen", type=Path, help="default: RUNS/frozen.json")
@@ -374,6 +521,16 @@ def main() -> None:
         problems = verify_data(args.manifest)
         print("\n".join(problems) or f"ok: {args.manifest} (train/dev/probe and tokenizer files)")
         if problems:
+            raise SystemExit(1)
+    elif args.cmd in ("smoke-check", "estimate"):
+        fn, name, ok = {
+            "smoke-check": (smoke_check, "smoke_check.json", "passed"),
+            "estimate": (walltime_estimate, "estimate.json", "within_budget"),
+        }[args.cmd]
+        result = fn(args.runs, args.frozen)
+        (args.runs / name).write_text(json.dumps(result, indent=1, allow_nan=False))
+        print(json.dumps(result, indent=1))
+        if not result[ok]:
             raise SystemExit(1)
     elif args.cmd == "test-eval":
         result = run_test_eval(args.runs, args.frozen)

@@ -14,9 +14,9 @@ arms:
   - {name: ctrl, seeds: [0], split: dev, config: {base: h06_p1/ctrl.yaml, lr: frozen, control: frozen, width: 0.1}}
   - {name: rand, seeds: [0], split: dev, config: {base: h06_p1/rand.yaml, lr: frozen, control: frozen, width: 0.1}}
   - {name: extra, seeds: [0], split: dev, config: {base: h06_p1/extra.yaml, lr: frozen, control: frozen, width: 0.1, match_control: ctrl}}
-trials:  # not evidence (rl run register --trial)
-  - {name: smoke_l4, where: local L4, configs: OUT/configs/smoke/<arm>.yaml, steps: 96}
-  - {name: smoke_gh200, where: Miyabi, job: "ops/miyabi_h06_p1.pbs, H06_MODE=smoke", steps: 96}
+trials:  # not evidence (rl run register --trial); both must pass before the formal job (it re-checks smoke_gh200)
+  - {name: smoke_l4, where: local L4, configs: OUT/configs/smoke/<arm>.yaml, steps: 96, arms: 5, gate: "h06_p1_evidence smoke-check"}
+  - {name: smoke_gh200, where: Miyabi, job: "ops/miyabi_h06_p1.pbs, H06_MODE=smoke", steps: 96, arms: 5, gate: "smoke-check; estimate (formal walltime, ≤ 1 h)"}
 after:
   - {decide: "h06_p1_evidence decide --runs OUT (dev rule; writes decision_dev.json)"}
   - {test_eval: "h06_p1_evidence test-eval --runs OUT (local L4; only if every dev condition holds; once)", split: test}
