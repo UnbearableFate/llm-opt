@@ -1,0 +1,3 @@
+arm=lr_3e-2 attempt=ATT-0390-1 commit=2c5a77e1e16b96fb8590635ee2502c4af6b8bc37 host=mg0002 env=0c24bf4b58d2-cu130 job=4364292.opbs
+CC=/usr/bin/gcc (11.4.1) CXX=/usr/bin/g++ (11.4.1)
+{"arm": "lr_3e-2", "status": "complete"}

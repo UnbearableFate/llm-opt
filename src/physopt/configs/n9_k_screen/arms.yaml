@@ -1,0 +1,28 @@
+experiment: E-0023
+hypothesis: H-0060
+arms:
+  - name: committee
+    seeds: [61301, 61302]
+    split: synthetic-screen
+    config:
+      k: 16
+      n: 16
+      output_noise: 0.1
+      etas: [0.025, 0.0625, 0.125, 0.25, 0.5, 1.0, 2.0]
+      steps: 524288
+      jitter: 0.01
+      eval_size: 256
+  - name: mixture
+    seeds: [61301, 61302]
+    split: synthetic-screen
+    config:
+      k: 16
+      sigma: 1.0
+      separation: 4.0
+      etas: [0.025, 0.1, 0.4, 0.8, 1.25, 1.6, 1.85]
+      steps: 65536
+      jitter: 0.01
+      eval_size: 256
+metrics: [ordered_settings, disordered_settings, unresolved_settings]
+stop_when: Complete both arms and both seeds once, or report an incomplete screen at the resource cap.
+limits: {local_cpu_threads: 1, max_wall_minutes_total: 15, max_wall_minutes_per_attempt: 4, max_trials: 0, max_gpu: 0, gpu_hours: 0, training_tokens: 0}

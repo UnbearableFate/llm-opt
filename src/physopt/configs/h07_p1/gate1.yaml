@@ -35,3 +35,11 @@ bootstrap_resamples: 10000
 bootstrap_seed: 0
 retention_threshold: 0.9
 alpha: 0.05
+# E-0016 rev 3 (GH200; T-0041 plan section 5, route D-0051): R1 ran on the L4, the replay runs on GH200.
+# A fork whose replay exceeds a limit stops before any branch arm. param_rel_l2 limits the replayed fork
+# parameters only; the AdamW moments are reported (branches start from R1's saved fork state).
+drift_limits:
+  loss_rel: 0.01
+  param_rel_l2: 0.01
+  angle_max_deg: 10.0
+  angle_forks: [50M]

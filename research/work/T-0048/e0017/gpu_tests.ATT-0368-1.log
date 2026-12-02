@@ -1,0 +1,2 @@
+arm=gpu_tests attempt=ATT-0368-1 commit=531c52ae69e8000ba965c550d07b47d553181b42 host=mg0036 env=0c24bf4b58d2-cu130 job=4359969.opbs
+{"arm": "gpu_tests", "status": "failed"}

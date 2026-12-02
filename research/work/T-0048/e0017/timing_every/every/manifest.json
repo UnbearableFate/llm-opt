@@ -1,0 +1,47 @@
+{
+ "arm": "every",
+ "artifacts": [
+  {
+   "path": "/work/xg24i002/x10041/llm-opt/runs/e0017-2c5a77e1e16b/timing_every/every/result.json"
+  },
+  {
+   "path": "/work/xg24i002/x10041/llm-opt/runs/e0017-2c5a77e1e16b/timing_every/every/steps.jsonl"
+  },
+  {
+   "path": "/work/xg24i002/x10041/llm-opt/runs/e0017-2c5a77e1e16b/timing_every/every/reports.jsonl"
+  }
+ ],
+ "commit": "2c5a77e1e16b96fb8590635ee2502c4af6b8bc37",
+ "config": {
+  "batched_linalg": true,
+  "diagnostics": {
+   "r_t": true,
+   "timing": true,
+   "update_rms": false
+  },
+  "mode": "every",
+  "runspec": "src/physopt/configs/h02_p1/l4_dense42m_shampoo_refresh.yaml",
+  "schedule": {
+   "K": 1,
+   "arm": "every",
+   "repair": "none"
+  },
+  "seed": 0,
+  "timed_steps": 200,
+  "untimed_steps": 20
+ },
+ "metrics": {
+  "all_finite": 1.0,
+  "cuda_peak_allocated_mb": 11851.205078125,
+  "event_steps": 200,
+  "loss_last": 5.653855323791504,
+  "optimizer_seconds_per_step": 0.19199499300956727,
+  "optimizer_share_of_wall": 0.7933774769915334,
+  "repair_steps": 0,
+  "seconds_per_event": 0.1374244423675537,
+  "step_seconds_mean": 0.2419970298849512,
+  "tokens_per_second": 67703.31027529215
+ },
+ "seed": 0,
+ "status": "complete"
+}

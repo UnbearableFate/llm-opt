@@ -1,0 +1,25 @@
+experiment: E-0022
+hypothesis: H-0042
+arms:
+  - name: scalar_grid
+    split: synthetic
+    seeds: [59]
+    config:
+      k: 1
+      eta: [0.01, 0.02, 0.04, 0.08]
+      sigma: [0.1, 0.3]
+      g: [0.5, 1.0, 2.0]
+      radius_rule: 0.9/abs(g)
+      points_per_sd: 16
+      tol: 2.0e-10
+      max_iterations: 50000
+      sample_pairs: 2048
+      sample_steps: contraction_bound
+metrics: [max_relative_error, max_relative_error_upper, within_cells, outside_cells, unresolved_cells, resolved_richardson_pairs]
+allowed: []
+stop_when: One local CPU grid completes or reaches 180 seconds. Preserve partial evidence on interruption. No retries or grid changes within this design.
+analysis:
+  primary: All 24 nonzero reference means must have spatially converged intervals with upper relative error at most 0.10. Any resolved cell outside challenges the scalar prediction in that cell. No resolved failure and at least one unresolved cell is inconclusive.
+  secondary: Report all 18 adjacent-temperature fixed-s=1 residuals, their uncertainties and ratios to eta_cold squared, and all 12 finite-step orders with intervals when resolved. These describe scaling on the sampled range.
+  locality: Report boundary atoms, mean drift correction and the interval expansion bound relative to the analytic shift, especially in the most nonlinear case. State when a conservative bound is uninformative.
+  validation: Compare the independent recurrence against numerical mean and second moment in every cell using paired-endpoint SE and initialization and numerical uncertainties. Report the worst discrepancies and investigate unexplained outliers before attributing a failure to the formula. Across-cell sampling noise is paired by seed.

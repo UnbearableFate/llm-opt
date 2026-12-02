@@ -76,6 +76,9 @@ class Gate1Config:
     bootstrap_seed: int = 0
     retention_threshold: float = 0.9
     alpha: float = 0.05  # two-sided: identifiable iff the alpha/2 quantile is above 0
+    # Cross-platform replay drift limits (None: not checked). Keys: loss_rel, param_rel_l2,
+    # angle_max_deg, angle_forks. A fork over a limit stops before any branch arm runs.
+    drift_limits: dict[str, Any] | None = None
 
     def checkpoint(self, fork: ForkPoint, step: int) -> Path:
         if self.r1_run is None:
@@ -110,6 +113,13 @@ class Gate1Config:
             raise ValueError("extension eval_steps beyond the extension horizon")
         if set(self.extension.arms) - set(names):
             raise ValueError("extension arms must be arms of the config")
+        if self.drift_limits is not None:
+            need = {"loss_rel", "param_rel_l2", "angle_max_deg", "angle_forks"}
+            if set(self.drift_limits) != need:
+                raise ValueError(f"drift_limits needs exactly the keys {sorted(need)}")
+            unknown = set(self.drift_limits["angle_forks"]) - {f.name for f in self.forks}
+            if unknown:
+                raise ValueError(f"drift_limits.angle_forks names unknown forks {sorted(unknown)}")
         if self.basis_steps < 1 or self.window_steps < 1:
             raise ValueError("basis_steps and window_steps must be positive")
         for fork in self.forks:
