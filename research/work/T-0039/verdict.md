@@ -1,4 +1,4 @@
-# H-0031 (H08-P1) verdict: challenged — no allocation headroom over fixed rank 16
+# H-0031 (H08-P1) verdict: challenged — no offline allocation headroom over fixed rank 16
 
 ## Claim tested
 
@@ -22,8 +22,9 @@ simple rule achieves the same.
   - reproduction: I re-ran the analysis on the fetched observer arrays and got an identical `result.json`.
 - The headroom gate takes three matrices at a budget of rank 16 each. The feasible allocations are (16,16,16) and the
   permutations of (8,8,32). For each of the 43 decision points (every 128 updates from 512), the oracle picks the
-  allocation with the best window cosine, in hindsight. Any allocation policy over this set is bounded by it: adaptive risk,
-  AdaRankGrad-style threshold and AdaPM-style static alike. The gate needed G_cos ≥ 0.01 or G_fail ≥ 0.05 on either seed.
+  allocation with the best window cosine, in hindsight. On this offline measure (shadows scored on the gradients of the
+  full-momentum run), no allocation policy over this set can do better than the oracle: adaptive risk, AdaRankGrad-style
+  threshold and AdaPM-style static alike. The gate needed G_cos ≥ 0.01 or G_fail ≥ 0.05 on either seed.
 
 ## Result (EV-0018)
 
@@ -47,8 +48,8 @@ layer. From cal / hold, layer 2 / 5 / 8:
 
 - Moving 8 ranks out of each of two layers costs about 0.03 cosine in each of them.
 - Giving those 16 ranks to the third layer gains only about 0.05 there.
-- So uniform allocation is the best, or tied for best, in almost every window.
-- No layer or phase was found where extra rank pays off out of proportion.
+- So uniform allocation is the best in 40 and 41 of the 43 windows, and the oracle's mean gain stays near 1e-4.
+- On this measure, no layer or phase was found where extra rank pays off out of proportion.
 
 **Prediction leg (a).**
 - At the sealed τ = 0.8, every window fails at every controller rank on both seeds (cos < 0.8 everywhere), so the label is
@@ -64,24 +65,31 @@ layer. From cal / hold, layer 2 / 5 / 8:
 - Paired block-bootstrap 95 % CIs:
   - risk − residual: [−0.0009, 0.0094], which includes 0;
   - risk − size: [0.0038, 0.0906].
-- So leg (a) is not shown even descriptively: risk does not beat residual-only.
+- So leg (a) is not shown even descriptively. Risk's observed PR-AUC is higher than residual-only, but the paired
+  interval includes 0, so the direction of the difference is uncertain. This is not a test of equivalence (RV-0065 F2).
 
 ## Verdict
 
-**Challenged.** In the measured scope, a simple rule matches any allocation policy within the fixed-byte budget: uniform,
-i.e. fixed rank 16. This is the statement's challenged branch. Neither support condition is met:
-- (b) has no headroom to win;
-- (a) is unevaluable at the sealed label, and only descriptively tied with residual-only.
+**Challenged.** On the sealed offline gates, a simple rule (uniform, i.e. fixed rank 16) is not beaten by any
+budget-feasible allocation on these two prefixes. This is the statement's challenged branch ("a simple rule achieves the
+same"), reached through the sealed stop rule. Neither support condition is met:
+- (b) the offline cosine and failure gates show no headroom for any allocation to use;
+- (a) is unevaluable at the sealed label. At a descriptive threshold, the risk model's advantage over residual-only is not
+  shown.
+
+Unresolved: how adaptive allocation, the online baselines and MLorc-style compression would compare in training, and on
+held-out NLL. None of them ran, because the sealed gate stops the forks (RV-0065 F1).
 
 ## Scope and limits
 
 - **Proxy, not NLL** (RV-0055 note 1).
   - The gain is measured as the offline direction cosine between compressed and full momentum, on the full-momentum
     trajectory. It is not held-out NLL from training forks.
-  - The oracle uses fixed-rank shadows, so it ignores the history a real switch loses. It approximates an upper bound:
-    carry-over after a switch decays at β1 = 0.9, far inside a 128-update window.
-  - A closed-loop switched run could differ only by such second-order effects. NLL was not measured because the sealed gate
-    stops the forks.
+  - The oracle scores each allocation on the gradients of the full-momentum run. It is an upper bound only within this
+    open-loop measure. An online switch changes the parameter updates and so the later gradients, and nothing measured
+    here bounds that feedback or its effect on held-out NLL. β1 = 0.9 bounds only how fast old momentum fades on a fixed
+    gradient sequence (RV-0065 F1).
+  - NLL was not measured, because the sealed gate stops the forks.
 - **Setup.** 42M dense, three FFN down-projections (512×1376), 0.1B-token prefixes, LR 1e-3, data v2, GH200, two seeds.
 - **Budget.** Rank 16 per matrix, controller ranks {8,16,32}. Finer budget grids (e.g. 0/24/40) and other byte points were
   not tested. MLorc-style compression and the online baselines were not run, because nothing within the budget could be
@@ -92,7 +100,8 @@ i.e. fixed rank 16. This is the statement's challenged branch. Neither support c
 ## What it means
 
 - Source § 4 says to stop upgrading the boundary-driven controller when there is no gap. That is the outcome here.
-- At this scale and budget, fixed rank 16 is as good as any allocation of the same bytes. That removes the P1 motivation
-  for budget reallocation driven by a risk model.
+- On the offline cosine and failure gates, for these two 42M prefixes at this budget, no reallocation of the same bytes
+  beats fixed rank 16. So P1 found no gap to motivate budget reallocation driven by a risk model. Whether a closed-loop
+  controller would still help in training is not tested.
 - The candidate child H-0032 (H08-P2) assumes such a gain exists. It would need a different reason, such as a budget
   regime or matrix family where per-layer rank curves differ, before it is worth its cost.
