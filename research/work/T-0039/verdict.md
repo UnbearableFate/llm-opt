@@ -92,8 +92,8 @@ held-out NLL. None of them ran, because the sealed gate stops the forks (RV-0065
   - NLL was not measured, because the sealed gate stops the forks.
 - **Setup.** 42M dense, three FFN down-projections (512×1376), 0.1B-token prefixes, LR 1e-3, data v2, GH200, two seeds.
 - **Budget.** Rank 16 per matrix, controller ranks {8,16,32}. Finer budget grids (e.g. 0/24/40) and other byte points were
-  not tested. MLorc-style compression and the online baselines were not run, because nothing within the budget could be
-  gained over uniform.
+  not tested. MLorc-style compression and the online baselines were not run: the sealed gate stops the forks when the
+  offline gates show no headroom, so their training performance is unresolved.
 - **Not tested.** Larger models, other matrices (attention, up/gate), longer training, or a lower failure threshold matched
   to the observed 0.5–0.7 cosine range.
 
