@@ -58,7 +58,7 @@ def summarize_waveforms(cases, indices):
     directions = []
     for name in MODELS:
         values = [[c["scores"][name]["nrmse"] for c in row] for row in cases]
-        if any(x is None for row in values for x in row):
+        if any(x is None or not np.isfinite(x) for row in values for x in row):
             errors[name] = None
         else:
             errors[name] = np.mean(values, axis=1)
@@ -72,6 +72,10 @@ def summarize_waveforms(cases, indices):
               "n_instances": len(cases), "resolvable_instances": sum(v is not None for v in directions),
               "correct_instances": sum(v is True for v in directions),
               "resolvable_waveforms": sum(c["gold_direction"]["resolvable"] for row in cases for c in row),
+              "invalid_direction_waveforms": sum(c["gold_direction"]["status"] not in
+                                                 ("resolved", "below_threshold") for row in cases for c in row),
+              "below_threshold_waveforms": sum(c["gold_direction"]["status"] == "below_threshold"
+                                               for row in cases for c in row),
               "n_waveforms": sum(map(len, cases))}
     # The baseline may win separately for each instance. The primary gets one frozen fit.
     result["relative_reduction"] = None
@@ -85,7 +89,7 @@ def summarize_waveforms(cases, indices):
                 "mean": float(1 - kernel.mean() / strongest.mean()),
                 "ci95": np.quantile(gains, [0.025, 0.975]).tolist()}
     result["direction"] = None
-    if result["resolvable_instances"]:
+    if result["resolvable_instances"] and not result["invalid_direction_waveforms"]:
         numerator = np.array([v is True for v in directions], dtype=int)
         denominator = np.array([v is not None for v in directions], dtype=int)
         den = denominator[indices].sum(axis=1)
@@ -121,27 +125,50 @@ def classify(metrics):
     return "inconclusive" if uncertain else "passes_points"
 
 
-def negative_ok(family, reports):
+def finite(value):
+    return value is not None and np.isfinite(value)
+
+
+def scored_oracle(oracle):
+    return oracle["status"] == "scored" and finite(oracle["fraction_improvement"])
+
+
+def negative_status(family, reports):
+    incomplete = False
     for report in reports:
-        scores = [c["scores"] for c in report["held_out"]]
+        cases = report["held_out"]
         if family == "memoryless":
-            for row in scores:
-                affine = row["affine"]["nrmse"]
-                primary = row[PRIMARY]["nrmse"]
-                if affine is None or primary is None or affine > TOL or affine - primary > TOL:
-                    return False
+            for case in cases:
+                affine = case["scores"]["affine"]["nrmse"]
+                primary = case["scores"][PRIMARY]["nrmse"]
+                if finite(affine) and affine > TOL:
+                    return "challenged"
+                if not finite(affine) or not finite(primary):
+                    incomplete = True
+                elif affine - primary > TOL:
+                    return "challenged"
         elif family == "null":
-            if any(row[PRIMARY]["status"] != "zero_response" for row in scores):
-                return False
-            if any(c["gold_direction"]["resolvable"] for c in report["held_out"]):
-                return False
+            for case in cases:
+                status = case["scores"][PRIMARY]["status"]
+                gold = case["gold_direction"]["status"]
+                if status in ("scored", "false_nonzero") or gold == "resolved":
+                    return "challenged"
+                if status != "zero_response" or gold != "below_threshold":
+                    incomplete = True
         elif family == "no_benefit":
             oracle = report["terminal_oracle"]
-            if (oracle["status"] != "scored" or oracle["fraction_improvement"] > 1e-12
-                    or oracle["best_action"] != "baseline"
-                    or not any(row[PRIMARY]["response_rms"] > TOL for row in scores)):
-                return False
-    return True
+            if not scored_oracle(oracle):
+                incomplete = True
+            elif oracle["fraction_improvement"] > 1e-12 or oracle["best_action"] != "baseline":
+                return "challenged"
+            transients = [case["scores"][PRIMARY]["response_rms"] for case in cases]
+            if not all(finite(value) for value in transients):
+                incomplete = True
+            elif max(transients) <= TOL:
+                return "challenged"
+        else:
+            raise ValueError(f"unknown negative control {family}")
+    return "inconclusive" if incomplete else "passes_negative"
 
 
 def analyze_group(group, family, indices):
@@ -158,7 +185,8 @@ def analyze_group(group, family, indices):
                                       "gain": stats["relative_reduction"], "sign": stats["direction"]})
         summaries[stratum] = stats
     oracles = [r["terminal_oracle"] for r in group]
-    valid = all(o["status"] == "scored" for o in oracles)
+    valid_count = sum(bool(scored_oracle(o)) for o in oracles)
+    valid = valid_count == len(oracles)
     headroom = interval([o["fraction_improvement"] for o in oracles], indices) if valid else None
     if family in POSITIVE_FAMILIES:
         gates = {s["gate"] for s in summaries.values()}
@@ -166,11 +194,11 @@ def analyze_group(group, family, indices):
     elif family == "switch":
         status = "drift_boundary"
     else:
-        status = "passes_negative" if negative_ok(family, group) else "challenged"
-    if not valid and status != "challenged":
-        status = "inconclusive"
+        status = negative_status(family, group)
     return {"status": status, "prediction": summaries, "oracle_fraction_improvement": headroom,
-            "oracle_instances_below_5pct": sum(o["status"] == "scored" and
+            "oracle_status": "scored" if valid else "inconclusive",
+            "oracle_valid_instances": valid_count,
+            "oracle_instances_below_5pct": sum(scored_oracle(o) and
                                                o["fraction_improvement"] < .05 for o in oracles),
             "n_instances": len(group)}
 
