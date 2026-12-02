@@ -29,6 +29,11 @@ it is). Same output root naming (`e0017-<commit12>` of the new commit).
 
 1. `gpu_tests` alone. It must pass (returncode 0, passed > 0, failed 0, errors 0). Record its counts (passed,
    skipped, deselected) and any skip reason. If it fails: stop, block the task with the log.
+   At revision 2 the counts must also be exactly the expected ones: 18 selected = 17 passed + 1 skipped (the
+   FP64-on-CUDA case of `test_h02_equivalence.py`), 165 deselected, 0 failed, 0 errors. Any other count (fewer
+   selected, another skip) blocks the task before any LR or timing arm, like a failure. Before submitting the next
+   arms, write the counts and the job log's `CC=... CXX=...` version line into `research/work/T-0048/REPORT.md`
+   (a first section; the rest of the report follows at the end) and commit it.
 2. Round 1 and timing together: `lr_3e-4`, `lr_3e-3`, `lr_3e-2`, `timing_F_K8`, `timing_F_K64`, `timing_every`,
    `timing_qr_full_K16` (at most 4 at once).
 3. Then repeatedly: fetch or read the LR results, run
