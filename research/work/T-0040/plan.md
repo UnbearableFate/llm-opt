@@ -85,3 +85,16 @@ a larger code train split needs the user's decision (constraints: data file list
   deleted unstarted (ATT-0380-1 cancelled) and resubmitted to debug-g (4361783, ATT-0386-1, formal H06_OUT).
   T-0052 dispatched with F2 flagged; the researcher records the smokes (L4 after the coordinator's OK).
   small-g backlog (~1100 queued) may delay r4/calib and E-0021 by many hours.
+
+## Paused (user, 2026-12-02 ~06:30 UTC, MSG-0174): state and next steps
+
+No new jobs, GPU tasks or arms from this session until the coordinator resumes us. Already submitted work runs out.
+- **Running/submitted:** E-0020 GH200 smoke, PBS 4361783 (debug-g, 20 min walltime, est. start 12/02 19:51 JST),
+  attempt ATT-0386-1 (RUN-0386), H06_OUT=/work/xg24i002/x10041/llm-opt/runs/T-0052/calib. T-0052 (researcher-T-0052)
+  records it at its end. Staged source /work/xg24i002/x10041/llm-opt/src/4db96de... (claim ATT-0386-1).
+- **E-0020 / T-0052:** rev 2 sealed and dispatched at 4db96de; RV-0067 closed, F2 open (smoke records before
+  formal runs). Not yet done: L4 smoke (§1, needs the coordinator's slot), r4 job, calib job (regular-g).
+- **E-0021 / T-0053:** rev 2 at 805a304; RV-0062 recheck pending; held until E-0020 delivers R4 + frozen.json.
+- **Next on resume:** check ATT-0386-1's smoke_check.json (passed, jobs.r4/calib walltimes ≤ limits); researcher
+  does the L4 smoke, then r4 and calib under the 2.5 GH200·h cap; accept T-0052; RV-0062 recheck → dispatch
+  T-0053 (its two smokes, formal job, decide, test check); verdict on H-0036.
