@@ -18,7 +18,7 @@ From the repository root, run `bash research/work/n3-r1/test_jvp.sh`. The wrappe
 
 ## Command for the separately sealed Miyabi pilot
 
-Use the committed source in the job's detached snapshot. The example assumes an accepted one-GPU PBS pilot, verified staged assets and an existing output parent supplied by the sealed job spec. Run this inside that job, from its code snapshot, after setting `PILOT_OUT` and `SR_COMMIT` from the job spec. The staging locations match the project's existing Miyabi conventions. This preparation used local CPU and L4 only.
+Use the committed source in the job's detached snapshot. The example assumes an accepted one-GPU PBS pilot, verified staged assets and an existing output parent supplied by the sealed job spec. Set `PILOT_OUT`, `SR_COMMIT`, `PILOT_STEP` (6104 or 12207) and `PILOT_DIRECTION_MODE` (`serial` or `vmap`) from the job spec. Each selected checkpoint and mode has its own invocation and output, so a CUDA batching failure leaves the other invocations available. The staging locations match the project's existing Miyabi conventions. This preparation used local CPU and L4 only.
 
 ```bash
 set -euo pipefail
@@ -33,19 +33,20 @@ export PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
 export PHYSOPT_DATA_ROOT="$workspace/data/59c327ffc4cf"
-export TMPDIR="${PILOT_OUT:?}/tmp" TORCHINDUCTOR_CACHE_DIR="$PILOT_OUT/tmp/inductor"
+step="${PILOT_STEP:?}"
+mode="${PILOT_DIRECTION_MODE:?}"
+out="${PILOT_OUT:?}/step-$step-$mode"
+export TMPDIR="$out-tmp" TORCHINDUCTOR_CACHE_DIR="$out-tmp/inductor"
 mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
 trap 'rm -rf -- "$TMPDIR"' EXIT
-for step in 6104 12207; do
-    checkpoint=$(printf '%s/checkpoints/step-%06d' "$r1" "$step")
-    "$python_bin" -B -m physopt.experiments.n3_r1 \
-        --checkpoint "$checkpoint" --step "$step" --device cuda \
-        --grid pilot --direction-mode vmap --sequences 24 --directions 2 --direction-seed 7301 \
-        --output "$PILOT_OUT/step-$step"
-done
+checkpoint=$(printf '%s/checkpoints/step-%06d' "$r1" "$step")
+"$python_bin" -B -m physopt.experiments.n3_r1 \
+    --checkpoint "$checkpoint" --step "$step" --device cuda \
+    --grid pilot --direction-mode "$mode" --sequences 24 --directions 2 --direction-seed 7301 \
+    --output "$out"
 ```
 
-The predeclared grid is `(1,1), (2,1), (4,2), (8,2)` for sequence and direction block sizes. The command above tests batched directions in the last two cells. In serial mode the second axis controls direction staging only. These cells change both block sizes together, so their speed difference combines the two effects. The pilot times 24 measured sequences and two generated directions per cell. Each cell starts with one warmup tile. Measured windows use distinct samples within the prefix and the same prefix across directions and cells. The one-sequence SDPA check and warmup windows use disjoint positions from the measured prefix. Each measurement tile includes sample materialization, staging and validation, synchronized dual execution, CPU return, output write and digest. Direction generation or file reading is timed once per direction block and reported separately. Per-cell throughput uses measured tile wall time and a second rate uses synchronized dual time. The report's full wall time additionally includes setup, the standalone/dual SDPA comparison, warmups and logging. The single standalone logits check gives an unwarmed primal timing. Peak allocated and reserved VRAM are PyTorch allocator measurements.
+The predeclared grid is `(1,1), (2,1), (4,2), (8,2)` for sequence and direction block sizes. The `vmap` mode tests batched directions in the last two cells. In serial mode the second axis controls direction staging only. These cells change both block sizes together, so their speed difference combines the two effects. The pilot times 24 measured sequences and two generated directions per cell. Each cell starts with one warmup tile. Measured windows use distinct samples within the prefix and the same prefix across directions and cells. The one-sequence SDPA check and warmup windows use disjoint positions from the measured prefix. Each measurement tile includes sample materialization, staging and validation, synchronized dual execution, CPU return, output write and digest. Direction generation or file reading is timed once per direction block and reported separately. Per-cell throughput uses measured tile wall time and a second rate uses synchronized dual time. The report's full wall time additionally includes setup, the standalone/dual SDPA comparison, warmups and logging. The single standalone logits check gives an unwarmed primal timing. Peak allocated and reserved VRAM are PyTorch allocator measurements.
 
 The approved workload requires 6,442,450,944 directional input tokens. Its four-hour absolute break-even is 447,393 directional tokens/s before history replay, feature construction, regression, startup and transfers. Compare separately sealed pilot measurements with that requirement. The pilot prefix gives no PCA, R², or loss-headroom result. H-0047 stays closed.
 
