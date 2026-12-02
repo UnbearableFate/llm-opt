@@ -510,12 +510,11 @@ class ScheduledShampoo(torch.optim.Optimizer):
         that bias-corrects them) are kept. Returns the effective configuration."""
         if repair not in REPAIRS:
             raise ValueError(f"repair must be one of {list(REPAIRS)}, got {repair!r}")
-        spec = ScheduleSpec(arm, K, delta, window, q, schedule_seed)
+        ScheduleSpec(arm, K, delta, window, q, schedule_seed)  # validates the schedule
         if arm == "S" and repair != "none":
             raise ScheduleError("arm S (blend) does not combine with a repair mode")
         if momentum is not None and not 0.0 <= momentum < 1.0:
             raise ValueError(f"momentum must be in [0, 1), got {momentum!r}")
-        del spec
         for g in self.param_groups:
             g.update(
                 arm=arm,
