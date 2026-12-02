@@ -34,7 +34,7 @@ from physopt.runtime.clock import Timer, cuda_peaks
 from physopt.runtime.dist import DistEnv, apply_determinism
 from physopt.runtime.runner import Runner, masked_sum, token_nll
 
-R4 = CONFIGS_DIR / "p1_prefix" / "r4.yaml"
+R4 = CONFIGS_DIR / "p1_prefix" / "r4_v2.yaml"  # data v2 (RQ-0004)
 Eval = Callable[[Runner], tuple[float, float]]
 
 
