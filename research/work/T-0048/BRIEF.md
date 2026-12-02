@@ -25,10 +25,31 @@ Revision 2 (after the gate failure of ATT-0368-1, see GATE_FAILURE.md): `ops/miy
 Stage the new sealed commit and start again from `gpu_tests` (a new run of revision 2; the revision-1 attempt stays as
 it is). Same output root naming (`e0017-<commit12>` of the new commit).
 
+Revision 3 (after the gate passed at d498c0f, ATT-0372-1): the manifest lists the concrete arms (`lr_1e-4` ...
+`lr_1e-1`, `timing_F_K8`, `timing_F_K64`, `timing_every`, `timing_qr_full_K16`; `rl` matches a run's arm name
+exactly) and `gpu_tests` has no `seeds` key. No code, test or job script changed: check with
+`git diff d498c0f <sealed commit> -- src/physopt/experiments src/physopt/methods tests ops` (empty). The gate of
+revision 2 therefore stands; do not rerun it. Stage the new sealed commit and go on with step 2 (round 1 and timing),
+registering each run with its concrete arm name and `--seed 0`; output root `e0017-<commit12>` of the new commit
+(the gate's files stay where they are; cite them in the report).
+
+Revision 3, after review RV-0066: the result manifests report each arm's split and config as the manifest declares them
+(`calib.arm_identity`; the full run configuration is `run_config`), an LR run that ended by an instability is imported
+as a result (status complete, `outcome: failed`), and artifacts are repository paths (see "After"). The code of the
+runs themselves (training, evaluation, timing, the LR rule) is unchanged; the gate of revision 2 still stands
+(`git diff d498c0f <sealed commit> -- src/physopt/methods tests/methods/h02_refresh/test_h02_[!c]*.py ops` is empty;
+only `calib.py`'s manifest writer and its tests changed). Register runs without `--config` (the arm's config is
+taken) and with `--seed 0`.
+
 ## Order (one arm per job, one GH200 each, at most 4 jobs at once)
 
 1. `gpu_tests` alone. It must pass (returncode 0, passed > 0, failed 0, errors 0). Record its counts (passed,
    skipped, deselected) and any skip reason. If it fails: stop, block the task with the log.
+   At revision 2 the counts must also be exactly the expected ones: 18 selected = 17 passed + 1 skipped (the
+   FP64-on-CUDA case of `test_h02_equivalence.py`), 165 deselected, 0 failed, 0 errors. Any other count (fewer
+   selected, another skip) blocks the task before any LR or timing arm, like a failure. Before submitting the next
+   arms, write the counts and the job log's `CC=... CXX=...` version line into `research/work/T-0048/REPORT.md`
+   (a first section; the rest of the report follows at the end) and commit it.
 2. Round 1 and timing together: `lr_3e-4`, `lr_3e-3`, `lr_3e-2`, `timing_F_K8`, `timing_F_K64`, `timing_every`,
    `timing_qr_full_K16` (at most 4 at once).
 3. Then repeatedly: fetch or read the LR results, run
@@ -48,10 +69,16 @@ instability (no result.json is written then), stop submitting and block the task
 
 ## After
 
-- Fetch every `H02_OUT/<arm>/{result.json,manifest.json}`, `summary.json`, `summary.md`, the PBS logs and
-  `gpu_tests/pytest.log` into `research/work/T-0048/e0017/` (not `steps.jsonl`/`reports.jsonl` of the LR arms if they
-  are large; keep them on Miyabi and write the path in `research/work/T-0048/OUT.txt`).
-- `rl run import-result` each attempt's `manifest.json`.
+- Fetch each finished arm's whole directory `H02_OUT/<arm>/` to `research/work/T-0048/e0017/<arm>/` (same layout,
+  every file, e.g. `scp -r` or `rsync -a` over `ssh miyabi-g`; LR arms: result.json, manifest.json, steps.jsonl,
+  reports.jsonl; timing arms: result.json, manifest.json, `<mode>/result.json`, `<mode>/steps.jsonl`), plus
+  `summary.json`, `summary.md` and the PBS logs into `research/work/T-0048/e0017/`. Since this change (RV-0066) the result
+  manifests name their artifacts as these repository paths with blake2b digests, so the import verifies the fetched
+  copies.
+- `rl run import-result` each attempt's fetched `manifest.json`. Every artifact must come back `verified_locally`
+  and the result usable (no arm, seed, split or config mismatch). Check this on the first LR arm and the first
+  timing arm that finish, before submitting any further arm; if either is not usable, stop and block with the
+  import output. (The revision-2 gate files under `e0017/r2/` stay as they are.)
 - `research/work/T-0048/REPORT.md`: commit, environment (env name, GPU, torch, CUDA), PBS jobs with wall time and
   queue per attempt, GPU·h by `resources_used.walltime` (failed and withdrawn jobs included), the gpu_tests counts,
   the LR table and the choice exactly as `summarize` gives it, the timing table, the stage-cost estimate, and anything

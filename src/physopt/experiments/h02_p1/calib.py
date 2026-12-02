@@ -51,6 +51,9 @@ SCREEN_STEPS = 1221  # ceil(20M / 16,384): 20,004,864 tokens
 EVAL_AT: tuple[int, ...] = (0, 305, 610, 916, 1221)  # dev NLL after this many updates
 TIMING_MODES: tuple[str, ...] = ("F_K8", "F_K64", "every", "qr_full_K16")
 SPIKE_WINDOW = 50  # spike = loss minus the median of the previous SPIKE_WINDOW losses
+# Where the fetched ``OUT/<arm>/`` directories live in the repository: the result manifests name their artifacts
+# relative to it, so ``rl run import-result`` verifies the fetched copies (path and blake2b digest).
+ARTIFACT_ROOT = "research/work/T-0048/e0017"
 
 
 # --- arm names ---------------------------------------------------------------------------------------
@@ -171,26 +174,65 @@ def max_spike(losses: Sequence[float], window: int = SPIKE_WINDOW) -> dict[str, 
     return best
 
 
+def arm_identity(arm: str) -> dict[str, Any]:
+    """What a run of ``arm`` reports about itself for ``rl run import-result``: exactly the seed, split and config
+    its arm has in the manifest (arms.yaml), which the import compares with the registration and the sealed arm."""
+    if arm == "gpu_tests":
+        return {"seed": None, "split": "none", "config": {}}
+    if arm.startswith("timing_"):
+        mode = arm.removeprefix("timing_")
+        if mode not in TIMING_MODES:
+            raise ValueError(f"unknown timing arm {arm!r}")
+        return {"seed": 0, "split": "train", "config": {"mode": mode}}
+    return {
+        "seed": 0,
+        "split": "train (updates), dev (evaluation)",
+        "config": {"matrix_lr": lr_of(arm)},
+    }
+
+
+def file_digest(path: Path) -> str:
+    """``blake2b:<hex>`` with a 32-byte digest, the form ``rl run import-result`` verifies."""
+    import hashlib
+
+    h = hashlib.blake2b(digest_size=32)
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            h.update(chunk)
+    return f"blake2b:{h.hexdigest()}"
+
+
 def _manifest(
     out_dir: Path,
     arm: str,
     status: str,
-    config: dict[str, Any],
+    identity: Mapping[str, Any],
+    run_config: dict[str, Any],
     metrics: dict[str, float],
     files: Sequence[str],
+    *,
+    artifact_root: str = ARTIFACT_ROOT,
     **extra: Any,
 ) -> None:
+    """``out_dir/manifest.json`` for ``rl run import-result``. ``identity`` (seed, split, config) is the arm's as
+    the manifest declares it; the full configuration of the run is ``run_config``. Artifacts are named
+    ``<artifact_root>/<out_dir name>/<file>`` with their digest, where the fetched copies live."""
     _write_json(
         out_dir / "manifest.json",
         {
             "status": status,
             "arm": arm,
-            "seed": 0,
-            "split": "dev",
+            **({"seed": identity["seed"]} if identity.get("seed") is not None else {}),
+            "split": identity["split"],
+            "config": dict(identity["config"]),
             "commit": _git("rev-parse", "HEAD"),
-            "config": config,
             "metrics": metrics,
-            "artifacts": [{"path": str(out_dir / f)} for f in files if (out_dir / f).exists()],
+            "run_config": run_config,
+            "artifacts": [
+                {"path": f"{artifact_root}/{out_dir.name}/{f}", "digest": file_digest(out_dir / f)}
+                for f in files
+                if (out_dir / f).is_file()
+            ],
             **extra,
         },
     )
@@ -463,7 +505,16 @@ def run_lr_arm(
         "wall_seconds": wall,
         "failed": float(status != "complete"),
     }
-    _manifest(out_dir, arm, status, cfg, metrics, ("result.json", "steps.jsonl", "reports.jsonl"))
+    _manifest(  # an LR run that ended by an instability is a result too (outcome failed, never best)
+        out_dir,
+        arm,
+        "complete",
+        arm_identity(arm),
+        cfg,
+        metrics,
+        ("result.json", "steps.jsonl", "reports.jsonl"),
+        outcome=status,
+    )
     return result
 
 
@@ -495,6 +546,7 @@ def run_timing_arm(mode: str, out: Path, *, config: str = GH200_CONFIG) -> dict[
         out_dir,
         arm,
         "complete",
+        arm_identity(arm),
         cfg,
         metrics,
         ("result.json", f"{mode}/result.json", f"{mode}/steps.jsonl"),
@@ -564,6 +616,7 @@ def run_gpu_tests(out: Path) -> dict[str, Any]:
         out_dir,
         "gpu_tests",
         res["status"],
+        arm_identity("gpu_tests"),
         {"command": cmd},
         {k: float(v) for k, v in counts.items()},
         ("result.json", "pytest.log"),

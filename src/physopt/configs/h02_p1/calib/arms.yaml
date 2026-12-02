@@ -13,34 +13,85 @@ common:
   clip: global 1.0
   schedule: 2 % linear warmup of the 100M-token horizon (122 updates), then constant (min_lr_ratio 1.0)
   seed: 0 (init and data order), schedule_seed 0
+# Revision 3: concrete arm names (rl matches a run's arm name exactly; revision 2 had the templates lr_<value> and
+# timing_<mode>), and gpu_tests without a seeds key (it takes no seed). No code changed.
+# Revision 3, after review RV-0066: every arm declares the config its result manifest reports (calib.arm_identity: matrix_lr, mode; the
+# full run configuration is the manifest's run_config), the result manifests report the arm's split, and their
+# artifacts are repository paths under research/work/T-0048/e0017/<arm>/ with blake2b digests (the fetched copies).
+lr_ladder: [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]   # one arm per value; which ones run is lr_rule
+lr_rule: >
+    Round 1: 3e-4, 3e-3, 3e-2. Then, repeatedly, the untested ladder neighbours of the LR with the lowest final dev
+    NLL (calib.next_lrs; `calib next-arms` prints them), until both neighbours of the best are tested or outside the
+    ladder. At most 8 runs. A run that fails by instability (non-finite loss, update or dev NLL, rejected step,
+    RefreshError or LinAlgError, also when wrapped in OptimizerStepError: calib.instability_cause) counts as tested
+    and is never best; it is kept and reported, not retried. Any other exception is a bug: it propagates, writes no
+    result and stops the experiment for a fix. A job that ends without a result.json (walltime kill, node or
+    scheduler failure, never started) is not a result: it is rerun once as a new attempt of the same run with 1.5x
+    the walltime; a second loss is reported and blocks the task.
 arms:
   - name: gpu_tests
     what: CUDA cases of tests/methods/h02_refresh (pytest -k cuda) on the GH200; first job, gates the rest
-    seeds: []
     split: none
     pass: >
       returncode 0, passed > 0, failed 0, errors 0; counts recorded (18 of 183 selected, 165 deselected; expected
       17 passed, 1 skipped by design (FP64-on-CUDA case)). Revision 2: the job script uses the system GCC for
       torch Inductor (revision 1 failed this gate on the GH200 with nvc++ from the nvidia module, ATT-0368-1), and
-      the S-blend test's tolerance includes the FP32 read-back resolution of its applied update.
-  - name: lr_<value>
-    what: from scratch, 1221 updates (20,004,864 tokens), matrix LR = value; dev NLL after 0, 305, 610, 916, 1221 updates
-    values: [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]   # the ladder; which ones run is the rule below
+      the S-blend test's tolerance includes the FP32 read-back resolution of its applied update. Passed at
+      revision 2 (d498c0f, ATT-0372-1: 17 passed, 1 skipped, 165 deselected); revision 3 changes no code.
+  - name: lr_1e-4
+    what: &lr_what from scratch, 1221 updates (20,004,864 tokens), matrix LR = the value in the arm name; dev NLL after 0, 305, 610, 916, 1221 updates; run only when lr_rule asks for it
     seeds: [0]
+    config: {matrix_lr: 1.0e-4}
     split: train (updates), dev (evaluation)
-    rule: >
-      Round 1: 3e-4, 3e-3, 3e-2. Then, repeatedly, the untested ladder neighbours of the LR with the lowest final dev
-      NLL (calib.next_lrs; `calib next-arms` prints them), until both neighbours of the best are tested or outside the
-      ladder. At most 8 runs. A run that fails by instability (non-finite loss, update or dev NLL, rejected step,
-      RefreshError or LinAlgError, also when wrapped in OptimizerStepError: calib.instability_cause) counts as tested
-      and is never best; it is kept and reported, not retried. Any other exception is a bug: it propagates, writes no
-      result and stops the experiment for a fix. A job that ends without a result.json (walltime kill, node or
-      scheduler failure, never started) is not a result: it is rerun once as a new attempt of the same run with 1.5x
-      the walltime; a second loss is reported and blocks the task.
-  - name: timing_<mode>
-    what: smoke.run_mode on the GH200 config, 20 untimed + 200 timed updates, timing and R_t on
-    modes: [F_K8, F_K64, every, qr_full_K16]
+  - name: lr_3e-4
+    what: *lr_what
     seeds: [0]
+    config: {matrix_lr: 3.0e-4}
+    split: train (updates), dev (evaluation)
+  - name: lr_1e-3
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 1.0e-3}
+    split: train (updates), dev (evaluation)
+  - name: lr_3e-3
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 3.0e-3}
+    split: train (updates), dev (evaluation)
+  - name: lr_1e-2
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 1.0e-2}
+    split: train (updates), dev (evaluation)
+  - name: lr_3e-2
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 3.0e-2}
+    split: train (updates), dev (evaluation)
+  - name: lr_1e-1
+    what: *lr_what
+    seeds: [0]
+    config: {matrix_lr: 1.0e-1}
+    split: train (updates), dev (evaluation)
+  - name: timing_F_K8
+    what: &timing_what smoke.run_mode on the GH200 config, 20 untimed + 200 timed updates, timing and R_t on
+    seeds: [0]
+    config: {mode: F_K8}
+    split: train
+  - name: timing_F_K64
+    what: *timing_what
+    seeds: [0]
+    config: {mode: F_K64}
+    split: train
+  - name: timing_every
+    what: *timing_what
+    seeds: [0]
+    config: {mode: every}
+    split: train
+  - name: timing_qr_full_K16
+    what: *timing_what
+    seeds: [0]
+    config: {mode: qr_full_K16}
     split: train
 metrics:
   primary: final dev NLL (1221 updates) per LR arm
