@@ -1,0 +1,15 @@
+# T-0044 smoke prefix: R1's Dense42M recipe on a short schedule (the 5 % warmup is over by step 6), with
+# checkpoints at the smoke fork's early point (20) and fork (101 = 20 + 64 basis + 16 window + 1).
+# Not evidence for anything: it only sizes the gate-1 engine on an L4.
+extends: ../p1_prefix/r1.yaml
+experiment:
+  tag: h07p1-smoke-prefix
+protocol:
+  target_main_tokens: 1654784  # 101 steps of 16 x 1,024 tokens
+  steps: 101
+  checkpoint_steps: [20, 101]
+  log_every: 1
+resources:
+  max_main_tokens: 1654784
+  max_wall_hours: 1
+  max_gpu_hours: 0.2

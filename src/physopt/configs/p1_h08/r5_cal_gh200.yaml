@@ -1,0 +1,7 @@
+# The calibration prefix on a GH200: the same global batch (16 x 1,024) in one microbatch of 16. The microbatch
+# layout changes the BF16 accumulation, so this trajectory is not bit-comparable with the L4 (8 x 2) one.
+extends: r5_cal.yaml
+experiment:
+  tag: p1-h08-r5-cal-gh200
+runtime:
+  microbatch_size: 16
