@@ -202,11 +202,11 @@ def _flip(x: torch.Tensor) -> torch.Tensor:
 
 def eigh_descending(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, bool]:
     """``torch.linalg.eigh`` with EO's FP64 fallback (``eigh_with_fallback``), eigenvalues in
-    descending order. Returns ``(eigenvalues, eigenvectors, fell_back)``."""
+    descending order. Only a numerical solver failure triggers FP64. Returns ``(eigenvalues, eigenvectors, fell_back)``."""
     fell_back = False
     try:
         lam, vec = torch.linalg.eigh(x)
-    except (torch.linalg.LinAlgError, RuntimeError):
+    except torch.linalg.LinAlgError:
         fell_back = True
         lam, vec = torch.linalg.eigh(x.to(torch.float64))
     return _flip(lam.to(x.dtype)), _flip(vec.to(x.dtype)), fell_back
@@ -730,13 +730,13 @@ class ScheduledShampoo(torch.optim.Optimizer):
                     for k, i in enumerate(idxs):
                         out[i] = (lam[k], vec[k])
                     continue
-                except (torch.linalg.LinAlgError, RuntimeError):
+                except torch.linalg.LinAlgError:
                     pass  # one matrix of the batch failed: one by one, with the FP64 fallback
             for i, m in zip(idxs, mats, strict=True):
                 w, side, bi = jobs[i]
                 try:
                     lam1, vec1, fell = eigh_descending(m)
-                except (torch.linalg.LinAlgError, RuntimeError) as exc:
+                except torch.linalg.LinAlgError as exc:
                     self._fail(w, side, bi, "eigh", "eigh failed", exc)
                 self.counters.eigh_fallbacks += int(fell)
                 out[i] = (lam1, vec1)
@@ -797,7 +797,7 @@ class ScheduledShampoo(torch.optim.Optimizer):
                     est = torch.gather(est, -1, order)
                     z = torch.gather(z, -1, order.unsqueeze(-2).expand_as(z))
                     res = [(est[k], z[k]) for k in range(len(idxs))]
-            except (torch.linalg.LinAlgError, RuntimeError) as exc:
+            except torch.linalg.LinAlgError as exc:
                 self._fail(w, side, bi, "qr", "QR repair failed", exc)
             for k, i in enumerate(idxs):
                 lam, vec = res[k]

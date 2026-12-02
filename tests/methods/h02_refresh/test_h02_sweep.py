@@ -171,7 +171,7 @@ def make_row(beta, dl, *, spikes=(), diverged=(), ref_outcome="finished", seed=0
             if kk == k:
                 loss[step - 1] += h
         forks[f_name(beta, k)] = _fork(loss, "diverged" if k in diverged else "finished", k)
-    return {"beta1": beta, "forks": forks}
+    return {"beta1": beta, "forks": forks, "status": "complete", "problems": {}, "wall_seconds": 0}
 
 
 def dl_of(*vals):
@@ -266,6 +266,26 @@ def test_c1_holds_when_the_peak_moves_monotonically_with_beta1():
     assert d["outcome"] == "holds" and d["k_star_by_beta"] == {0.8: 8, 0.9: 16, 0.95: 16, 0.98: 32}
     # bands: the largest margin (0.9, K 16), then the largest among rows with another K* (0.8, K 8)
     assert [(b["beta1"], b["K"]) for b in d["bands"]] == [(0.9, 16), (0.8, 8)]
+
+
+@pytest.mark.parametrize("arm", ["row_b0.8", "rep_b0.9"])
+@pytest.mark.parametrize("failure", ["missing", "unpaired"])
+def test_analysis_withholds_bands_until_all_row_jobs_succeed(tmp_path, arm, failure):
+    rows = {sweep.row_name(b): r for b, r in _rows(GOOD).items()}
+    rows["rep_b0.9"] = _rep({**GOOD[0.9], 8: 0.005})
+    if failure == "missing":
+        del rows[arm]
+    else:
+        rows[arm].update(status="failed", problems={"unpaired": ["K=8"]})
+    for name, result in rows.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "result.json").write_text(json.dumps(result))
+
+    report = sweep.analyze(tmp_path)
+    decision = report["c1"]
+    assert decision["outcome"] == "not_evaluable" and decision["bands"] == []
+    assert decision["tau"] is None and arm in decision["meaning"]
+    assert arm not in report["secondary"]
 
 
 def test_c1_outcomes_without_a_moving_fingerprint():
@@ -491,6 +511,39 @@ def test_an_instability_in_a_fork_is_a_diverged_arm(pipeline, tmp_path, monkeypa
     )
     assert "RefreshError" in f[f_name(0.8, 4)]["failure"]["cause"]
     assert f[ref_name(0.8)]["outcome"] == "finished" and f[f_name(0.8, 2)]["outcome"] == "finished"
+
+
+@pytest.mark.parametrize(
+    ("failure", "outcome", "attempts"),
+    [(torch.OutOfMemoryError, "error", 1), (torch.linalg.LinAlgError, "diverged", 2)],
+)
+def test_eigensolver_failure_in_a_fork(pipeline, tmp_path, monkeypatch, failure, outcome, attempts):
+    from physopt.methods.h02_refresh.shampoo import ScheduledShampoo
+
+    out, _, _, _ = pipeline
+    original = ScheduledShampoo._eigh_many
+    dtypes = []
+
+    def fail_eigh(matrix):
+        dtypes.append(matrix.dtype)
+        raise failure("injected solver failure")
+
+    def solve(self, jobs):
+        if self.param_groups[0]["K"] == 2:
+            with monkeypatch.context() as patch:
+                patch.setattr(torch.linalg, "eigh", fail_eigh)
+                return original(self, jobs)
+        return original(self, jobs)
+
+    monkeypatch.setattr(ScheduledShampoo, "_eigh_many", solve)
+    row = sweep.run_row(
+        "row_b0.8", tmp_path, TINY_PLAN, prefix_dir=out / "prefix", evaluator_factory=_stub()
+    )
+    name = f_name(0.8, 2)
+    assert row["forks"][name]["outcome"] == outcome
+    assert dtypes == [torch.float32, torch.float64][:attempts]
+    assert row["status"] == ("failed" if outcome == "error" else "complete")
+    assert row["problems"]["errors"] == ([name] if outcome == "error" else [])
 
 
 def test_a_non_finite_dev_nll_is_a_diverged_arm(pipeline, tmp_path):

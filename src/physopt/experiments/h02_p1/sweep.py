@@ -36,6 +36,7 @@ The decision rule (C1 of H-0007, fixed before any number of this experiment exis
   not survive is spike-only. A peak whose arm diverged needs no spike check.
 * A row's ``K*`` = its surviving peak with the largest margin (ties: the smaller K). A row is valid when its
   reference finished all steps and every other arm finished or diverged.
+* All four main row jobs and the replicate must complete with their pairing checks passed before C1 is computed.
 * Outcome: ``not_evaluable`` (no tau, or fewer than two valid main rows) -> inconclusive, stop;
   ``no_fingerprint`` (no valid main row has a surviving peak: flat, monotone, or spike-only) -> H-0007 challenged,
   stop; ``holds`` (at least two valid rows have a K*, not all equal, and K* ordered by beta1 is monotone,
@@ -301,6 +302,10 @@ def monotone(seq: Sequence[int]) -> bool:
     return all(a <= b for a, b in pairs) or all(a >= b for a, b in pairs)
 
 
+def row_complete(row: Mapping[str, Any]) -> bool:
+    return row.get("status") == "complete" and not any(row["problems"].values())
+
+
 def c1_decision(
     rows: Mapping[float, Mapping[str, Any]],
     rep: Mapping[str, Any] | None,
@@ -308,13 +313,25 @@ def c1_decision(
     window: tuple[int, int] = WINDOW,
 ) -> dict[str, Any]:
     """The C1 outcome from the main rows ``{beta1: row result}`` and the replicate row (see the module doc)."""
+    required = {row_name(b): rows.get(b) for b in ROW_BETAS}
+    required[row_name(REPLICATE_BETA, True)] = rep
+    incomplete = [name for name, row in required.items() if row is None or not row_complete(row)]
+    if incomplete:
+        return {
+            "outcome": "not_evaluable",
+            "meaning": f"Missing or unsuccessful row jobs: {', '.join(incomplete)}",
+            "tau": None,
+            "noise": {"d": {}, "tau": None, "n_finite": 0},
+            "rows": {},
+            "replicate": None,
+            "valid_rows": [],
+            "rows_with_peak": [],
+            "k_star_by_beta": {},
+            "bands": [],
+        }
+    assert rep is not None
     steps = window_steps(window)
-    main_rep = rows.get(REPLICATE_BETA)
-    noise = (
-        noise_tau(row_excess(main_rep, ks, steps), row_excess(rep, ks, steps))
-        if main_rep is not None and rep is not None
-        else {"d": {}, "tau": None, "n_finite": 0}
-    )
+    noise = noise_tau(row_excess(rows[REPLICATE_BETA], ks, steps), row_excess(rep, ks, steps))
     tau = noise["tau"]
     analysed = {b: analyze_row(r, tau, ks, window) for b, r in sorted(rows.items())}
     valid = [b for b, a in analysed.items() if a["valid"]]
@@ -337,7 +354,7 @@ def c1_decision(
             {"beta1": b, "K": analysed[b]["k_star"], "margin": analysed[b]["margin"]}
             for b in (first, second)
         ]
-    rep_row = analyze_row(rep, tau, ks, window) if rep is not None else None
+    rep_row = analyze_row(rep, tau, ks, window)
     verdict_hint = {
         "holds": "C1 holds: go to stage E with the bands",
         "no_fingerprint": "no frequency fingerprint: H-0007 challenged, stop",
@@ -895,11 +912,12 @@ def analyze(out: Path, plan: SweepPlan = SweepPlan()) -> dict[str, Any]:
         [] if rep else [row_name(REPLICATE_BETA, True)]
     )
     decision = c1_decision(rows, rep, plan.ks, plan.window)
-    if missing:
-        decision = {**decision, "outcome": "not_evaluable", "meaning": f"rows missing: {missing}"}
-    sec = {row_name(b): secondary(r, plan.ks, plan.window) for b, r in sorted(rows.items())}
-    if rep:
-        sec[row_name(REPLICATE_BETA, True)] = secondary(rep, plan.ks, plan.window)
+    present = {row_name(b): r for b, r in sorted(rows.items())}
+    if rep is not None:
+        present[row_name(REPLICATE_BETA, True)] = rep
+    sec = {
+        name: secondary(r, plan.ks, plan.window) for name, r in present.items() if row_complete(r)
+    }
     analysis = {
         "c1": decision,
         "missing_rows": missing,
@@ -919,11 +937,10 @@ def analyze(out: Path, plan: SweepPlan = SweepPlan()) -> dict[str, Any]:
             )
         },
         "secondary": sec,
-        "row_status": {row_name(b): (r["status"], r["problems"]) for b, r in rows.items()},
+        "row_status": {name: (r["status"], r["problems"]) for name, r in present.items()},
         "costs_gpu_hours": {
             "prefix": (prefix or {}).get("wall_seconds", 0) / 3600,
-            "rows": sum(r["wall_seconds"] for r in [*rows.values(), *([rep] if rep else [])])
-            / 3600,
+            "rows": sum(r["wall_seconds"] for r in present.values()) / 3600,
         },
         "commit_of_analysis": _git("rev-parse", "HEAD"),
     }

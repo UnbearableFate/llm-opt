@@ -67,8 +67,8 @@ arms:
     split: train (updates), dev (evaluation)
 fork_outcomes: >
   finished (all 1221 updates); diverged (an instability: non-finite loss or update, failed refresh, RefreshError or
-  LinAlgError also when wrapped in OptimizerStepError (calib.instability_cause), or a non-finite dev NLL) - a result,
-  dL = +inf, never retried; error (any other exception, a resource stop, a missing record) - not a result: the row
+  numerical LinAlgError also when wrapped in OptimizerStepError (calib.instability_cause), or a non-finite dev NLL) - a result,
+  dL = +inf, never retried; error (any other exception, including allocator failure during decomposition, a resource stop, a missing record) - not a result: the row
   job exits non-zero and the task is blocked for a fix. A row job that ends without result.json (walltime, node,
   scheduler) is rerun once as a new attempt with 1.5x the walltime; a second loss blocks the task.
 metrics:
@@ -94,6 +94,8 @@ decision:
     (ties: smaller K). Shape otherwise: spike_only, flat (all of 0, dL(8..64) within tau), monotone_up (staler is
     worse), monotone_down, other.
   c1: >
+    Require complete results and successful pairing checks for all five row jobs; a missing or failed job yields
+    not_evaluable with no bands until its execution issue is resolved. With complete inputs,
     not_evaluable (no tau, or fewer than two valid main rows) -> inconclusive, stop.
     no_fingerprint (no valid main row has a K*) -> H-0007 challenged (no frequency fingerprint), stop.
     holds (>= 2 valid rows have a K*, not all equal, K* ordered by beta1 monotone, non-decreasing or non-increasing) -> stage E.
