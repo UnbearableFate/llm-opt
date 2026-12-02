@@ -36,4 +36,4 @@ metrics:
 stop_when: steps_reached or any nonfinite step (nonfinite_policy fail_run) or wall > 12 h
 outputs:
   - run directory under $RUNS (checkpoints, metrics, final manifest, digest) — not committed (size ~3.5 GB)
-  - research/work/T-0039/r1/RESULT.md: run dir path, commit, checks table, checkpoint list with digests, ledger cost
+  - research/work/T-0043/RESULT.md: run dir path, commit, checks table, checkpoint list with digests, ledger cost
