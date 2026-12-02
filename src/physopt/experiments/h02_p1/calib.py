@@ -104,6 +104,7 @@ def choose_lr(results: Mapping[float, float | None]) -> dict[str, Any]:
     """The chosen LR: the smallest LR whose final dev NLL is within ``TIE`` of the best finite one.
 
     ``bracketed`` says whether both ladder neighbours of the best were tested (or lie outside the ladder);
+    ``at_edge`` whether the best is the lowest or highest ladder value (the optimum may lie outside the ladder);
     ``complete`` whether the rule asks for no further run.
     """
     valid = {lr: v for lr, v in results.items() if v is not None and math.isfinite(v)}
@@ -113,6 +114,7 @@ def choose_lr(results: Mapping[float, float | None]) -> dict[str, Any]:
             "best": None,
             "best_nll": None,
             "bracketed": False,
+            "at_edge": False,
             "complete": not next_lrs(results),
             "within_tie": [],
         }
@@ -125,6 +127,7 @@ def choose_lr(results: Mapping[float, float | None]) -> dict[str, Any]:
         "best": best,
         "best_nll": valid[best],
         "bracketed": bracketed,
+        "at_edge": best in (LADDER[0], LADDER[-1]),
         "complete": not next_lrs(results),
         "within_tie": within,
     }
@@ -191,6 +194,39 @@ def _manifest(
             **extra,
         },
     )
+
+
+# --- what counts as a failed (unstable) run --------------------------------------------------------
+def instability_types() -> tuple[type[BaseException], ...]:
+    """Exceptions that end an LR arm as a failed run: non-finite steps or updates, a failed refresh."""
+    import torch
+
+    from physopt.methods.h02_refresh.shampoo import RefreshError
+    from physopt.optim.composite import NonFiniteUpdateError
+    from physopt.runtime.runner import NonFiniteStepError
+
+    return (NonFiniteStepError, NonFiniteUpdateError, RefreshError, torch.linalg.LinAlgError)
+
+
+def instability_cause(exc: BaseException) -> BaseException | None:
+    """The instability behind ``exc``, or ``None`` when ``exc`` is a bug.
+
+    ``CompositeOptimizer.step`` wraps any exception of a sub-optimizer into ``OptimizerStepError`` (``raise ...
+    from failure``), so the chain of ``__cause__`` is followed through those wrappers only.
+    """
+    from physopt.optim.composite import OptimizerStepError
+
+    kinds = instability_types()
+    seen: set[int] = set()
+    e: BaseException | None = exc
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        if isinstance(e, kinds):
+            return e
+        if not isinstance(e, OptimizerStepError):
+            return None
+        e = e.__cause__
+    return None
 
 
 # --- data check ----------------------------------------------------------------------------------
@@ -330,18 +366,7 @@ def run_lr_arm(
     opt = find_optimizer(runner)
     attach_diagnostics(runner, timing=False, update_rms=True, r_t=True, report_every=report_every)
     evaluate = (evaluator_factory or make_dev_evaluator)(spec, dev_sequences)
-    from physopt.methods.h02_refresh.shampoo import RefreshError
-    from physopt.optim.composite import NonFiniteUpdateError, OptimizerStepError
-    from physopt.runtime.runner import NonFiniteStepError
-
-    # only these end a run as "failed" (a result); any other exception is a bug and propagates
-    TRAINING_FAILURES = (
-        NonFiniteStepError,
-        NonFiniteUpdateError,
-        OptimizerStepError,
-        RefreshError,
-        torch.linalg.LinAlgError,
-    )
+    from physopt.optim.composite import OptimizerStepError
 
     steps_log: list[dict[str, Any]] = []
     evals: list[dict[str, Any]] = []
@@ -373,10 +398,17 @@ def run_lr_arm(
                 if not math.isfinite(ev["nll"]):
                     status, failure = "failed", {"step": t, "reason": "non-finite dev NLL"}
                     break
-    except TRAINING_FAILURES as exc:  # instability of this LR: a failed run, kept and reported
-        status, failure = (
+    except (OptimizerStepError, *instability_types()) as exc:
+        cause = instability_cause(exc)
+        if cause is None:  # a bug (also when wrapped by the composite optimizer): it propagates
+            raise
+        status, failure = (  # an instability of this LR: a failed run, kept and reported
             "failed",
-            {"step": len(steps_log) + 1, "reason": f"{type(exc).__name__}: {exc}"},
+            {
+                "step": len(steps_log) + 1,
+                "reason": f"{type(exc).__name__}: {exc}",
+                "cause": f"{type(cause).__name__}: {cause}",
+            },
         )
     wall = time.perf_counter() - t0
 

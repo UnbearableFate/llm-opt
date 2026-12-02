@@ -18,7 +18,8 @@ arms:
     what: CUDA cases of tests/methods/h02_refresh (pytest -k cuda) on the GH200; first job, gates the rest
     seeds: []
     split: none
-    pass: returncode 0, passed > 0, failed 0, errors 0; counts recorded (local L4 selection had 18 of 154)
+    pass: returncode 0, passed > 0, failed 0, errors 0; counts recorded (local L4 at f120492: 18 of 176 selected,
+      17 passed, 1 skipped by design (FP64-on-CUDA case), 158 deselected)
   - name: lr_<value>
     what: from scratch, 1221 updates (20,004,864 tokens), matrix LR = value; dev NLL after 0, 305, 610, 916, 1221 updates
     values: [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]   # the ladder; which ones run is the rule below
@@ -27,8 +28,12 @@ arms:
     rule: >
       Round 1: 3e-4, 3e-3, 3e-2. Then, repeatedly, the untested ladder neighbours of the LR with the lowest final dev
       NLL (calib.next_lrs; `calib next-arms` prints them), until both neighbours of the best are tested or outside the
-      ladder. At most 8 runs. A run that fails (non-finite loss or dev NLL, RefreshError, rejected step) counts as
-      tested and is never best; it is kept and reported, not retried.
+      ladder. At most 8 runs. A run that fails by instability (non-finite loss, update or dev NLL, rejected step,
+      RefreshError or LinAlgError, also when wrapped in OptimizerStepError: calib.instability_cause) counts as tested
+      and is never best; it is kept and reported, not retried. Any other exception is a bug: it propagates, writes no
+      result and stops the experiment for a fix. A job that ends without a result.json (walltime kill, node or
+      scheduler failure, never started) is not a result: it is rerun once as a new attempt of the same run with 1.5x
+      the walltime; a second loss is reported and blocks the task.
   - name: timing_<mode>
     what: smoke.run_mode on the GH200 config, 20 untimed + 200 timed updates, timing and R_t on
     modes: [F_K8, F_K64, every, qr_full_K16]
@@ -42,7 +47,8 @@ metrics:
 decision:
   chosen_lr: >
     The smallest LR whose final dev NLL is within 0.01 nats of the best finite one (calib.choose_lr). If the best is
-    not bracketed when the rule stops, the choice is still made and flagged.
+    not bracketed when the rule stops, or is at a ladder end (at_edge: 1e-4 or 1e-1), the choice is still made and
+    flagged.
   costs: GH200 hours of stages C-F derived from the timing arms (calib.stage_costs), used to size the next experiments
 stop_when:
   - gpu_tests fails -> stop all, fix locally, new design commit
@@ -52,4 +58,5 @@ budget:
   runs: 1 + at most 8 + 4 = 13 jobs (+ failed starts)
   tokens: at most 8 x 20.0M + 4 x 3.6M = about 175M
   gpu_hours: 1.5 (cap; estimate about 0.8)
-  walltime_per_job: gpu_tests 20 min, lr 30 min, timing 15 min (to be cut after the first measured job, about 1.5x)
+  walltime_per_job: first requests gpu_tests 15 min, lr 20 min, timing 10 min; after the first LR and timing jobs,
+    about 1.5x their measured wall time

@@ -295,7 +295,9 @@ def test_check_data_on_the_local_v1_split_files():
         calib.check_data("src/physopt/configs/data/v1.json", splits=("text/nosuchsplit",))
 
 
-def test_a_training_failure_is_a_failed_run_but_a_bug_propagates(tmp_path: Path, monkeypatch):
+def test_a_training_failure_at_the_runner_is_a_failed_run_but_a_bug_propagates(
+    tmp_path: Path, monkeypatch
+):
     from physopt.methods.h02_refresh.shampoo import RefreshError
     from physopt.runtime.runner import Runner
 
@@ -331,3 +333,94 @@ def test_a_training_failure_is_a_failed_run_but_a_bug_propagates(tmp_path: Path,
             eval_at=(2,),
             evaluator_factory=_stub_factory([4.0]),
         )
+
+
+# RV-0052 F1: the composite optimizer wraps every sub-optimizer exception into OptimizerStepError; only an
+# instability behind it may end the arm as a failed run, a bug inside the optimizer must propagate.
+def _patch_optimizer_step(monkeypatch, exc_factory, at_call: int):
+    from physopt.methods.h02_refresh.shampoo import ScheduledShampoo
+
+    real = ScheduledShampoo.step
+    calls = {"n": 0}
+
+    def patched(self, *a, **k):
+        calls["n"] += 1
+        if calls["n"] == at_call:
+            raise exc_factory()
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(ScheduledShampoo, "step", patched)
+
+
+def test_refresh_error_inside_the_optimizer_is_a_failed_run(tmp_path: Path, monkeypatch):
+    from physopt.methods.h02_refresh.shampoo import RefreshError
+
+    _patch_optimizer_step(
+        monkeypatch, lambda: RefreshError("eigh failed", step=2, stage="eigh", param="x"), 3
+    )
+    res = calib.run_lr_arm(
+        1e-2, tmp_path, config=TINY, steps=4, eval_at=(4,), evaluator_factory=_stub_factory([4.0])
+    )
+    assert res["status"] == "failed" and res["steps_done"] == 2
+    assert "OptimizerStepError" in res["failure"]["reason"]
+    assert res["failure"]["cause"].startswith("RefreshError")
+    assert calib.lr_results(tmp_path) == {1e-2: None}
+
+
+def test_linalg_error_inside_the_optimizer_is_a_failed_run(tmp_path: Path, monkeypatch):
+    _patch_optimizer_step(monkeypatch, lambda: torch.linalg.LinAlgError("ill-conditioned"), 2)
+    res = calib.run_lr_arm(
+        1e-2, tmp_path, config=TINY, steps=3, eval_at=(3,), evaluator_factory=_stub_factory([4.0])
+    )
+    assert res["status"] == "failed" and "LinAlgError" in res["failure"]["cause"]
+
+
+@pytest.mark.parametrize("bug", [KeyError, TypeError, IndexError])
+def test_a_bug_inside_the_optimizer_propagates(tmp_path: Path, monkeypatch, bug):
+    from physopt.optim.composite import OptimizerStepError
+
+    _patch_optimizer_step(monkeypatch, lambda: bug("a bug, not an instability"), 2)
+    with pytest.raises(OptimizerStepError) as info:
+        calib.run_lr_arm(
+            1e-2,
+            tmp_path,
+            config=TINY,
+            steps=3,
+            eval_at=(3,),
+            evaluator_factory=_stub_factory([4.0]),
+        )
+    assert isinstance(info.value.__cause__, bug)
+    assert not (tmp_path / "lr_1e-2" / "result.json").exists()  # no result: not counted as tested
+    assert calib.lr_results(tmp_path) == {}
+
+
+def test_instability_cause_follows_only_optimizer_wrappers():
+    from physopt.methods.h02_refresh.shampoo import RefreshError
+    from physopt.optim.composite import NonFiniteUpdateError, OptimizerStepError
+    from physopt.runtime.runner import NonFiniteStepError
+
+    def wrap(inner, outer=OptimizerStepError):
+        try:
+            try:
+                raise inner
+            except Exception as e:
+                raise outer("wrapped") from e
+        except Exception as w:  # noqa: BLE001 - the test returns the wrapper it built
+            return w
+
+    r = RefreshError("x", step=1, stage="eigh")
+    assert calib.instability_cause(r) is r
+    assert calib.instability_cause(wrap(r)) is r
+    assert calib.instability_cause(wrap(wrap(r))) is r
+    assert isinstance(calib.instability_cause(NonFiniteStepError("x")), NonFiniteStepError)
+    assert isinstance(calib.instability_cause(NonFiniteUpdateError("x")), NonFiniteUpdateError)
+    assert calib.instability_cause(wrap(KeyError("bug"))) is None
+    assert calib.instability_cause(OptimizerStepError("no cause")) is None
+    assert calib.instability_cause(wrap(r, outer=RuntimeError)) is None  # only optimizer wrappers
+
+
+def test_choice_flags_a_best_at_the_ladder_edge():
+    ch = calib.choose_lr({3e-4: 3.7, 3e-3: 3.6, 3e-2: 3.5, 1e-2: 3.55, 1e-1: 3.4})
+    assert ch["best"] == 1e-1 and ch["bracketed"] and ch["at_edge"]
+    ch = calib.choose_lr({3e-4: 3.7, 3e-3: 3.5, 3e-2: 3.6, 1e-3: 3.55, 1e-2: 3.56})
+    assert ch["best"] == 3e-3 and not ch["at_edge"]

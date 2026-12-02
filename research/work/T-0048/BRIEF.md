@@ -34,8 +34,11 @@ Submission: environment variables `H02_ARM`, `H02_OUT`, `H02_WORKSPACE`, `PHYSOP
 `SR_COMMIT` (and nothing that changes the driver). Walltime: first jobs `gpu_tests` 15 min, LR 20 min, timing 10 min;
 after the first LR arm and the first timing arm have finished, size the rest at about 1.5x their measured wall time.
 Register each attempt (`rl run register --task T-0048 --arm <arm> --seed 0 --resource miyabi ...`) just before its
-job is submitted; one attempt per arm; a failed LR run is a result (do not retry it); a job that never started
-(scheduler, staging, MPI/module error before the driver ran) may be retried as a new attempt of the same run.
+job is submitted; one attempt per arm. A failed LR run (its result.json says `failed`, an instability) is a result:
+do not retry it. A job that ends without a result.json (walltime kill, node or scheduler failure, never started,
+module/staging error) is not a result: rerun it once as a new attempt of the same run with 1.5x the walltime; if
+that one also ends without a result, block the task. If an arm exits with a Python traceback that is not an
+instability (no result.json is written then), stop submitting and block the task with the log: it is a bug.
 
 ## After
 
