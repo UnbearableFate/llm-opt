@@ -60,3 +60,9 @@ a larger code train split needs the user's decision (constraints: data file list
   calibration experiment E-0020 (T-0052): R4 (formal, reused by E-b) → fast at 3 LRs → slow + kicked fast
   (margin m, V_target) → 4 control branches (+ cap 1.0 if the cap dominates) → frozen.json. Rules in
   src/physopt/configs/h06_p1/calib/DESIGN.md (on sr/T-0052). Design review RV-0058 requested. L4 after H08's R1.
+- 04:30 RV-0058/RV-0059 passed (low note: check the fastpert kick fired; put in the dispatch note); T-0052
+  dispatched (L4 after H08's R1). E-0021/T-0053 (evidence) written on sr/T-0053 (1af6616): rule in
+  h06_p1_evidence.py, frozen.json a run-time input (configs generated in the job and re-checked by `decide`),
+  one Miyabi GH200 node with the five arms in sequence (wall times comparable; replaces "one node per arm"),
+  R4 reused from E-0020 (L4-made, copied), test split opened once on the L4 only after a dev pass. Trials: L4
+  smoke and GH200 smoke (sizes the walltime). Design review RV-0060 requested.
