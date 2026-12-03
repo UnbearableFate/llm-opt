@@ -452,14 +452,37 @@ class Runner:
         finally:
             self._step_tokens = None
 
-    def _train_step(self) -> StepResult:
+    @contextlib.contextmanager
+    def clipped_batch_gradients(self, sample_ids: Sequence[int]) -> Iterator[StepResult]:
+        """Expose base training gradients for a supplied batch, through the usual clipping.
+
+        The optimizer, research hooks, clocks and data cursor are bypassed. Use only with a
+        forward that does not mutate model state. The caller owns RNG isolation across batches.
+        """
+        if self._in_shadow or self._step_tokens is not None or self._grads():
+            raise RuntimeError(
+                "gradient observations require an idle runner with cleared gradients"
+            )
+        was_training = self.adapter.model.training
+        stats, self.stats = self.stats, StepStats()
+        try:
+            yield self._train_step(gradient_batch=list(sample_ids))
+        finally:
+            self._zero_grads()
+            self._step_tokens = None
+            self.stats = stats
+            self.adapter.model.train(was_training)
+
+    def _train_step(self, *, gradient_batch: list[int] | None = None) -> StepResult:
         cfg, env = self.config, self.env
         times: dict[str, float] = {}
         timer = self._timer
         timer.reset()
+        gradient_only = gradient_batch is not None
+        cost = CostCounters() if gradient_only else self.cost
 
         # (1) freeze sample IDs (cursor advances) and LR
-        ids = self.source.next_global_batch()
+        ids = gradient_batch if gradient_only else self.source.next_global_batch()
         lr = self.schedule.lr(self.clock.committed_main_tokens)
         M, slot_ids = self._local_slots(ids)
         microbatches = self._load_microbatches(slot_ids)
@@ -483,7 +506,8 @@ class Runner:
             if sum(domain_tokens) != N:
                 raise ValueError("batch contains valid tokens from an unweighted domain")
         self._step_tokens = N
-        self.clock.consumed_tokens += N
+        if not gradient_only:
+            self.clock.consumed_tokens += N
         times["data"] = timer.lap()
         ctx = StepContext(list(ids), N, lr, microbatches, shadow=self._in_shadow)
         if self._in_shadow:
@@ -491,6 +515,8 @@ class Runner:
 
         if N == 0 or 0 in domain_tokens:
             reason = "no_valid_tokens" if N == 0 else "missing_domain_tokens"
+            if gradient_only:
+                raise ValueError(f"gradient observation rejected: {reason}")
             self.clock.rejected_steps += 1
             self.emit("step_rejected", reason=reason, sample_ids=list(ids), lr=lr)
             return StepResult(
@@ -545,11 +571,11 @@ class Runner:
             finally:
                 self.current_microbatch = None
             s_local += s.detach().to(torch.float64)
-            self.cost.forward_passes += 1
-            self.cost.backward_passes += 1
-            self.cost.microbatches += 1
-            self.cost.dummy_microbatches += int(mb.is_dummy)
-            self.cost.forward_tokens += mb.n_tokens
+            cost.forward_passes += 1
+            cost.backward_passes += 1
+            cost.microbatches += 1
+            cost.dummy_microbatches += int(mb.is_dummy)
+            cost.forward_tokens += mb.n_tokens
             if self._in_shadow:
                 self.cost.shadow_microbatches += 1
                 self.cost.shadow_tokens += mb.n_tokens
@@ -568,16 +594,19 @@ class Runner:
             else loss_sum / N
         )
         ctx.loss_sum = float(loss_sum)
-        ctx.stats = self.stats.reduce(env)
-        for hook in self._post_backward_hooks:
-            hook(self, ctx)
-        for m in self.modules:
-            m.after_backward(self, ctx)
+        if not gradient_only:
+            ctx.stats = self.stats.reduce(env)
+            for hook in self._post_backward_hooks:
+                hook(self, ctx)
+            for m in self.modules:
+                m.after_backward(self, ctx)
 
         # (4) rank-consistent non-finite check
         grad_norm_t = self._norm(self._grads())
         local_bad = not (bool(torch.isfinite(grad_norm_t)) and math.isfinite(loss))
         if env.any_flag(local_bad):
+            if gradient_only:
+                raise NonFiniteStepError("non-finite loss or gradient during observation")
             return self._handle_nonfinite(ctx, N, lr, times, M)
         grad_norm = float(grad_norm_t)
         ctx.grad_norm = grad_norm
@@ -598,6 +627,23 @@ class Runner:
                     torch.nn.utils.clip_grads_with_norm_(g["params"], max_norm, gnorm)
             clip_coef = min(coefs) if coefs else 1.0
         times["clip"] = timer.lap()
+        if gradient_only:
+            return StepResult(
+                True,
+                "ok",
+                N,
+                loss,
+                lr,
+                list(ids),
+                grad_norm=grad_norm,
+                clip_coef=clip_coef,
+                clipped=clip_coef < 1.0,
+                group_grad_norms=group_norms,
+                times=times,
+                microbatches=M,
+                domain_tokens=domain_tokens,
+                domain_mean_nll=domain_means,
+            )
 
         # (5) optimizer step: once, weight decay once
         self._set_lr(lr)

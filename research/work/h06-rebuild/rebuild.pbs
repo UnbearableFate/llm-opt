@@ -1,0 +1,33 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=1:mpiprocs=1
+#PBS -l walltime=00:08:00
+#PBS -r n
+set -euo pipefail
+: "${PBS_JOBID:?}" "${PBS_O_WORKDIR:?}" "${SR_COMMIT:?}"
+cd -- "$PBS_O_WORKDIR"
+project=/work/xg24i002/x10041/llm-opt
+out="$project/runs/h06-rebuild-$PBS_JOBID"
+history="$project/runs/T-0053/formal"
+inherited="$project/runs/T-0093-4381692.opbs/raw"
+mkdir -- "$out"
+exec >"$out/driver.log" 2>&1
+test "$(git rev-parse HEAD)" = "$SR_COMMIT"
+test -z "$(git status --porcelain)"
+if ! type module >/dev/null 2>&1; then source /etc/profile.d/modules.sh; fi
+module load nvidia/25.9 nv-hpcx/25.9
+lock=$(git rev-parse --short=12 HEAD:uv.lock)
+test "$lock" = 0c24bf4b58d2
+python="$project/envs/$lock-cu130/bin/python"
+test -x "$python"
+export PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+export PHYSOPT_DATA_ROOT="$project/data" PYTHONPATH="$PWD/src:$PWD/vendor/muon-moe-routing/code"
+export CUBLAS_WORKSPACE_CONFIG=:4096:8 TMPDIR="$out/tmp" TORCHINDUCTOR_CACHE_DIR="$out/tmp/inductor"
+mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
+gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader)
+[[ "$gpu" == *GH200* && "$gpu" != *$'\n'* ]]
+printf '%s\n' "$PBS_JOBID" "$SR_COMMIT" "$lock" "$python" "$gpu" > "$out/provenance.txt"
+/usr/bin/time -v -o "$out/time.txt" timeout -k 3s 450s "$python" -B -m physopt.experiments.h06_rebuild \
+    --mode formal --history "$history" --inherited "$inherited" --out "$out/raw"
+"$python" -B research/work/h06-rebuild/audit.py "$out/raw" \
+    --mode formal --history "$history" --inherited "$inherited" --commit "$SR_COMMIT" > "$out/audit.json"
