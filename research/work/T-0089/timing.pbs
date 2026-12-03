@@ -1,0 +1,29 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=1:mpiprocs=1
+#PBS -l walltime=00:04:00
+set -eu
+: "${PBS_JOBID:?}" "${PBS_O_WORKDIR:?}" "${SR_COMMIT:?}"
+cd -- "$PBS_O_WORKDIR"
+project=/work/xg24i002/x10041/llm-opt
+out="$project/runs/T-0089-$PBS_JOBID"
+mkdir -- "$out"
+exec >"$out/driver.log" 2>&1
+test "$(git rev-parse HEAD)" = "$SR_COMMIT"
+test -z "$(git status --porcelain)"
+if ! type module >/dev/null 2>&1; then source /etc/profile.d/modules.sh; fi
+module load nvidia/25.9 nv-hpcx/25.9
+lock=$(git rev-parse --short=12 HEAD:uv.lock)
+python="$project/envs/$lock-cu130/bin/python"
+test -x "$python"
+export PHYSOPT_DATA_ROOT="$project/data" PYTHONPATH="$PWD/src:$PWD/vendor/muon-moe-routing/code"
+export PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+export CUBLAS_WORKSPACE_CONFIG=:4096:8 TMPDIR="$out/tmp" TORCHINDUCTOR_CACHE_DIR="$out/tmp/inductor"
+mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
+gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader)
+[[ "$gpu" == *GH200* && "$gpu" != *$'\n'* ]]
+printf '%s\n' "$PBS_JOBID" "$SR_COMMIT" "$lock" "$python" "$gpu" > "$out/provenance.txt"
+parent="$project/runs/T-0052/calib/r4/20261202T121615-p1-prefix-r4-v2-c50a5d51-1ea6/checkpoints/step-006103"
+"$python" -B -m physopt.experiments.h06_p1_evidence verify-data --manifest src/physopt/configs/data/v2.json
+/usr/bin/time -v -o "$out/time.txt" timeout -k 3s 195s "$python" -B -m physopt.experiments.h06_momentum_42m \
+    --mode formal-timing --parent "$parent" --steps 4 --out "$out/raw"
