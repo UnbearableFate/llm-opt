@@ -9,6 +9,13 @@ arms:
       scope: all 18 development systems with distinct explicit seeds
       primary: known-class recovery and action distinguishability per system
       groups: {fit: 64, tune: 32, score: 32}
+      positive_promotion:
+        strata: [constant/nominal, current/nominal, hidden/nominal]
+        required_systems_per_stratum: 2
+        required_resolved_unique_groups_of_32: 17
+        required_distinct_resolved_winners_dynamic: 2
+        score_groups_for_policy_contrasts: 32
+        require_all_positive_systems: true
       stage: development
       probes: 32
       probe_sd: 0.1
