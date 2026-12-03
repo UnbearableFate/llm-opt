@@ -1,0 +1,331 @@
+root	relative_path	bytes	content_digest	source
+archive	ATT-0385-1/50M/replay/compare_fork.json	94086	blake2b:09fd4f9fee1ad761a6ed58e6da14351b82ac32af53f58e4281889f42e46382f9	RES-0359
+archive	ATT-0385-1/50M/replay/layout.json	8904	blake2b:533ac5eb3dce72bd8f6f75676bd23ba029f6b4d9d159e90eb06f326bf3c97af3	RES-0359
+archive	ATT-0385-1/50M/replay/replay.json	74934	blake2b:08807cf45f0a4564d31b3de65cc5cbe8d8136f6e99e3be86c60e34272cf586bc	RES-0359
+archive	ATT-0385-1/50M/replay/run/metrics.jsonl	88798	blake2b:041ff7f889b0d149cafa826f444b39b590892fb78474ca78f4c2aac9299af720	RES-0359
+archive	ATT-0385-1/50M/replay/window_series.npz	132224	blake2b:e0466e685f4f44fa9abd7a9789b7747b2609883306c539230df083c58ead4eef	RES-0359
+archive	ATT-0385-1/ledger.jsonl	891	blake2b:a08ce1e8a480b6d32a4dfeff973073a5fa3cca9ae6c7a25eb70d0813e5c1c4e1	RES-0359
+archive	ATT-0385-1/pbs-accounting.txt	268	blake2b:2030b358fe7956dfbf5d77fb21d1548d522cda5d15ba2fefcaff6a3af4103530	RES-0359
+archive	ATT-0385-1/pbs.log	166	blake2b:5cf1ff1a2be14e0e2acae3bce2cc55412215e44bcadaa72379e578fbebec46a3	RES-0359
+archive	ATT-0385-1/pbs/4361676.opbs/gpu.csv	82	blake2b:2e4bb1e44c9f4d4c0b9483a2ecb9a1da1ef9057d5739a296eacca281898903c7	RES-0359
+archive	ATT-0385-1/pbs/4361676.opbs/provenance.txt	264	blake2b:de85debf4576beeef6ff10a95125d138b7d379c1eeeb625cf3c4512a9c51ac91	RES-0359
+archive	ATT-0396-1/analysis.log	223	blake2b:0027a771b164e06ec9dd2cbd73180d5852ba5529db90099d2d7d2a542193b3b3	RES-0373
+archive	ATT-0396-1/end.observation.json	183	blake2b:36b4988c322ff6a1dea25e28446aff48c2b42799b48519ec1d80a2babe74fe94	RES-0373
+archive	ATT-0396-1/job.pbs	2002	blake2b:87e0b8bc9357edc4bcef715fcbbc53b6dab115b526c9ca560009b8bf72bbb3ae	RES-0373
+archive	ATT-0396-1/manifest.json	41970	blake2b:26f384364dc25a73715b6bdde48bfbe211e487584a5be79a0eba8db8c4bfd434	RES-0373, RES-0376
+archive	ATT-0396-1/outputs/50M/primary/eval/comp8/arm.json	916	blake2b:288818f9cb2d7e1d2dec7cd3f11d5bd2a997490d60e22846037edc82cc01d43b	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/comp8/step-0032.npz	25612	blake2b:9a4377390733cbe95363bd72231e61f0760af2c0bec29a98ae5af9a32d82c72f	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/comp8/step-0064.npz	25612	blake2b:ed205bb6f6b810f08957b3c9d2f8763f89564fdce8f1f783c4a52138bb34121d	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/comp8/step-0128.npz	25612	blake2b:641a7021dc0ee131219fa074263d5bd3ac20fa0a71aa8342c79f5755e6b3c25c	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh16/arm.json	922	blake2b:17f612736510efeb1c5b37eec91092e4b1f41bccec74c04b70b5664c55653b5d	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh16/step-0032.npz	25612	blake2b:97adff68f142bb59420f035cdd2abd5b49bbae96224e46aa2eae7094e04d804f	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh16/step-0064.npz	25612	blake2b:435614f91cddad37e996a44a5aa8dfd470b68803358ac6e05849c253e1ca92a7	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh16/step-0128.npz	25612	blake2b:83d3cb5877afbaa301ae884a141f6c9892c2beda1359fc72546b6bf3ac0671f9	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh8/arm.json	921	blake2b:0f8cb1fb50b81e1a11543cb894706d699a903e4bbeba6ea007da58a2b402cd57	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh8/step-0032.npz	25612	blake2b:3268074cc2ac7213390896336ada4c888bf6137f31f142b31d67147800bc2de4	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh8/step-0064.npz	25612	blake2b:6ab93c02405c16246954de63f0264a3e153d78a6a35ecf3378c8c705c870f94e	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/fresh8/step-0128.npz	25612	blake2b:92f4b80446f2ce23caf21657c1d8c3e97c72421adfb2e053f028ea580b8f1888	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/full/arm.json	1219	blake2b:aa492544d5e4b08b617c4c007afc95a133c0160a34e43e58680517e1654fae37	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/full/fork_check.json	315	blake2b:a1442c538330afbd28a6f9dca4e0fcc22bfebecc794d39a7e5475a2dc97dc5bd	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/full/step-0000-repeat.npz	25612	blake2b:8ace386afbecd89fd931b53895c747415b3447faa5cb66e983d133b251a1cf40	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/full/step-0000.npz	25612	blake2b:8ace386afbecd89fd931b53895c747415b3447faa5cb66e983d133b251a1cf40	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/full/step-0032.npz	25612	blake2b:2e5e3518b8563b5966aee1dbd48ae706c9d7273290f5bfa03a6e454ec3c02b16	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/full/step-0064.npz	25612	blake2b:b7184ba101f313b33caf9f541bded6a2934fbbf562da1616fa00e31e50e889c2	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/full/step-0128.npz	25612	blake2b:ae4170454df0d391ed206dcedabc936a2d920a0c737b708abf038964a63f67c1	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj16/arm.json	922	blake2b:e00372d89ae566eecf0e27c87a01e61c9e2f4bc3f8bcaf3e92b6f4fbf4581b71	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj16/step-0032.npz	25612	blake2b:27bcb7a9f139dad96f50414856ef4e14a066f954b5bb66e586cb22fb345df95a	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj16/step-0064.npz	25612	blake2b:192c848f6b155b0067919e50e381ecd9a2df1432331633f441bec9f8629ff1f7	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj16/step-0128.npz	25612	blake2b:5b1e03b9ffc2bc0e0c99b1232d9c04ff204c0518261e1874ff90cf53749ccf02	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj8/arm.json	915	blake2b:651095fc3d756c06801cbe679e32aa77d2138eeeb85dbafa11da87a0e460f4cd	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj8/step-0032.npz	25612	blake2b:778718cbfbe3377f8011e455360502642945cc17f76610a2690a0278be1eb8db	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj8/step-0064.npz	25612	blake2b:4a1263369dcda289312a052ce9d1af99c32156345a03e1e0386cf6a446727dae	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/eval/proj8/step-0128.npz	25612	blake2b:6eec1e4ac2992b82845aa73f03d57559c95d11f7b7a92e0817ee5b2899cb617b	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095221-fork-18a50f4a-5a4c/checkpoints/final/manifest.json	98409	blake2b:254a12c4ed47efc56af34b44a1669c48b365aa6ad60e523140c3a08da135297b	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095221-fork-18a50f4a-5a4c/cost.json	2076	blake2b:5a178a1f6773d09170e9c1a7d4ccf02c40433ddb3137eb0054c9e53db33a8af3	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095221-fork-18a50f4a-5a4c/events.jsonl	729	blake2b:531fe0d1299cdaebe2ac6e81f269b5104b685f0b37b6276d6106e2d004eb32ec	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095221-fork-18a50f4a-5a4c/manifest.json	8942	blake2b:90ef96b11f48cd27006b1abba1a756ce806ae6840152046689519499340b0157	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095221-fork-18a50f4a-5a4c/metrics.jsonl	158222	blake2b:3de11e0f8541b9809d94483a714750dc9ed3aeeadc5659dec39b3779d71341d9	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095221-fork-18a50f4a-5a4c/summary.md	1239	blake2b:040d481916f8655bbf6dd3d8c6ffdf0b13e9e37b5bf91234ffb53fbf9fc9aaed	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095250-fork-18a50f4a-1d47/checkpoints/final/manifest.json	98410	blake2b:ddddefdc9c561e37750f92d7001d07d0dad07496dfdc4dcb3a0dab8266af2002	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095250-fork-18a50f4a-1d47/cost.json	2097	blake2b:89e0e05006711e335f4e2f7423d8f3ff1641ff0b61df059625de9a3cb7965a1f	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095250-fork-18a50f4a-1d47/events.jsonl	729	blake2b:d7ac71860969f20529fa5be47a59df576b9e66c006d27395db1409f9ece0feb4	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095250-fork-18a50f4a-1d47/manifest.json	8966	blake2b:e07bbe10371b20e84686f679a84e0ec2db20ae2255d42057284120edb8d5806a	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095250-fork-18a50f4a-1d47/metrics.jsonl	156402	blake2b:3a91bb292fab761eeb7a75fd74e2070683b6318ff782c29c13e8e5b76169e030	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095250-fork-18a50f4a-1d47/summary.md	1237	blake2b:5fdeb584552416a2b45cd27c8c9657aca6c29bb390d24274c0bdd545d3cab6a3	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095315-fork-18a50f4a-aff0/checkpoints/final/manifest.json	98410	blake2b:76e2243e06e86252d89359af8eed319dfb4dcba8f4e90731376f62c8147f91b7	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095315-fork-18a50f4a-aff0/cost.json	2098	blake2b:67c86c6bc6e745a601d1a04746356dc6cd7f44add11e37224be5f1de524e5580	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095315-fork-18a50f4a-aff0/events.jsonl	729	blake2b:174ca093f5ca2df41bae7bbf32d49652d6e9d435dd5d547de371b249566eabab	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095315-fork-18a50f4a-aff0/manifest.json	8968	blake2b:1f085e171c88053aac5b0e8b87b4bd372c32c5f0a2df21923d3a90d120cbc9dd	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095315-fork-18a50f4a-aff0/metrics.jsonl	156533	blake2b:50a38bae17beb9c17a0187fba4cc07a55d64199e9d099d4df5f80dbec390e3ba	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095315-fork-18a50f4a-aff0/summary.md	1238	blake2b:20fc53982f4b8a3091c49944ef59dd5b4b55b0c0ce5b96ce88960c1d710c84cc	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095341-fork-18a50f4a-b43f/checkpoints/final/manifest.json	98407	blake2b:ed1b767cde9b63a4ef7737309b5b2f1f98b987ee66ec6c97b579d7bcb30a48b3	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095341-fork-18a50f4a-b43f/cost.json	2088	blake2b:d54735c363bea10437228911fcd623d32f7beff664507d2af3321b1b470043fb	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095341-fork-18a50f4a-b43f/events.jsonl	728	blake2b:0844e4ac505bcf23ef5da73f2b7c4faa6f0ac09ce13eee6c3f05f1b914c5cd00	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095341-fork-18a50f4a-b43f/manifest.json	8956	blake2b:aa3280f13194e089d64a5850a6df58302318d57481391ff1b7503d0809432f95	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095341-fork-18a50f4a-b43f/metrics.jsonl	156391	blake2b:86fc46bda9ede0d275e1205c3b1af04c1054edf491172cb10d5e4b0fc96894a0	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095341-fork-18a50f4a-b43f/summary.md	1237	blake2b:dbfabc95148c50f2ccbf71818108f049ec0b98bdd33ef8274a9655b46b0a7268	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095405-fork-18a50f4a-69c2/checkpoints/final/manifest.json	98411	blake2b:e3a8c5280576d6392c96fa1a859b1f86976cb5550bbc0822296ae7d7bd762a29	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095405-fork-18a50f4a-69c2/cost.json	2098	blake2b:7f2311486645d9f0dd0bc4c5584a0aa76aaf982ca9c8263057fefcc6297bc8b0	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095405-fork-18a50f4a-69c2/events.jsonl	729	blake2b:f0da2d3a1dc5cc2539b43de534640bf0fa19aff16a0d965b49e926be87e7df15	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095405-fork-18a50f4a-69c2/manifest.json	8967	blake2b:dd9e07aeee10948a073e2c4d65a956d8f2f64c4104e566c5b6f4739090fc3d8b	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095405-fork-18a50f4a-69c2/metrics.jsonl	156503	blake2b:67a4195e47f8e8ecacc90ea61f5ac3b9ae07a1fcae15a61ab50f81308d1134f6	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095405-fork-18a50f4a-69c2/summary.md	1237	blake2b:405409f7228c8901a6cabc112d20d25b108c2930b4c657ebf5dad5b03686a7e2	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095430-fork-18a50f4a-2ae9/checkpoints/final/manifest.json	98412	blake2b:2a2c9d9c9d711ac1b1d4cc6cb9b8532b0dbd90ea49374888f48df2f5a1e40b6f	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095430-fork-18a50f4a-2ae9/cost.json	2099	blake2b:5daedd3670aedcc43969df49a6fb01bd5aaf2a237111af2c85cc81875eb9c531	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095430-fork-18a50f4a-2ae9/events.jsonl	729	blake2b:9dd3e3fa651ae5b6ba44a2c37dc6121ff76fe299f038e327bd6cb98c97a94c9b	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095430-fork-18a50f4a-2ae9/manifest.json	8970	blake2b:06d04b7ed14c6cf7e319c5c6e8b30ce37981c4009d1e296e0916a8b7fef2fa71	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095430-fork-18a50f4a-2ae9/metrics.jsonl	156775	blake2b:c74487d08dec9c98ad58e2ce39b181d2e12775382efa13d9042dbb2cf6054180	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/20261202T095430-fork-18a50f4a-2ae9/summary.md	1239	blake2b:0ea0fd57cf60602f3f4ebb38eef41c3f9c02376da5dd781edd694d885f58a5a0	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/summary.json	38357	blake2b:dcf15a4c39276836856859f5840acfb86d3f16cb8143259dd0a51ec478af131e	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/grid/summary.md	1540	blake2b:f560f20ca7cf8319ae17facc3f3580826a9e2652e229f54abf0855fcf3faf972	RES-0373
+archive	ATT-0396-1/outputs/50M/primary/run.json	3681	blake2b:9f00ba72a9898e8e76f334026a600862d919faf455c60cb4fb32569adff4e89b	RES-0373
+archive	ATT-0396-1/outputs/50M/replay/compare_fork.json	94074	blake2b:49734c6d1398d346f4ea9fcd09d9cea76ad627a243b30b9aefc6e8addbab06fa	RES-0373
+archive	ATT-0396-1/outputs/50M/replay/layout.json	8904	blake2b:533ac5eb3dce72bd8f6f75676bd23ba029f6b4d9d159e90eb06f326bf3c97af3	RES-0373
+archive	ATT-0396-1/outputs/50M/replay/replay.json	75845	blake2b:c6d046d740e51292d7575ca8d3e8070c6b023a91a8150e37bdffcaf6d05dc6b1	RES-0373
+archive	ATT-0396-1/outputs/50M/replay/run/events.jsonl	578	blake2b:394fb4ef8feadac65e3ee1f372f8eb55d6aa0e87772734fe432473eb128539bd	RES-0373
+archive	ATT-0396-1/outputs/50M/replay/run/metrics.jsonl	88794	blake2b:ae70ea3cd79a17e869686b653e2ed613c12890774a20860b56f933ae5088e1d7	RES-0373
+archive	ATT-0396-1/outputs/50M/replay/window_series.npz	132224	blake2b:e0466e685f4f44fa9abd7a9789b7747b2609883306c539230df083c58ead4eef	RES-0373
+archive	ATT-0396-1/outputs/ledger.jsonl	36687	blake2b:aae4e86493f38e654424bd3e24b520c45775919d73d6db1c0df655292ea017f0	RES-0373
+archive	ATT-0396-1/outputs/pbs/4364565.opbs/gpu.csv	82	blake2b:2e4bb1e44c9f4d4c0b9483a2ecb9a1da1ef9057d5739a296eacca281898903c7	RES-0373
+archive	ATT-0396-1/outputs/pbs/4364565.opbs/provenance.txt	266	blake2b:f6eded35e4253949a3a3ceeacac5902fab13e566290dc988b67bb7ce062a49c3	RES-0373
+archive	ATT-0396-1/pbs-accounting.txt	235	blake2b:8eeaef5880633969d77f216089e2ee1b52c73664dd2dc3dd40e122e31d13385f	RES-0373
+archive	ATT-0396-1/pbs.job-id	13	blake2b:fda032341344999671cd1879257c56af79c831df83797cdd2057773319b9b9b8	RES-0373
+archive	ATT-0396-1/pbs.log	185	blake2b:d84d8451cae495423be1eb120f96d1d88b57455644df4934016d702c6e16ad14	RES-0373
+archive	ATT-0396-1/source_check.end	3	blake2b:6409c9a6dd1cc42573a1c88e98121e1ec1f42c686167f35de09a6ce3fd47c44f	RES-0373
+archive	ATT-0396-1/source_check.start	3	blake2b:6409c9a6dd1cc42573a1c88e98121e1ec1f42c686167f35de09a6ce3fd47c44f	RES-0373
+archive	ATT-0396-1/summary.json	19454	blake2b:78db7c3ff5b0ff0cc14c38661b8a0e34fdf70002fb3939c48c349b97e3917f0a	RES-0373
+archive	ATT-0396-1/summary.md	2745	blake2b:0155c1ec8b514ebe942344c3e5f36d00fe30157913dbeb0aa4d13999eebfc6b2	RES-0373
+archive	ATT-0398-1/analysis.log	214	blake2b:992c88d85ef944fced934fc18b0dbd8f228c2801c21b59925b00219aebf436ab	RES-0374
+archive	ATT-0398-1/end.observation.json	183	blake2b:326a6ef0b404772084887648b6b0e10522a9cc794512b46df467d2918f505847	RES-0374
+archive	ATT-0398-1/job.pbs	2003	blake2b:72991484d20e4a7f5b8828ee621c5d52f062e277c3a9528bb6ed792dc7ea2e12	RES-0374
+archive	ATT-0398-1/manifest.json	40721	blake2b:9456b19427206b52271602b359646008256ce2ab0f6a2e5628a8d4919f61260c	RES-0374, RES-0376
+archive	ATT-0398-1/outputs/100M/primary/eval/comp8/arm.json	914	blake2b:f63da90ddc8318aadc7b958183715d3ed8fadb40d6ae8e2a3a06a14c2af13cb1	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/comp8/step-0032.npz	25612	blake2b:87a25353a807b72dc6f0657771b26c0f8bda490b94216bac37b388adfb2aec36	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/comp8/step-0064.npz	25612	blake2b:18dd514673a285ea5f30f5d849639afa778357df7eaf21b75ded876c2037265c	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/comp8/step-0128.npz	25612	blake2b:b44e1a4e0d40aab311b75509fadf67ba82ab22c50771db82009aabb4d0280e42	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh16/arm.json	921	blake2b:ee4d150559f101d000f224b9712d7b4858f1f93f354fa1861625dbfc3febb2a5	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh16/step-0032.npz	25612	blake2b:d9ad0cd883991d0ff8a916547fde98067fee0def727ee23f4f16200cf1cb155b	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh16/step-0064.npz	25612	blake2b:9efa893af17a5d867fabb869dc9ec86e1ec793b5dff70bce66be049c73fe660e	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh16/step-0128.npz	25612	blake2b:bcc65f5b9085d21a32b425527aa5af6c8897e19fbad467ff4a2a4ff41c534213	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh8/arm.json	920	blake2b:55640a48db4450b3c3c60a02d61d4f1204eac5736092e437aaee797802a8478a	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh8/step-0032.npz	25612	blake2b:72c728737a23ebae2cbf16c2c317eedd5bb2c3997fd271fd5b1b152ba80ad0b7	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh8/step-0064.npz	25612	blake2b:b1340bd61bebf0fbc60f42de077b3800321b8d6a0e9fcb133abe7c770b140a2c	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/fresh8/step-0128.npz	25612	blake2b:51deb8d09465bb0c1632b3ea93791a3bbf0722869315da9a7c76a236be6c939e	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/full/arm.json	1222	blake2b:4f44233f27c4f250bbd02e01e8ec18f0b46a1c26f7ba8b64f8559d1d72f835da	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/full/fork_check.json	316	blake2b:046b5ad7007c69cbd87304a4dde5cb0b167174060da179719e4d9d6b9982ccdd	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/full/step-0000-repeat.npz	25612	blake2b:62b9f4a4c6e4c9ccbdf55698149531204d29b2cfd73d7c62f1ce6e74abde3cad	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/full/step-0000.npz	25612	blake2b:62b9f4a4c6e4c9ccbdf55698149531204d29b2cfd73d7c62f1ce6e74abde3cad	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/full/step-0032.npz	25612	blake2b:7b87c23a70c7721c5ea9320215d850422ffce361227ec9a9febde4023ce39239	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/full/step-0064.npz	25612	blake2b:a76d647796eff59c64fa6c417ffb2f2a2702422bb1c357a5406b7f6803ee5c31	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/full/step-0128.npz	25612	blake2b:70e69961ba13444025e9fd39ba41a1aea182b613fa27bde45733bec5986ee11f	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj16/arm.json	918	blake2b:009e5359d3da753d48f41e0261dec7e77b7d06b87d065877095dd686ac190380	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj16/step-0032.npz	25612	blake2b:ffbf3979e1643ee844167d21deed83c3fb7cb5672440d22d47efcf1c9accb76e	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj16/step-0064.npz	25612	blake2b:df9cdc3d9ed42c49ca798cd1e6b108e54c6cc77273a5997591bd47ea70e39df6	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj16/step-0128.npz	25612	blake2b:77ac0bfefdbe72d193be9f800dcd86b24977b7aaf151b4af16500768e0331489	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj8/arm.json	915	blake2b:28660f8050b6509cd2a6375bca807f019e13753e3f977bd2d780ad55d4651cb0	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj8/step-0032.npz	25612	blake2b:81e6818ef26d97dc10f60b224825b5625c07d62363eebabdd72b9ef780b71503	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj8/step-0064.npz	25612	blake2b:e25fbb4018bca5c5df61df68cd9bfe904d3bcc6218264fa78e0ae130fbfdf1fa	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/eval/proj8/step-0128.npz	25612	blake2b:b5df7ae4aeb93f72c19bc747cb3ea0bc87e6fac382f0311973c42bbcb97f8cde	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095813-fork-18a50f4a-4897/checkpoints/final/manifest.json	98412	blake2b:b80aad1e969395fb8a3e060eaae6d71f86fb7bb5ad02cc3c684f2750e1c5d86c	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095813-fork-18a50f4a-4897/cost.json	2076	blake2b:8a85905ae0f6ebd916494c1ede80b460633611336767488c855a28665fd42bb2	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095813-fork-18a50f4a-4897/events.jsonl	730	blake2b:b58fecef7aaa76840374d6e549e64fde56aa525ef40b3f075fa72ec02b8313fe	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095813-fork-18a50f4a-4897/manifest.json	8952	blake2b:93044e640ad0aff75a41ecb70a11f94263c9f32695ec86e9dcc6642d0a8e641a	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095813-fork-18a50f4a-4897/metrics.jsonl	158619	blake2b:41ac74bcee7298eb40214e46f8efb563d90fcebafac95c576edcc1233b82f721	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095813-fork-18a50f4a-4897/summary.md	1241	blake2b:ce8c3fcc10dbfdfd53a0d6aed4bc123d42e7af2ca63b6eb962810667f6491634	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095840-fork-18a50f4a-57a1/checkpoints/final/manifest.json	98413	blake2b:d8d5501daf102b88c841a2d0b44af2c47fe6f309352e3de353bbd26b9246e515	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095840-fork-18a50f4a-57a1/cost.json	2094	blake2b:662128bfde5e84776489895846f1f29a5e3abb905c24cc9f0b80382d703d1bfa	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095840-fork-18a50f4a-57a1/events.jsonl	730	blake2b:40e8d4332d1b927f27f206c55fe9556ef2461ac1e77431ccf6cd4138ba7ee94c	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095840-fork-18a50f4a-57a1/manifest.json	8972	blake2b:f6339b319f7558569143201ab04569dd45194198dd4662e13e35466fb900b588	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095840-fork-18a50f4a-57a1/metrics.jsonl	156839	blake2b:d11ef0935e6eb07189f49224d04cfa1b9d15c67add05a0c95652d429c8a1a447	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095840-fork-18a50f4a-57a1/summary.md	1239	blake2b:0d9e2db6602b0ac37cc74b6e1707ed2526538d7cb3453876db86aa6f56093b07	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095903-fork-18a50f4a-7274/checkpoints/final/manifest.json	98415	blake2b:9d7185d22c742b39b0e58c5f337e7da5cfe0073c3e43e5ab10bb04e093afd61c	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095903-fork-18a50f4a-7274/cost.json	2100	blake2b:38d4bd3585b3a3ced969c0f24039136cf679ec9c5c7dfebb3d23887db9f7c583	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095903-fork-18a50f4a-7274/events.jsonl	730	blake2b:092ca24bb613d7b04feba89d803664ef6ca04d5605fc1aa6479fc8b1e1d53946	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095903-fork-18a50f4a-7274/manifest.json	8978	blake2b:d83b46b5ee1a1fade8b56e9886e5fc2febd95970d6516feaea3339399db4e426	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095903-fork-18a50f4a-7274/metrics.jsonl	156957	blake2b:c12fe46528217d4e4eb5283b53437b70f7d723daaf39097959f82c6796910928	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095903-fork-18a50f4a-7274/summary.md	1240	blake2b:25da1d2e0c5151322f568333a1873f4afc2ccb10451cc36eebb5a0c7e01892dc	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095926-fork-18a50f4a-8a3b/checkpoints/final/manifest.json	98411	blake2b:e7390cc19f1ccbcdcc3001c7ff94f5512d59a997a4c5074af6dc6381e34281b1	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095926-fork-18a50f4a-8a3b/cost.json	2090	blake2b:a63240abe291daee5b13e857b6eb9feeb33f16cd82464dffa39e0c5659caf28b	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095926-fork-18a50f4a-8a3b/events.jsonl	729	blake2b:5865304eb630a1a2dd11a708a58671d590d9fdb619f922490d7a00e6c6996c42	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095926-fork-18a50f4a-8a3b/manifest.json	8966	blake2b:550717ff42af6ab180ca5b2e9260306df77d7e51c331101dc07965aa537165ce	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095926-fork-18a50f4a-8a3b/metrics.jsonl	156777	blake2b:934a8dfedbd0d7f4b8f146bcd3239a83690aa5be824abe69e04fc73f7a9aeca9	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095926-fork-18a50f4a-8a3b/summary.md	1239	blake2b:69e0f53dbb1a05177583118349066ea52ab4e80fb119b24180651d4fd5c13ec5	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095948-fork-18a50f4a-add6/checkpoints/final/manifest.json	98414	blake2b:c2ecf7dcaafcf444ef81a2cd23cf1042fca1d7e65dc88bde06e0fc9aab827c87	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095948-fork-18a50f4a-add6/cost.json	2093	blake2b:a31215fe2efc18faa84b8ec7a55d71484fdc3208a8686fcd13cff72c510764ca	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095948-fork-18a50f4a-add6/events.jsonl	730	blake2b:78579f683b5dadf33ebdc7464fd2ee95f074de079a924e5648870b1cdfb11dcf	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095948-fork-18a50f4a-add6/manifest.json	8972	blake2b:42115617792dfaf4cd962bc5153baa337b14cc039aad9e5e962e37e946ebfd7e	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095948-fork-18a50f4a-add6/metrics.jsonl	156939	blake2b:936711fe9a59246b6c3074575702313394f8c492b97b83e4d2705d04483ee685	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T095948-fork-18a50f4a-add6/summary.md	1239	blake2b:b16ac07c91119cfae2767a409fe49347e67322ab467de5425a089cac6a70681e	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T100011-fork-18a50f4a-e694/checkpoints/final/manifest.json	98414	blake2b:c257f393d415a0867b62dfdaa8353dadb6ecdfeae3bddd2b92964f80f0afb2ad	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T100011-fork-18a50f4a-e694/cost.json	2098	blake2b:700b69dbe9fab91fea820e559623e2cfb074103ead8912e6d4529eee345925a3	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T100011-fork-18a50f4a-e694/events.jsonl	728	blake2b:b87145bd7d724dc7a81ae912fab470463d3fcaf6a423c7145d5c4a50c5c2f3f8	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T100011-fork-18a50f4a-e694/manifest.json	8979	blake2b:828945f74f2892224783faf8efa58dc4c064638c7416c6bd9d4247c2f83c2ea9	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T100011-fork-18a50f4a-e694/metrics.jsonl	157087	blake2b:967e09e246ce5a04c8e24dbacbecb2d0100f5c37ccfb1aa83b79a634b2447e7c	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/20261202T100011-fork-18a50f4a-e694/summary.md	1240	blake2b:b840aa47a13cc176f92b86d77a3d690fc5463b1b911d7e5a80c955d29b997c5c	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/summary.json	38383	blake2b:0bb39c89fd8f97bc578a2a401d88b3c29b16d5b3c766d91361fad00b691c8b6a	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/grid/summary.md	1544	blake2b:4377a8dbd91601cc41014230d4a9bf2cb4f02094650c49f725b778ad213dd97e	RES-0374
+archive	ATT-0398-1/outputs/100M/primary/run.json	3678	blake2b:6e0d05086e59422f05b6f2fbf9b389c16b6fd011ab3537709813ee245cc7b343	RES-0374
+archive	ATT-0398-1/outputs/100M/replay/compare_fork.json	94127	blake2b:f3478c27f6b6dafc1dcf5753c5aa60d9a7333c7ff9c60c54c588f9ab1adf0a1a	RES-0374
+archive	ATT-0398-1/outputs/100M/replay/layout.json	8904	blake2b:533ac5eb3dce72bd8f6f75676bd23ba029f6b4d9d159e90eb06f326bf3c97af3	RES-0374
+archive	ATT-0398-1/outputs/100M/replay/replay.json	74672	blake2b:48ebb6e0790593bced1b58c49a44653119b04c11305e5ee600fcadf9da6a69c3	RES-0374
+archive	ATT-0398-1/outputs/100M/replay/run/events.jsonl	579	blake2b:0016cbd4c185a53567bb2a9249b71013cf67e3f4f85894a0f0bb4d2e957f1809	RES-0374
+archive	ATT-0398-1/outputs/100M/replay/run/metrics.jsonl	89031	blake2b:e00a12a578debe8190a659850b169b05dcd4ad22fadd5d9df2a1d4a8e05149d4	RES-0374
+archive	ATT-0398-1/outputs/100M/replay/window_series.npz	132224	blake2b:6f2be98c2bb7beb35a40c7e333a2ba6d1cebca839de1295919d0fd552b96562c	RES-0374
+archive	ATT-0398-1/outputs/ledger.jsonl	73452	blake2b:cf100965eadd4511f3efe9819c79256f7e4d471d279df55572495d2db231555d	RES-0374
+archive	ATT-0398-1/outputs/pbs/4364698.opbs/gpu.csv	82	blake2b:2e4bb1e44c9f4d4c0b9483a2ecb9a1da1ef9057d5739a296eacca281898903c7	RES-0374
+archive	ATT-0398-1/outputs/pbs/4364698.opbs/provenance.txt	266	blake2b:ebaa132454f102043d4124cdefa52f85a721ccb4ec23be115d55d2ccce32dab9	RES-0374
+archive	ATT-0398-1/pbs-accounting.txt	235	blake2b:548e5d782036f60b6ff400ccc95425d1837019741b38860bb9909d94cc48b913	RES-0374
+archive	ATT-0398-1/pbs.job-id	13	blake2b:c4a1450e2c5ecc80267c7cc1cb31d66ec6de60dc4941784dcc5f16b765d2b5bf	RES-0374
+archive	ATT-0398-1/pbs.log	185	blake2b:d84d8451cae495423be1eb120f96d1d88b57455644df4934016d702c6e16ad14	RES-0374
+archive	ATT-0398-1/source_check.end	3	blake2b:6409c9a6dd1cc42573a1c88e98121e1ec1f42c686167f35de09a6ce3fd47c44f	RES-0374
+archive	ATT-0398-1/source_check.start	3	blake2b:6409c9a6dd1cc42573a1c88e98121e1ec1f42c686167f35de09a6ce3fd47c44f	RES-0374
+archive	ATT-0398-1/summary.json	36660	blake2b:f61288871a1c8a2369c65c1493fd9a5fe5f26ba5754b70c90e2200a4cc796409	RES-0374
+archive	ATT-0398-1/summary.md	4425	blake2b:aeb5397536134ca8847091b7fb93bd24049b4ce5ce379e3d279b718d2649b2e1	RES-0374
+archive	ATT-0399-1/analysis.log	214	blake2b:992c88d85ef944fced934fc18b0dbd8f228c2801c21b59925b00219aebf436ab	RES-0375
+archive	ATT-0399-1/end.observation.json	183	blake2b:94d93ed23b6734b5dbaa7efbde5368204c82c80c0d16638edb03a929744b9c6c	RES-0375
+archive	ATT-0399-1/job.pbs	2003	blake2b:cbd63028c39aa0a0f17238f196994fdf5c1c27cf110fa0e62791790302cfd8a3	RES-0375
+archive	ATT-0399-1/manifest.json	40662	blake2b:f47c1142361701d6a93a4b2fe526085e32caf007329831ae4826f1d3e9a8d8e0	RES-0375, RES-0376
+archive	ATT-0399-1/outputs/150M/primary/eval/comp8/arm.json	916	blake2b:76cdd0dd250400c57042f6d884fc92463e73cc33e5ca8731d592ea95ba52c17d	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/comp8/step-0032.npz	25612	blake2b:a75c3b06930f9f8c16853acb69e547856e6623fb3e777626794a132a6510c97f	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/comp8/step-0064.npz	25612	blake2b:b4affd52bb4904d7b41b27993275fa6a801575b7f8f6a5b13f18ea0866922079	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/comp8/step-0128.npz	25612	blake2b:6e1de0a71c39492bb33d3693d7782eb7d545750b7364f8e964060d5d2a5a8789	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh16/arm.json	922	blake2b:e7d1361f5f403c383ec7ab2d9ca23f8b15bdf1f7b59a6ad0f2bfc8f1f64f0512	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh16/step-0032.npz	25612	blake2b:0f17f7660a4dd3cf7764c8dbd429c6ac85e407e68a7c67ef844352f842da15ad	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh16/step-0064.npz	25612	blake2b:d3ed9da39dffded240f72102b2b1f2f8b6346711b76f2f0ea035d41372411a41	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh16/step-0128.npz	25612	blake2b:1a872dbd59b8a9163bf37169bcb7c60fc9266da3945f22a4da1e785262a99bb5	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh8/arm.json	919	blake2b:4c2a89dd2c2c0ed77f38e3a5e2fac8345769a9fd2b6810ae12aa4dcfb0d9d4d5	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh8/step-0032.npz	25612	blake2b:c66ec934128fb9f8be42814ebae32b19c26abcd79a2d6df51995c78801aa4c1b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh8/step-0064.npz	25612	blake2b:74ef0534cb0314ecad12800094445d1f7e1219431135064071a8695fe65c91a4	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/fresh8/step-0128.npz	25612	blake2b:bc65156ba30282db1e31f6a03bca11cb91952cfc4ef08a1470e80676efe87630	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/full/arm.json	1223	blake2b:32e2e23b0d88985fc8ecd0d0a3b734f79f37f6bf5f3687abcaec82ca6c5a1e64	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/full/fork_check.json	317	blake2b:a3cce5e0bba84e7f2159238fdf638d9af7faa46d589e682c2709450400c0f7d0	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/full/step-0000-repeat.npz	25612	blake2b:358162842923e610f1a667e3e391aeeb5842e617a20871b6e624e84c972c528a	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/full/step-0000.npz	25612	blake2b:358162842923e610f1a667e3e391aeeb5842e617a20871b6e624e84c972c528a	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/full/step-0032.npz	25612	blake2b:9d49fd448a2ece64b58a5b25b93b84cec1229fdd339a610b0052df683376e312	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/full/step-0064.npz	25612	blake2b:935b193f6a58ac27412fb90621ff86748f9f538278530cb4e7ff2de54727f86b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/full/step-0128.npz	25612	blake2b:c3c0838cc8bf981c4cc38306a9960809f1138891d47956509a2b5b553b2dec3e	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj16/arm.json	920	blake2b:ba0f4e5661afb32bd5a94951861f7a5ca40bf50ad4261b18bef210506229b972	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj16/step-0032.npz	25612	blake2b:7bf3c67b772b3933265100a5c2de8184439672a3e4b0b097f15fe4f477a756c5	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj16/step-0064.npz	25612	blake2b:a7536393cb8ba45fa61678f816af140ab5b1fecfd50d4859a3612f8698b57c2b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj16/step-0128.npz	25612	blake2b:ea0db5e61186caf8e1e0fe8b79d8cbdce801f2c99984388d6d3cad1bc2252048	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj8/arm.json	916	blake2b:e002b5b05be94807b8118f18ab69ce7f8c8e9f4f74ae4daa43bacdcafa3b1db3	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj8/step-0032.npz	25612	blake2b:89485f49a6268437a6380aa933dceb69aeefc8cdcc875adc42255f9b0690e4da	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj8/step-0064.npz	25612	blake2b:53719ef2978be674160a71b8626c5409a7c22e272b2d43891083f3c88b5f105a	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/eval/proj8/step-0128.npz	25612	blake2b:6248788fb58eca49098cc1ff42a07c507929410397d28ecaef3bad8da8d7e79f	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100441-fork-18a50f4a-d270/checkpoints/final/manifest.json	98410	blake2b:10b1f2133438a7d199723e250e6641f50650d27af0fea398d8f83b3272f98691	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100441-fork-18a50f4a-d270/cost.json	2074	blake2b:526f111f65abd5c2d1defb1fb76e76ef6752f11173d06e77f91558d56ffb1aeb	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100441-fork-18a50f4a-d270/events.jsonl	730	blake2b:97e0984d5cfa6d4e3f447876b69a3dd5c9be73475ca7a15226996353326c76a5	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100441-fork-18a50f4a-d270/manifest.json	8951	blake2b:78f8952b84912f0e1e2e195479c02a6789cfdfb87b5e119538fd66222791da32	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100441-fork-18a50f4a-d270/metrics.jsonl	158438	blake2b:38c768bda69548ec5d7c2cb98b260e2af6f7a3b0dac467a2304b8045589f3022	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100441-fork-18a50f4a-d270/summary.md	1241	blake2b:a705297dc0fa6886058b864a900e65162badaefdfae7ba3aaa302aaa2b5d76ed	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100509-fork-18a50f4a-58b4/checkpoints/final/manifest.json	98411	blake2b:f6874b1244b783aad21a62ca0fe36067564bfd6f4462d5fa4ddfd132e37ed559	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100509-fork-18a50f4a-58b4/cost.json	2094	blake2b:13609e374c9b0c2b9e2fe123fb56afab4d5171537b94dbe5368fc5509fa72659	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100509-fork-18a50f4a-58b4/events.jsonl	729	blake2b:5dbeadffb6105a931529eff778ff9f822da613a092706584ab82acfafd916577	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100509-fork-18a50f4a-58b4/manifest.json	8971	blake2b:6165ca0bebcff737e5631fe8366d56cb301df0ac7922543bc9470bc9fde1d482	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100509-fork-18a50f4a-58b4/metrics.jsonl	156666	blake2b:94d8c7255d81cf151ec074ef1963417934d1da872771630a3a62354925fd9aaf	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100509-fork-18a50f4a-58b4/summary.md	1239	blake2b:1db363d8977fa652b29e8db157c7293cf93a7f7aa178baa20081de7558793b00	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100533-fork-18a50f4a-586e/checkpoints/final/manifest.json	98411	blake2b:e36c27c21292421225c1fdcabd09132bfe6151faaf53404851cad72f5f5cb83a	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100533-fork-18a50f4a-586e/cost.json	2095	blake2b:782d69c325a27b8551f944ff182ea3a7f313f3a76991883fa5def003474bc191	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100533-fork-18a50f4a-586e/events.jsonl	730	blake2b:c284a02d8a096e1edb95fc7a3d0a76a42888a5f9576fecc8e2f354d5515f6ae7	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100533-fork-18a50f4a-586e/manifest.json	8975	blake2b:710e7d0cce2d76dafbedd89dd885229a2349b02b82492908e0e8235eb6a354cc	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100533-fork-18a50f4a-586e/metrics.jsonl	156772	blake2b:21997077cdbe392655b55c0f8c75a688078f0e8900c2604e948a8caff1b6e2c6	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100533-fork-18a50f4a-586e/summary.md	1240	blake2b:8583b4213a3cce6724b1098e0639a3e8eb69421a3fb1a729e275d8605927f238	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100558-fork-18a50f4a-d738/checkpoints/final/manifest.json	98413	blake2b:67835f0d3f813ac9e12e96f2c0e73f08807e59b139a769aa7059f28f331af084	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100558-fork-18a50f4a-d738/cost.json	2097	blake2b:31aedfbcc326291cd2696d252c69f21aa8308443b6ed48b920f7ebe1ce7f445b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100558-fork-18a50f4a-d738/events.jsonl	730	blake2b:2e67f3c0f59e71d084864dc0ded0027dd6e05ed0c28a0f288599af5359e4f97b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100558-fork-18a50f4a-d738/manifest.json	8977	blake2b:82e3c357be850ec9a217da3245db830a4874d694b07dc3ff2fdfc841650d18cf	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100558-fork-18a50f4a-d738/metrics.jsonl	156587	blake2b:cce63cdec47cc0f820c8ad7bd6a2e73b3eb1d45c9ebd06b80ad70cd62cf60da4	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100558-fork-18a50f4a-d738/summary.md	1239	blake2b:be15fd29ed376c94314cd04fbcac2e97871b6cec39174a3fac0dd537dbba7f6b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100621-fork-18a50f4a-9f8a/checkpoints/final/manifest.json	98414	blake2b:3b723cb616a39ce276b8bc96ed457d0d8729adefe2ba6cd7e6a9d8665bb16f8b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100621-fork-18a50f4a-9f8a/cost.json	2097	blake2b:11776afb56771a4525bb0a64429cc7e231da894dc8f8905ccf098a19e8ddac3b	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100621-fork-18a50f4a-9f8a/events.jsonl	729	blake2b:5da24578fe965c63cb1d71976ccac53519617f967e5c956347cf9cd774a87cbf	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100621-fork-18a50f4a-9f8a/manifest.json	8978	blake2b:fd4aea844f1efc9dc65f556f760cba8c2f0d3c4cbcff851aff9ad8a0360b79dc	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100621-fork-18a50f4a-9f8a/metrics.jsonl	156796	blake2b:f534804e051832e87ec09eccd4aed71a37fe84fbb16b2fafbd49892e5815c724	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100621-fork-18a50f4a-9f8a/summary.md	1239	blake2b:4b8b5930114fa57278ed303962f206239228e5c4f2bd39303e75df016be2cbd0	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100645-fork-18a50f4a-f637/checkpoints/final/manifest.json	98412	blake2b:f20925c194ae45310588e1bea133b995288a977b4063bb4dfea79d1b112ace9a	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100645-fork-18a50f4a-f637/cost.json	2095	blake2b:a1f51bee3ad5efb6ab1ca2e9263e3713f4cc22be7597b1ab3c7f45d0d8c02399	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100645-fork-18a50f4a-f637/events.jsonl	730	blake2b:f3d700577c7677398ada76307314c4b5376b9ea83158d7cc042189651615cae8	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100645-fork-18a50f4a-f637/manifest.json	8973	blake2b:acf86044af27def04208434aa763cd16300619f43ad2975d2afe9c080e1a0d72	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100645-fork-18a50f4a-f637/metrics.jsonl	156926	blake2b:8e261fea4c871f7bfb7ca84a3cd38fc3834034f2a3279e3c15079811bb3e7a97	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/20261202T100645-fork-18a50f4a-f637/summary.md	1240	blake2b:54d0008b7bce5ff23e034833c4f111ebcb2f3d4533ca94c60f33760a6878af00	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/summary.json	38395	blake2b:7952a9ae21158192bfb2f7663e0eae8c189e72137436ed022a256f608fa9665d	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/grid/summary.md	1545	blake2b:ce7e26a93ffe9b7be401e808f81f600a3b9cc3a835305581d6e0f55080c7b818	RES-0375
+archive	ATT-0399-1/outputs/150M/primary/run.json	3685	blake2b:4487f5797e46d1c8715ed9fd9cd1e6df030aa30dc54dd4f2c5b1d44201bed38b	RES-0375
+archive	ATT-0399-1/outputs/150M/replay/compare_fork.json	94116	blake2b:157c69657be84e774240b3f1cded8369da3ae071cf164920ffd1104fed8612a9	RES-0375
+archive	ATT-0399-1/outputs/150M/replay/layout.json	8904	blake2b:533ac5eb3dce72bd8f6f75676bd23ba029f6b4d9d159e90eb06f326bf3c97af3	RES-0375
+archive	ATT-0399-1/outputs/150M/replay/replay.json	74691	blake2b:a317dc7cbe31d64505b8f82825af8d484ba2a0202d3931568e68046ef2abbe28	RES-0375
+archive	ATT-0399-1/outputs/150M/replay/run/events.jsonl	579	blake2b:5f5d07f1891e0e27aea27203fd3b8478179a9aa21fc00f294504c25abca15007	RES-0375
+archive	ATT-0399-1/outputs/150M/replay/run/metrics.jsonl	89117	blake2b:c41d976f935d481c1a0842bfd6411b348ed0fec61955dadf75028b60b1845a3b	RES-0375
+archive	ATT-0399-1/outputs/150M/replay/window_series.npz	132224	blake2b:937f59a53164ef876f1770bb016899c787c2484cf820c9a10c4d4c988aec5092	RES-0375
+archive	ATT-0399-1/outputs/ledger.jsonl	110229	blake2b:7b3ecaf3f7ea16436ecf07c4d9a7fdbe54caac2d04bd6174a84bb3e8919eff9e	RES-0375
+archive	ATT-0399-1/outputs/pbs/4364733.opbs/gpu.csv	82	blake2b:2e4bb1e44c9f4d4c0b9483a2ecb9a1da1ef9057d5739a296eacca281898903c7	RES-0375
+archive	ATT-0399-1/outputs/pbs/4364733.opbs/provenance.txt	266	blake2b:9f605c8e59dbc4e203a55d44c6cb2ef28a55f2d62b3cbc3b9d5cf5b58917f57a	RES-0375
+archive	ATT-0399-1/pbs-accounting.txt	235	blake2b:71e0fb4c834b790792a2fdeb1ab87fc69bad97a775481a421396b0b59298ae5c	RES-0375
+archive	ATT-0399-1/pbs.job-id	13	blake2b:6b0ba9472a8d177f75354fc0fef8d694754cf7b8d54c6b89c4e2be58fbbaee39	RES-0375
+archive	ATT-0399-1/pbs.log	185	blake2b:d84d8451cae495423be1eb120f96d1d88b57455644df4934016d702c6e16ad14	RES-0375
+archive	ATT-0399-1/source_check.end	3	blake2b:6409c9a6dd1cc42573a1c88e98121e1ec1f42c686167f35de09a6ce3fd47c44f	RES-0375
+archive	ATT-0399-1/source_check.start	3	blake2b:6409c9a6dd1cc42573a1c88e98121e1ec1f42c686167f35de09a6ce3fd47c44f	RES-0375
+archive	ATT-0399-1/summary.json	53811	blake2b:a3b83ca9927ea00bf949fe0a9120ec68c2a8d30ed994f7868f95611f540cebb6	RES-0375
+archive	ATT-0399-1/summary.md	6105	blake2b:29c6f4e503346147c15b63758a24a6a449bbe0fd51a2ac8d62419fe34283c1c8	RES-0375
+archive	ATT-0401-1/analysis.log	214	blake2b:992c88d85ef944fced934fc18b0dbd8f228c2801c21b59925b00219aebf436ab	RES-0376
+archive	ATT-0401-1/summary.json	53811	blake2b:a3b83ca9927ea00bf949fe0a9120ec68c2a8d30ed994f7868f95611f540cebb6	RES-0376
+archive	ATT-0401-1/summary.md	6105	blake2b:29c6f4e503346147c15b63758a24a6a449bbe0fd51a2ac8d62419fe34283c1c8	RES-0376
+data	manifest.json	18786	sha256:0fbb0dbb3ebec9069cdb0570503dee92ca2750a1315907129100bc635962d879	R1 data v2
+data	text/dev.group_idx.npy	3456	sha256:30b94c2359cfd515b4022b99504fc36a6d068b9f934d7d466ec95cbad6495a26	R1 data v2
+data	text/dev.groups.json	55746	sha256:1359917c99c453ba57cdb34f948f4d09c004f1d8c4e0c3869956c37241e00c00	R1 data v2
+data	text/dev.offsets.npy	6792	sha256:37bbc76ec33a62402c7f2e0f3ddd8d005835f738e16b2cbddb74a25b9691635b	R1 data v2
+data	text/dev.src_ordinal.npy	6784	sha256:03778a77268c04f3d5c69de8b2d0f3000689a6622c9ecad9784d61a6178caddc	R1 data v2
+data	text/dev.tokens.npy	2009078	sha256:1ac0877915664477c178a6426b77a8af89209ae30ccc0e42aac41f98f77fa63a	R1 data v2
+data	text/probe.group_idx.npy	644	sha256:abf2085adc6c9cd43345a74bfc04964dd9d26199b8608fa4377dcef04636f255	R1 data v2
+data	text/probe.groups.json	8645	sha256:b98d81c7050367fd908ef825b425c3cee1f6e8035751960b7e72a22cb90e0282	R1 data v2
+data	text/probe.offsets.npy	1168	sha256:c5830aff935d4be58a89e9b929e112731806953921d9ade838a2d169454e43d6	R1 data v2
+data	text/probe.src_ordinal.npy	1160	sha256:9b17c732c54546dbaea636f259b25f871f7c1a8525ab17e7bfaf8db741bd991c	R1 data v2
+data	text/probe.tokens.npy	261426	sha256:f923ecd9ee77fea39bcf71a91ca950097ba6beed894580b1c27cbe471aa8631a	R1 data v2
+data	text/train.group_idx.npy	1741172	sha256:510702b92a7cce7ff2c10ba63a11320da3c295c7b749281f3822011de91c4bb9	R1 data v2
+data	text/train.groups.json	29162489	sha256:e8e48ca346603c4ec0fc87b4a3373483b2252c30d1fef88cc40d9f197b3f4868	R1 data v2
+data	text/train.offsets.npy	3482224	sha256:d86faefad43f5eb469e6397a169540fe249e81024fd5ca5962b9b8101100d25d	R1 data v2
+data	text/train.src_ordinal.npy	3482216	sha256:63c7da52410b4de408dac48ae7e902dcca462493f0d5e7cd225846f3020da36e	R1 data v2
+data	text/train.tokens.npy	1000005508	sha256:56e81276a24d87c24febf576d5f685e1c6ba4eb8061a110951556b2907f58926	R1 data v2
+project	docs/Hypothesis/H07_mz_state_memory_followup.md	43231	sha256:1d4e6fe5928fddbe9785baaaefb3c98db891b82852d162e98493592fda64d81c	design/provenance
+project	research/work/T-0017/verdict.md	6023	sha256:704dbab4216cb0944a58dedec74337bccf7733ece7858d7daabf5e7c9278f4c0	design/provenance
+project	research/work/T-0021/verdict.md	8421	sha256:b460344e183facf206f4925542359565f22d7865f4da7765873625c3ddb17e55	design/provenance
+project	research/work/T-0041/plan.md	12842	sha256:a748838d5455fba7a6cb0e921413f765fce12c0d336b2e9b6dfb2f563cc75d8a	design/provenance
+project	research/work/T-0047/summary.json	53811	sha256:6a27775dc585f40cf058c93defec0f79c5d55bc63c72905af309c256aec16872	design/provenance
+runs	T-0047/e16/50M/replay/bases/fixed_r16.npy	2668134528	sha256:d2415a29d2d56491307f5dda3a76069925dd77ebd125a0f614a83e7598ef317f	ATT-0374-1, RES-0359
+runs	T-0047/e16/50M/replay/bases/fixed_r8.npy	1334067328	sha256:78270c3d16923f801944b379b9f018cfe80222ba23d1a8a66e6be82519229a47	ATT-0374-1, RES-0359
+runs	T-0047/e16/50M/replay/run/events.jsonl	294	sha256:5009b5dc8f1e167c1385c3f82fbc390da9cbc9a6a88daad0e11d28b255940079	ATT-0374-1
+runs	T-0047/e16/50M/replay/run/metrics.jsonl	32181	sha256:58cad1e215abe18cdc01e670ecfcaa5636205dd7ebacba0981995ccc26ea8df8	ATT-0374-1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-002731/dcp/.metadata	72605	sha256:4d8548417f3c1c7ac1fbe38245a6e369345abf4cbe1d197d86811de4e97175bd	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-002731/dcp/__0_0.distcp	500764326	sha256:1fe302771eec1987979ce0a043cf4376a573e2aa8a4972b3f1978dcfae8c6a94	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-002731/manifest.json	98653	blake2b:8afd153fb9cb1b6a5b43ce791f8dbd3fea2bbafc513974075208ff4e1c6bdb22	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-002731/rank-0000/state.pt	15637	sha256:58e31f9445d30f47817941c3168c7e540090bf354b228b41be844336ad4c99b4	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-003052/dcp/.metadata	72605	sha256:5c80858716f1f167965cac286b6471500574ce66033a6d2795f5c08b135a05b4	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-003052/dcp/__0_0.distcp	500764326	sha256:20c81dc606268a97208cd887d9f68936e6ac9e196cc0a08f81238a15dc4ad5a8	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-003052/manifest.json	98652	blake2b:8f96548920bfc283fac29d63c63eb8a88ef229d62ebc72dc60f48acac8e32593	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-003052/rank-0000/state.pt	15637	sha256:e1325e3c1f90152286cecc9727098d00f431b734111262d9c4487960910d99be	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-005783/dcp/.metadata	72605	sha256:17e2f988eb2ec8ee85fade612c7f9206eb51ce8f3f44f09e0fe288ad091b6803	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-005783/dcp/__0_0.distcp	500764326	sha256:d13325312cb003db2e31fd7df1763aac8b32952aef5bad8bd79ffb5b4d731fa6	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-005783/manifest.json	98661	blake2b:168b40326acc0f5c09c39b3494e369ebb5dded8405efe754ff10fcd22736cf47	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-005783/rank-0000/state.pt	15637	sha256:81301ff81cdecaab967b8bf746ca7feed90ef1092eae6bf764b5a9bed5d22b59	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-006104/dcp/.metadata	72605	sha256:4914b1c6921d3e7fe0f869dbb1a7632df0aada8b506d55e444b179226cf614fc	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-006104/dcp/__0_0.distcp	500764326	sha256:f243302f25e2c1665449cca92713c486eb11d93541d7a24dd67a7a65fed72290	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-006104/manifest.json	98660	blake2b:87e2360c10a6b4aceeac5daa92468577435c84a82ff94f5c1cff86608e6e4226	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-006104/rank-0000/state.pt	15637	sha256:496252bb2f3167ede097d70c780e83b7a62da8a47e71340621f657d566171c94	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-008834/dcp/.metadata	72605	sha256:9bb3302964b243188e6c608b329a9810f8f8288f23923806cbf9b9c1ac3d58e6	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-008834/dcp/__0_0.distcp	500764326	sha256:72b83f868a9aec4c46c234750929278a397f29336947581476822af6aa12f95a	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-008834/manifest.json	98667	blake2b:a62f304139256df01a482c78dd4fab50fa71f8f5a9a935ffac3096e2f34d3505	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-008834/rank-0000/state.pt	15637	sha256:f81d4ff376a8bb9b1f3917960036efbcafdcb6c9507cb380f1c7e488fb373c48	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-009155/dcp/.metadata	72605	sha256:fb40827e6486cb845765cb76647ed86f141f6eee4b80a9dc07a09d0d32359bf8	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-009155/dcp/__0_0.distcp	500764326	sha256:4ee0fe6f8dead485e309a6e38bff9da2f5b9a08d4f69a9ff8fb5e0a1c4cddbea	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-009155/manifest.json	98666	blake2b:56d2141589fcc71468b414ee9f11041cde0c98c0338c82eaad2629b8d7ecbe43	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-009155/rank-0000/state.pt	15637	sha256:0930f8256c5ebc58bbca3c9b2343b65f295b9250b1c843f6370cf05421ece279	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-012207/dcp/.metadata	72605	sha256:7ebbfb74e698979e4ccc994fcf9b6362241cb7b45043da6aa53648dda433c3f9	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-012207/dcp/__0_0.distcp	500764326	sha256:6d8248ce6823742115e4fb88f7d515d5570b6d36069f43b208920b41a6593786	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-012207/manifest.json	98665	blake2b:2419e041cbf7a1297245cd0601071521efee18329a2d61011e4def03753dad57	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-012207/rank-0000/state.pt	15637	sha256:879e35d3787d2d951f64184f59ec9eefe2e79cd8f2508767d36ec591bb567349	shared R1
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/cost.json	1027	blake2b:e85df5d1ca4575d1403dcf93c04861281f76a1b8a1701c07fadf2f626ce13a2d	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/events.jsonl	2123	blake2b:456af738636ebb8f76b866854e5e5140e8d1179c01b8985fa75aff5e33e3e0f3	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/manifest.json	7055	blake2b:3848cf674ce553746e04ef2366159859cdeda03bf343444533b381e1d659a73d	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/metrics.jsonl	13405531	blake2b:52b920b86e2f226b6a94ef6213755aec28274f09311738cf8be7b6be21d4fa1e	RES-0355
+runs	p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/summary.md	1153	blake2b:9dd66e8ddf810ed286b68fb2ecd12a2f9489b24fa121d7deff86d1526b189b5d	RES-0355
+runs	p1-shared/R1/ledger.jsonl	975	blake2b:3d6f8b69e5b41a2cad8899c3c77a86450d37d2077d33fc2f85082123be9306d9	RES-0355
