@@ -31,7 +31,11 @@ class _FixedTokenAdapter:
 
     def peek_global_batch(self) -> list[int]:
         """The ids the next ``next_global_batch()`` call will return (no cursor change)."""
-        return [int(s) for s in self._stream.batch_at(self._stream.step).sample_ids]
+        return self.global_batch_at(self._stream.step)
+
+    def global_batch_at(self, step: int) -> list[int]:
+        """Read a zero-based absolute batch index without advancing the cursor."""
+        return self._stream.batch_at(step).sample_ids.tolist()
 
     def get(self, sample_id: int) -> Sample:
         d = self._stream.reader.read([int(sample_id)])
