@@ -13,7 +13,7 @@ import yaml
 from physopt.experiments.n9_extensions.__main__ import parser
 
 
-def record(output):
+def record(output, cap_seconds):
     arm, = yaml.safe_load((output / "arms.yaml").read_text())["arms"]
     cli = parser()
     resolved = {}
@@ -37,7 +37,7 @@ def record(output):
         "kernel": platform.release(),
         "architecture": platform.machine(),
         "cpu_affinity": sorted(os.sched_getaffinity(0)),
-        "timeout_seconds": 720,
+        "timeout_seconds": cap_seconds,
         "environment": {
             key: os.environ[key]
             for key in (
@@ -51,4 +51,4 @@ def record(output):
 
 
 if __name__ == "__main__":
-    record(Path(sys.argv[1]))
+    record(Path(sys.argv[1]), int(sys.argv[2]))
