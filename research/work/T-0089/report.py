@@ -32,8 +32,9 @@ def project(wall, costs):
     }
 
 
-def audit(rows, result, decision, commit, *, smoke=False):
-    n = 1 if smoke else 4
+def audit(rows, result, decision, commit, *, smoke=False, formal_steps=4):
+    n = 1 if smoke else formal_steps
+    window_status = "complete" if n == 32 else "partial"
     parent, parent_step, parent_digest, gpu = (
         ("RES-0360", 100, "442573b62bbfdbc4d292fcb410b53720", "L4")
         if smoke
@@ -46,7 +47,7 @@ def audit(rows, result, decision, commit, *, smoke=False):
         return matches[0]
 
     require(
-        result["status"] == "complete" and result["main_window"] == "partial",
+        result["status"] == "complete" and result["main_window"] == window_status,
         "run status or window",
     )
     require(one("end") == {"kind": "end", **result}, "result versus end")
