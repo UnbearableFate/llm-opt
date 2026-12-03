@@ -1,0 +1,23 @@
+experiment: E-0032
+hypothesis: H-0055
+arms:
+  - name: harmonic_grid
+    seeds: [0]
+    split: deterministic_quadratics
+    config:
+      populations:
+        - {spectrum: single, kappa: null, mode_count: 1}
+        - {spectrum: log_uniform, kappa: 0, mode_count: 400}
+        - {spectrum: log_uniform, kappa: 0.5, mode_count: 400}
+        - {spectrum: log_uniform, kappa: 1, mode_count: 400}
+        - {spectrum: inverse_sqrt, kappa: 0, mode_count: 400}
+        - {spectrum: inverse_sqrt, kappa: 0.5, mode_count: 400}
+        - {spectrum: inverse_sqrt, kappa: 1, mode_count: 400}
+      powers: [0.5, 1, 2]
+      steps: [250, 500, 1000, 2000, 4000, 8000]
+      early_fork_at: 1000
+      windows: [2000, 4000, 8000]
+      probe_stride: 64
+metrics: [gamma, cadence_only_gamma, beta, total_slope, replica_slope, prefactor_ratio, capture_fraction, flat_minus_aligned_relative_gap]
+limits: {max_gpus: 0, gpu_hours: 0, training_tokens: 0, trials: 0, local_cpu_threads: 1, max_wall_minutes: 30}
+stop_when: One complete grid, first error, or 30 minutes. Retain every available raw cell. No retries or seed changes.
