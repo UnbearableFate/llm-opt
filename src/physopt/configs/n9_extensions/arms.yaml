@@ -1,0 +1,19 @@
+experiment: E-0033
+hypothesis: H-0055
+arms:
+  - name: cpu_extensions
+    seeds: [20261203]
+    split: synthetic_perturbations_and_shape
+    config:
+      cases:
+        - {name: river_log, command: river, args: [--spectrum, log_uniform]}
+        - {name: river_inverse, command: river, args: [--spectrum, inverse_sqrt]}
+        - {name: sharpness, command: sharpness, args: []}
+        - {name: adam, command: adam, args: [--seed, '20261203', --ensembles, '96', --paths, '128', --burn, '512', --sample, '512', --resamples, '1000']}
+        - {name: shape_log_250, command: shape, args: [--spectrum, log_uniform, --steps, '250']}
+        - {name: shape_log_1000, command: shape, args: [--spectrum, log_uniform, --steps, '1000']}
+        - {name: shape_inverse_250, command: shape, args: [--spectrum, inverse_sqrt, --steps, '250']}
+        - {name: shape_inverse_1000, command: shape, args: [--spectrum, inverse_sqrt, --steps, '1000']}
+metrics: [stationary_drift, temperature_scaling, gamma, thermal_slope, replica_slope, integral_accuracy, reference_headroom, objective_gain_fraction, matched_area]
+limits: {local_cpu_threads: 1, max_gpu: 0, gpu_hours: 0, training_tokens: 0, trials: 0, max_wall_seconds: 720}
+stop_when: Complete the eight sequential cases once, or stop on first execution error or wall cap. Preserve partial files; no retries.
