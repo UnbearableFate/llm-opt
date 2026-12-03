@@ -26,7 +26,7 @@ unlink "$scratch/cell.json"
 unlink "$scratch/summary.json"
 ```
 
-The checked-in example is the raw output of the cell command. The bounded development timing took 1.12 s wall time, 0.34 s user CPU, 0.08 s system CPU and 79,360 KiB peak RSS. It covered one mode, three short staircase windows and one 12-update cooling schedule at both fork placements. The semantic script covers 17 cases including independent quadrature and finite products, branch provenance, temperature comparison, and end-to-end CLI and summary behavior.
+The checked-in example is the raw output of the cell command. The bounded development timing took 1.12 s wall time, 0.34 s user CPU, 0.08 s system CPU and 79,360 KiB peak RSS. It covered the short fixture at regular-stride probes before the review added dense probes. The revised semantic script covers 18 cases including independent quadrature and finite products, branch provenance, fast decay recovery, temperature comparison, and end-to-end CLI and summary behavior. Smooth Research records its elapsed time on the revised commit.
 
 ## Inputs and exact dynamics
 
@@ -38,7 +38,7 @@ The checked-in example is the raw output of the cell command. The bounded develo
 | `--kappa` | Choose 0 (flat), 0.5 (intermediate) or 1 (aligned) for multiple modes. The noise variance is `λ^κ`. Reported loss is the uniform mode average of `λx²/2`. |
 | `--power`, `--steps` | Select one of 0.5, 1, 2 and a positive integer D. The primary fit uses D = 250, 500, 1000, 2000, 4000, 8000. |
 | `--early-hold` | Number of constant-rate updates following the early fork and before cooling. Defaults to D at D = 1000 and zero elsewhere. Zero requests only the late fork. |
-| `--staircase-windows`, `--probe-stride` | Defaults 2000, 4000, 8000 and 64. Include the initial and terminal probes for every branch. Short fixtures can override these values and the mode count. |
+| `--staircase-windows`, `--probe-stride` | Defaults 2000, 4000, 8000 and 64. Include the initial and terminal probes and all steps from 1 through 63 within each branch's window. Short fixtures can override the windows, the regular stride and the mode count. |
 
 Let `x_t` denote the state before update t. Each mode uses `x_{t+1}=(1−η_t λ)x_t+η_t ξ_t`, with noise variance `σ²`. Its variance contraction is `q(η)=(1−ηλ)²`, and its stationary variance at a stable constant rate is `ησ²/[λ(2−ηλ)]`. Deviations of the variance from this fixed point contract by `q^t`. The variance relaxation time is `−1/log(q)` in steps.
 
@@ -55,13 +55,13 @@ V(D) ∼ D^(−β) η₀² σ² ∫₀^∞ u^(2p) exp(−a u^(p+1)) du
      = D^(−β) η₀² σ² Γ(ν) / [(p+1) a^ν].
 ```
 
-To obtain the total-loss prefactor, multiply each variance prefactor by `weight × λ/2` and sum. The JSON compares this asymptote to an independent reverse-time product and injection sum and compares that sum with the forward finite-step recursion. The fixtures separately integrate the continuum expression and evaluate finite products. The fixed-curvature asymptote can converge slowly for the flattest modes in a finite grid.
+To obtain the total-loss prefactor, multiply each variance prefactor by `weight × λ/2` and sum. The JSON compares this asymptote to an independent reverse-time product and injection sum and compares that sum with the forward finite-step recursion. The late-fork replica-to-asymptote ratio isolates the noise sum. The total-to-asymptote ratio also includes the surviving common initial covariance. The fixtures separately integrate the continuum expression and evaluate finite products. The fixed-curvature asymptote can converge slowly for the flattest modes in a finite grid.
 
 ## Staircase, prediction and temperature comparison
 
 The 0.8 and 0.5 branches start from equilibrium at η₀. The 0.25 branch starts from the actual terminal distribution of the 0.5 branch. Every branch has a constant-source-rate twin starting at that same distribution. Common future Gaussian kicks for the staircase are accounted for in expectation by the marginal branch and twin losses. The river slope is zero.
 
-Each trace reports 1-, 2- and 3-exponential fits to `ΔL = −A(1−K(t))`. The component amplitudes are nonnegative and add to A. Dividing each amplitude by A yields its kernel weight. The fits use unweighted least squares in loss scaled by the peak observed magnitude, three deterministic initializations and time bounds from 0.001 steps to 10,000 times the corresponding window. The raw output exposes the fitted and observed normalized kernel, residuals, solver status, time bounds and remaining fitted response at the window. A long tail can fit the observed samples while leaving A or τ poorly determined.
+Each trace reports 1-, 2- and 3-exponential fits to `ΔL = −A(1−K(t))`. The component amplitudes are nonnegative and add to A. Dividing each amplitude by A yields its kernel weight. The fits use unweighted least squares in loss scaled by the peak observed magnitude, three deterministic initializations and time bounds from 0.001 steps to 10,000 times the corresponding window. The raw output exposes the fitted and observed normalized kernel, residuals, solver status, time bounds, the first positive probe and the fraction of fitted amplitude already visible there. It also records the response remaining at the end of the window. Fast decay can be unresolved on a coarse cadence, and a long tail can fit the observed samples while leaving A or τ poorly determined. The regular-cadence-only three-exponential fits and their own calibration provide a sampling sensitivity check.
 
 For the exact stationary audit, each mode contributes its equilibrium loss drop to A, with decay `q(η_to)^t`. The weighted exact integral uses the exponential interpolation `−1/log(q)`. The output also includes the integer-time sum starting at t = 0, which uses `1/(1−q)`. The actual fraction of the stationary drop observed by the window and the twin drift identify the effects of the finite window and the quarter-rate branch's transient starting distribution.
 
@@ -74,8 +74,8 @@ At η₀ the code observes the replica thermometer at the first integer step at 
 | Raw `n9-harmonic-cell-v1` key | Contents |
 | --- | --- |
 | `input`, `modes`, `stationary_start_variance` | Resolved inputs and ordered per-mode parameters and start variance. |
-| `staircase`, `response_model`, `river_slope` | Stage identities, starting and terminal variance, sampled branch and twin losses, three fits and exact audits. The fitted calibration includes times at η₀, weights, γ and its regression residuals. |
+| `staircase`, `response_model`, `cadence_only_response_model`, `river_slope` | Stage identities, starting and terminal variance, sampled branch and twin losses, three fits, the regular-cadence sensitivity fit, and exact audits. The two calibrations include times at η₀, weights, γ and regression residuals. |
 | `thermometers` | Elapsed updates, finite and infinite values and ratios, finite endpoint components, missing equilibrium fraction and derivative audit. |
-| `cooling` | Last applied and terminal rates, late and optional early fork, response-only β, and continuum benchmark. Each fork contains shared and fresh per-mode variances, total, midpoint and replica losses, capture fraction, product-sum audit and both prediction errors. |
+| `cooling` | Last applied and terminal rates, late and optional early fork, response-only β, and continuum benchmark. Each fork contains shared and fresh per-mode variances, total, midpoint and replica losses, the explicit midpoint evaluation of the replica loss, capture fraction, product-sum audit and both prediction errors. |
 
 In `n9-harmonic-summary-v1`, each `slopes` entry groups one spectrum, κ, and p at a fixed mode count and staircase configuration. `primary` uses the six specified lengths when present. `available` uses all supplied lengths when at least two are available. Both report the negative log-log slopes and residuals of measured and predicted total and replica losses. The measured slope records its difference from the response-only exponent and median absolute relative prediction error. The summary retains capture fractions per length, comparisons per spectrum and κ, and flat/aligned pairs formed only within the same spectrum and staircase configuration.

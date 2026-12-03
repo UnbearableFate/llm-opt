@@ -102,6 +102,7 @@ def run_cell(
     rates = power_tail(power, steps)
     responses = staircase(modes, windows, probe_stride)
     model = calibrate(responses)
+    cadence_model = calibrate(responses, cadence_only=True)
 
     late = measure_endpoint(modes, rates, model, early_hold=0)
     early = measure_endpoint(modes, rates, model, early_hold) if early_hold else None
@@ -127,6 +128,7 @@ def run_cell(
         "stationary_start_variance": modes.equilibrium(ETA0).tolist(),
         "staircase": responses,
         "response_model": model.record(),
+        "cadence_only_response_model": cadence_model.record(),
         "river_slope": 0.0,
         "thermometers": thermometers(modes, model),
         "cooling": {
@@ -142,6 +144,9 @@ def run_cell(
                 "asymptotic_loss_at_steps": asymptotic_loss,
                 "product_sum_to_asymptotic_ratio": (
                     late["product_sum_audit"]["total_loss"] / asymptotic_loss
+                ),
+                "late_replica_product_sum_to_asymptotic_ratio": (
+                    late["product_sum_audit"]["replica_loss"] / asymptotic_loss
                 ),
             },
         },

@@ -23,7 +23,8 @@ def test_quarter_starts_from_actual_half_checkpoint_and_keeps_its_own_twin():
     half_path = path(0.5, 33, equilibrium)
     quarter_path = path(0.25, 49, half_path[-1])
     quarter_twin = path(0.5, 49, half_path[-1])
-    assert small["times"] == [0, 4, 8, 12, 16, 20, 24, 26]
+    assert small["times"] == list(range(27))
+    assert small["cadence_probe_times"] == [0, 4, 8, 12, 16, 20, 24, 26]
     assert quarter["parent"] == "half"
     assert quarter["start_distribution"]["covariance_diagonal"] == half["end_branch_variance"]
     assert quarter["start_distribution"]["covariance_diagonal"] == pytest.approx([half_path[-1]])
@@ -46,6 +47,22 @@ def test_quarter_starts_from_actual_half_checkpoint_and_keeps_its_own_twin():
         factor * (eq_half - eq_quarter) / 0.25
     )
     assert quarter["exact_audit"]["fraction_stationary_drop_observed_at_window"] != pytest.approx(1)
+
+
+def test_dense_early_probes_recover_a_decay_hidden_at_the_regular_cadence():
+    modes = Modes(np.array([0.5]), np.ones(1), np.ones(1))
+    first, *_ = staircase(modes, windows=(384, 448, 512))
+    assert first["times"] == [*range(64), 64, 128, 192, 256, 320, 384]
+    assert first["cadence_probe_times"] == [0, 64, 128, 192, 256, 320, 384]
+    q = (1 - 0.8 * 0.5) ** 2
+    primary = first["fits"][-1]
+    assert primary["tau_integral"] == pytest.approx(-1 / log(q), rel=0.03)
+    assert primary["rmse_over_observed_peak"] < 1e-7
+    assert primary["first_positive_probe_steps"] == 1
+    assert primary["observed_fraction_of_amplitude_at_first_probe"] == pytest.approx(1 - q)
+    sensitivity = first["cadence_only_fit"]
+    assert sensitivity["first_positive_probe_steps"] == 64
+    assert sensitivity["observed_fraction_of_amplitude_at_first_probe"] > 0.999
 
 
 def test_exponential_fit_keeps_residuals_and_recovers_exact_decay():

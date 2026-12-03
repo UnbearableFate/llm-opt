@@ -44,6 +44,12 @@ def test_cli_reproduces_raw_fixture_and_summarizes_existing_cell(tmp_path):
     assert result["river_slope"] == 0
     assert [row["eta_to"] for row in result["staircase"]] == [0.8, 0.5, 0.25]
     assert all(
+        row["cadence_only_fit"]["first_positive_probe_steps"] == 4 for row in result["staircase"]
+    )
+    assert result["cadence_only_response_model"]["gamma"] == pytest.approx(
+        example_cell["cadence_only_response_model"]["gamma"]
+    )
+    assert all(
         [fit["components"] for fit in row["fits"]] == [1, 2, 3] for row in result["staircase"]
     )
     assert result["cooling"]["terminal_eta"] == 0
@@ -58,6 +64,7 @@ def test_cli_reproduces_raw_fixture_and_summarizes_existing_cell(tmp_path):
         assert fork["measured"]["total_loss"] == pytest.approx(total)
         assert fork["product_sum_audit"]["total_loss"] == pytest.approx(total)
         assert fork["measured"]["replica_loss"] == pytest.approx(0.025 * fresh)
+        assert fork["measured"]["midpoint_replica_loss"] == pytest.approx(0.025 * fresh)
         assert fork["measured"]["capture_fraction"] == pytest.approx(0.025 * fresh / total)
         assert (
             fork["measured"]["total_loss"]
@@ -66,6 +73,10 @@ def test_cli_reproduces_raw_fixture_and_summarizes_existing_cell(tmp_path):
         for observable in ("total_loss", "replica_loss"):
             expected_error = abs(predicted[observable] / fork["measured"][observable] - 1)
             assert predicted["absolute_relative_error"][observable] == pytest.approx(expected_error)
+    continuum = result["cooling"]["continuum_total_audit"]
+    assert continuum["late_replica_product_sum_to_asymptotic_ratio"] == pytest.approx(
+        0.025 * late_fresh / continuum["asymptotic_loss_at_steps"]
+    )
 
     summary = tmp_path / "summary.json"
     subprocess.run([*command, "summarize", "--out", str(summary), str(out)], check=True)

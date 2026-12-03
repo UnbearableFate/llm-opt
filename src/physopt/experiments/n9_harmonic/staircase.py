@@ -9,6 +9,7 @@ from .moments import ETA0
 
 WINDOWS = (2000, 4000, 8000)
 PROBE_STRIDE = 64
+FIRST_DENSE_STEPS = 63
 # The quarter-rate branch uses the measured end of the half-rate branch.
 STEPS = (
     ("small", ETA0, 0.8 * ETA0, "stationary"),
@@ -75,6 +76,9 @@ def fit_exponentials(times, delta_loss, components):
         "normalized_observed_kernel": (1 + delta_loss / amplitude).tolist(),
         "residual_loss": residual_loss.tolist(),
         "rmse_over_observed_peak": float(np.linalg.norm(best.fun) / np.sqrt(len(times))),
+        "first_positive_probe_steps": int(times[1]),
+        "fitted_fraction_complete_at_first_probe": float(1 - kernel[1]),
+        "observed_fraction_of_amplitude_at_first_probe": float(decrement[1] / amplitude),
         "kernel_remaining_at_window": float(kernel[-1]),
         "solver_status": int(best.status),
         "solver_evaluations": best.nfev,
@@ -83,7 +87,8 @@ def fit_exponentials(times, delta_loss, components):
     }
 
 
-def measure_response(modes, start, eta_from, eta_to, times):
+def measure_response(modes, start, eta_from, eta_to, cadence_times):
+    times = np.union1d(cadence_times, np.arange(1, min(FIRST_DENSE_STEPS, cadence_times[-1]) + 1))
     equilibrium_from, equilibrium_to = (modes.equilibrium(eta) for eta in (eta_from, eta_to))
     q_from, q_to = (modes.survival(eta, times) for eta in (eta_from, eta_to))
     twin = equilibrium_from + q_from * (start - equilibrium_from)
@@ -91,8 +96,13 @@ def measure_response(modes, start, eta_from, eta_to, times):
     twin_loss, branch_loss = modes.loss(twin), modes.loss(branch)
     delta = modes.loss(branch - twin)
     fits = [fit_exponentials(times, delta, components) for components in (1, 2, 3)]
+    cadence_fit = fits[-1]
+    if len(cadence_times) < len(times):
+        cadence_fit = fit_exponentials(
+            cadence_times, delta[np.searchsorted(times, cadence_times)], 3
+        )
     delta_eta = eta_from - eta_to
-    for fit in fits:
+    for fit in (*fits, cadence_fit):
         fit["heat_capacity_secant"] = fit["amplitude"] / delta_eta
 
     per_mode_drop = equilibrium_from - equilibrium_to
@@ -108,6 +118,8 @@ def measure_response(modes, start, eta_from, eta_to, times):
         "constant_twin_loss": twin_loss.tolist(),
         "delta_loss": delta.tolist(),
         "fits": fits,
+        "cadence_probe_times": cadence_times.tolist(),
+        "cadence_only_fit": cadence_fit,
         "exact_audit": {
             "stationary_amplitude": stationary_amplitude,
             "stationary_heat_capacity_secant": stationary_amplitude / delta_eta,
@@ -180,9 +192,12 @@ class ResponseModel:
         return {"total_loss": float(np.sum(shared + fresh)), "replica_loss": float(np.sum(fresh))}
 
 
-def calibrate(responses):
+def calibrate(responses, *, cadence_only=False):
     """Use the destination-rate times and the small-step fit; audit fields are unused."""
-    primary = [next(fit for fit in row["fits"] if fit["components"] == 3) for row in responses]
+    if cadence_only:
+        primary = [row["cadence_only_fit"] for row in responses]
+    else:
+        primary = [next(fit for fit in row["fits"] if fit["components"] == 3) for row in responses]
     log_eta = np.log([response["eta_to"] / ETA0 for response in responses])
     log_tau = np.log([fit["tau_integral"] for fit in primary])
     slope, intercept = np.polyfit(log_eta, log_tau, 1)

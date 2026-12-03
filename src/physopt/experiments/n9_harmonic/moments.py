@@ -111,11 +111,13 @@ def continuum_prefactor(modes, power):
 def endpoint(modes, shared, fresh):
     total = float(modes.loss(shared + fresh))
     replica = float(modes.loss(fresh))
+    midpoint = float(modes.loss(shared + fresh / 2))
     return {
         "total_loss": total,
         "replica_loss": replica,
         "shared_loss": float(modes.loss(shared)),
-        "midpoint_loss": float(modes.loss(shared + fresh / 2)),
+        "midpoint_loss": midpoint,
+        "midpoint_replica_loss": 2 * (total - midpoint),
         "capture_fraction": replica / total,
         "shared_variance": shared.tolist(),
         "fresh_variance": fresh.tolist(),
