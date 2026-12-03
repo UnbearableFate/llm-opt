@@ -1,0 +1,23 @@
+experiment: E-0037
+hypothesis: H-0069
+arms:
+  - name: paired_inherited
+    seeds: [0]
+    split: dev
+    config:
+      mode: formal
+      sources: {slow: RES-0419, fast: RES-0420}
+      widths: {slow: 0.6, fast: 0.1}
+      replay_start: 1344
+      replay_end: 1525
+      replay_nll_absolute_tolerance: 0.00001
+      continuation_steps: [32, 256]
+      continuation_code_weight: 0.5
+      eval_code_weight: 0.8
+      dev_rows: {text: 980, code: 978}
+      bootstrap: {draws: 10000, seed: 91, generator: PCG64, percentiles: [2.5, 97.5]}
+      primary_step: 256
+      lower_bound_strictly_above: 0.00002
+metrics: [domain_nll, fast_minus_slow, interval, quote_rebuilds, train_tokens, score_tokens, pbs_seconds]
+limits: {max_gpus: 1, formal_attempts: 1, trials: 0, retries: 0, pbs_seconds: 300, gpu_hours: 0.083334, train_tokens: 14319616, score_tokens: 12029952}
+stop_when: First failed check, timeout, or completion of both 256-step inherited continuations.
