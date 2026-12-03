@@ -1,5 +1,27 @@
 # T-0040 handoff (H-0036, H06-P1)
 
+## E-0021 accepted on 2026-12-03
+
+T-0053 merged at `bad059b26631`. All five formal arms completed 3,051 steps
+in PBS job 4368616.opbs. Its 1,478 GH200 seconds were charged once (U-0064).
+EV-0034 records the result. Replaying the seal's decision function against
+the accepted E-0020 freeze reproduced both copies of the complete dev
+decision JSON. The final test split stayed closed.
+
+At the frozen 0.005 margin, ctrl improved on fast by 0.0000700, rand by
+0.0000716 and extra by 0.036706. At slow's finish, ctrl loss was 0.016649
+higher. Ctrl and rand charged 132 units each and extra matched all 132.
+The extra trajectory worsened relative to fast after the updates began.
+The fast and rand comparisons both fail independently of the equal-time
+measurement. The direction diagnostics and timing limits are in
+`research/work/T-0053/REPORT.md`.
+
+Acceptance verified the digests of 60 distinct local files, the archive
+SHA-256 and the presence of 69 nonempty remote artifact paths. Retain the
+local formal and PBS records, and the Miyabi checkpoint payloads and block
+snapshots, in the locations recorded in MSG-0314. D-0072 is the challenged
+verdict draft; RV-0098 is its independent conclusion review.
+
 ## E-0021 design trials at `0887ae7`
 
 Under D-0070 and DOC-0106, RES-0414 completed the L4 random-control fork in
