@@ -1,0 +1,95 @@
+why: >-
+  用户 2026-12-02 确认按 docs/plans/p1-merge-plan.md § 1、§ 3.4 修改 H06、H07 的 P1：两条线的 P0（H-0022、H-0026）
+  受挑战，而各自的 P0b（H-0035 Krylov 基、H-0034 含扰动数据拟合）被支持（D-0028、D-0018），P1 应按 P0b 的结论改设计。
+  `rl hypothesis revise` 不能改上级，所以本草稿在 H-0035 下新建 H06-P1→P2→P3、在 H-0034 下新建 H07-P1→P2→P3。
+  P1 按 P0b 改写陈述；P2、P3 的陈述与原 H-0024/H-0025、H-0028/H-0029 逐字相同，只是改挂到新的 P1 下。
+  记录后，原 H-0023、H-0024、H-0025 与 H-0027、H-0028、H-0029 由新节点取代，由协调者按用户的这次确认改为暂缓（defer，
+  理由写“由 tree request 2 的新 H06/H07 线取代”），不再排期。其余假设不动。P1 的档位暂缓（undecided），H00 完成后按约束里
+  “P0 通过的路径其 P1 直接放行”的规则处理；P2、P3 仍为 undecided，开始前由用户给定。约束不变。
+hypotheses:
+  - key: h06p1k
+    kind: main
+    title: H06-P1 42M 快切换加 Krylov 基低秩控制优于快切换与等成本对照
+    statement: >-
+      42M 以 λ=0.2 训练 100M 共享 checkpoint，5 臂 × 50M token：慢切换、快切换、快切换＋低秩控制、快切换＋同额外计算普通更新、
+      快切换＋随机控制方向（同子空间、匹配控制项范数与刷新次数）。低秩控制基按 H-0035（D-0028）改为由当前域梯度差 h 生成的
+      Krylov/Lanczos 基（r=8），保留斜坡期所有刷新（凡缓存向量服务于斜坡步的刷新都保留，包括斜坡开始前的最后一次），
+      Hessian/GGN 向量积次数计入控制成本；等调用的额外普通更新对照照旧，其余设置同 docs/start/H06_counterdiabatic_training.md § P1。
+      支持 = 控制组优于快切换、同额外计算普通更新与随机方向，并在等时间比较中接近或超过慢切换；
+      受挑战 = 不满足（先诊断方向与成本，不放大）。
+    scope: Dense 42M，FineWeb-Edu(A)/codeparrot-clean(B) 各半 batch，seq 1024，16,384 token/更新
+    purpose: 检验 P0b 支持的 Krylov 基反绝热控制在最小语言模型的切换中是否仍胜过等成本的额外计算。
+    source: docs/plans/p1-merge-plan.md § 1. 哪些 P1 可以继续
+    parent: H-0035
+    cost: about 4 GPU·h（原 H-0023 估计，另加 HVP/Lanczos 开销，未实测；在本机 L4 完成则不计入 Miyabi 预算）
+    tier: undecided
+  - key: h06p2
+    kind: main
+    title: H06-P2 双向迁移下控制有一致净收益且优于预测-校正基线
+    statement: >-
+      110M 每种子独立共享起点，慢切换/快切换/快切换＋控制/最强等成本基线 × 文本→代码与代码→文本 × 3 配对种子共 24 次 × 200M token，
+      加入调好的低成本预测-校正基线（Maity et al./SHARP 式）：支持 = 两个方向均有一致收益，实际时间至少改善 5% 且终态混合 NLL
+      不劣于基线 0.01 nat/token，控制成本不吞掉收益，旧域退化未被平均指标掩盖，并优于预测-校正基线；
+      受挑战 = 只在一种速度/领域有效（收窄）或被预测-校正复现。
+    scope: Dense 110M，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断机制在方向与种子上是否可重复、是否值得扩大到 P3。
+    source: docs/start/H06_counterdiabatic_training.md § 4. 分阶段实验与运行数量
+    parent: h06p1k
+    cost: about 40 GPU·h（3 × 1B 起点 + 4.8B 主 token × 约 2 倍开销 + 消融，未实测吞吐）
+    tier: undecided
+  - key: h06p3
+    kind: main
+    title: H06-P3 反绝热控制在 350M/1.3B 阶段迁移中保持收益（同行评审级验证）
+    statement: >-
+      350M：方法、慢切换、快切换、最强等成本基线 4 臂 × 1B 接续 token × 3 种子（12 次）；1.3B：方法与最强基线 2 臂 × 3B × 3 种子（6 次）；
+      每种子从对应起点分叉，新建起点 3B/5B token/种子计入公共成本：支持 = 实际时间至少改善 5% 且终态混合 NLL 不劣于基线 0.01 nat/token，
+      配对种子方向一致；主张限于阶段迁移/持续预训练；受挑战 = 收益随规模消失或被等成本基线复现。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 在论文规模确认切换滞后补偿的收益。
+    source: docs/start/H06_counterdiabatic_training.md § 4. 分阶段实验与运行数量
+    parent: h06p2
+    cost: about 350 GPU·h（含起点 9B @350M、15B @1.3B 与 30B 主 token，约 2 倍控制开销，未实测吞吐）
+    tier: undecided
+  - key: h07p1k
+    kind: main
+    title: H07-P1 42M 上低维投影保留进展且用扰动分支拟合的记忆模型优于同成本无记忆模型
+    statement: >-
+      42M 200M token 普通训练，50M/100M/150M 三个 checkpoint，因果固定基底：全更新、rank 8/16 oracle 投影各 128 真步分支，
+      加四个 64 真步扰动分支（设置同 docs/start/H07_mori_zwanzig_training.md § P1）。按 H-0034（D-0018）改为：记忆闭合用扰动分支拟合
+      （不只用平滑主轨迹，扰动发生那一步的转移不进入拟合），在拟合前登记、不参与拟合与选参的留出分支上评估；同成本无记忆模型
+      （含 h=1 Markov 与随机特征对照）用同样的拟合数据。支持 = oracle 保留至少 90% 的可辨认验证改进，且带记忆模型在留出分支的
+      5 步误差比同成本无记忆模型至少低 20%；受挑战 = 任一门槛失败（先换坐标或停止，不上线跳步）。
+    scope: Dense 42M，FineWeb-Edu，seq 1024，16,384 token/更新
+    purpose: 检验 P0b 的结论（记忆闭合需含扰动的数据才可辨识）在 42M 训练轨迹上是否成立，作为在线宏步的前提。
+    source: docs/plans/p1-merge-plan.md § 1. 哪些 P1 可以继续
+    parent: H-0034
+    cost: about 2 GPU·h（原 H-0027 估计；与 H08-P1 共用 R1 前缀，未实测；在本机 L4 完成则不计入 Miyabi 预算）
+    tier: undecided
+  - key: h07p2
+    kind: main
+    title: H07-P2 在线宏步按真实梯度调用计有净 time-to-target 收益
+    statement: >-
+      110M 每种子共享起点，底座、线性外推、PrePO-style 移植版、同参数量短历史对照、MZ 记忆模型，并加入 NiNo/PDT/Leap+Verify 式预测对照，
+      × 500M token × 3 配对种子；外部代码语料方法与最强基线 2 臂 × 200M × 3 种子：支持 = 包含建模/校正成本的 time-to-target 至少改善 5%，
+      最终 NLL 不劣于最强基线 0.01 nat/token，回退率可接受；受挑战 = 预测位移反复被真实校正抵消、时间增益仅来自少评估/少保存、
+      状态维度逼近全维或跨分支误差爆炸。
+    scope: Dense 110M，seq 2048，131,072 token/更新，2–4 张 GH200
+    purpose: 判断宏步能否在端到端时间上获益并超过已有权重预测方法。
+    source: docs/start/H07_mori_zwanzig_training.md § 4. 分阶段实验与运行数量
+    parent: h07p1k
+    cost: about 40 GPU·h（3 × 1B 起点 + 约 10B 主 token，未实测吞吐）
+    tier: undecided
+  - key: h07p3
+    kind: main
+    title: H07-P3 MZ 宏步在 350M/1.3B 完整训练中保持收益
+    statement: >-
+      350M 从零到 7B token：方法、底座、最强外推基线各 3 种子（9 次）；1.3B 从零到 20B token：方法与最强基线各 3 种子（6 次）：
+      支持 = 包含建模/校正成本的 time-to-target 至少改善 5%，最终 NLL 不劣于最强基线 0.01 nat/token，配对种子方向一致；
+      受挑战 = 状态维度逼近全维、正交化/校正吞掉收益或跨分支误差爆炸。
+    scope: Dense 350M 与 1.3B，seq 2048，131,072 token/更新，每作业最多 8 张 GH200
+    purpose: 确认宏步在完整训练与更大规模上的净收益。
+    source: docs/start/H07_mori_zwanzig_training.md § 4. 分阶段实验与运行数量
+    parent: h07p2
+    cost: about 850 GPU·h（63B token @350M + 120B token @1.3B，未实测吞吐）
+    tier: undecided
+questions: []

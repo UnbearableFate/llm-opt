@@ -1,0 +1,7 @@
+# E-0020 smoke fork (trial, not evidence): the fast arm compressed to 96 steps with two refreshes on its ramp.
+extends: ../../fast.yaml
+smoke: true
+steps: 96
+refresh_every: 8
+eval_every: 48
+checkpoint_steps: [32, 96]

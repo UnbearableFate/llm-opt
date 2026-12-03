@@ -1,0 +1,34 @@
+#!/bin/bash
+# H08-P1 screen (T-0039 trial): two 3,052-step h08_rowcol runs with the shadow observer, LR 3e-4 and 1e-3,
+# seed 7 (independent of the R5 seeds 1/2), GH200 one microbatch of 16 (same global batch as screen.yaml).
+#PBS -j oe
+#PBS -l select=1
+#PBS -l walltime=00:30:00
+set -euo pipefail
+: "${PBS_O_WORKDIR:?}" "${H08_OUT:?}" "${H08_WORKSPACE:?}" "${PHYSOPT_DATA_ROOT:?}" "${SR_COMMIT:?}"
+cd -- "$PBS_O_WORKDIR"
+if [[ "$(git rev-parse HEAD)" != "$SR_COMMIT" ]]; then
+    echo "Staged commit differs from the registered commit" >&2
+    exit 2
+fi
+if ! type module >/dev/null 2>&1; then source /etc/profile.d/modules.sh; fi
+module load nvidia/25.9 nv-hpcx/25.9
+lock_id="$(git rev-parse --short=12 HEAD:uv.lock)"
+python="$H08_WORKSPACE/envs/$lock_id-cu130/bin/python"
+[[ -x "$python" ]] || { echo "Missing frozen environment: $python" >&2; exit 2; }
+export PYTHONPATH="$PWD/src:$PWD/vendor/muon-moe-routing/code"
+export PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+export CUBLAS_WORKSPACE_CONFIG=:4096:8 PHYSOPT_DATA_ROOT
+mkdir -p "$H08_OUT/tmp/inductor"
+export TMPDIR="$H08_OUT/tmp" TORCHINDUCTOR_CACHE_DIR="$H08_OUT/tmp/inductor"
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv | tee "$H08_OUT/gpu.csv"
+"$python" -m physopt.cli data verify --manifest src/physopt/configs/data/v1.json
+for lr in 3.0e-4 1.0e-3; do
+    runs="$H08_OUT/lr-$lr"
+    mkdir -p "$runs"
+    "$python" -m physopt.cli run --config src/physopt/configs/p1_h08/screen.yaml \
+        --set runtime.microbatch_size=16 --set experiment.seed=7 --set optimizer.matrix.seed=7 \
+        --set optimizer.lr="$lr" --set "experiment.tag=p1-h08-screen-gh200-lr$lr" \
+        --runs-root "$runs" --ledger "$runs/ledger.jsonl"
+done
+echo "screen done"

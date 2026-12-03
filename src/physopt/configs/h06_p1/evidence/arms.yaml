@@ -1,0 +1,27 @@
+# E-0021 (H-0036) H06-P1 evidence manifest. Design: DESIGN.md; run: BRIEF.md.
+# The five arms run in this order in one PBS job on one Miyabi GH200 node (ops/miyabi_h06_p1.pbs, H06_MODE=formal).
+# "config" maps each arm to its base config; the job writes the resolved configs to OUT/configs/<arm>.yaml from
+# E-0020's frozen.json (h06_p1_evidence configs), so no value is typed by hand.
+experiment: E-0021
+hypothesis: H-0036
+platform: Miyabi GH200 (one node); test check on the local L4
+data: src/physopt/configs/data/v2.json
+parent: E-0020 R4 checkpoint step-006103 (p1_prefix/r4_v2.yaml), on Miyabi, read in place (E-0020 revision 2)
+inputs: {frozen: "E-0020 OUT/frozen.json (copied unchanged to OUT/frozen.json)"}
+arms:
+  - {name: slow, seeds: [0], split: dev, config: {base: h06_p1/slow.yaml, lr: frozen, control: frozen, width: 0.6}}
+  - {name: fast, seeds: [0], split: dev, config: {base: h06_p1/fast.yaml, lr: frozen, control: frozen, width: 0.1}}
+  - {name: ctrl, seeds: [0], split: dev, config: {base: h06_p1/ctrl.yaml, lr: frozen, control: frozen, width: 0.1}}
+  - {name: rand, seeds: [0], split: dev, config: {base: h06_p1/rand.yaml, lr: frozen, control: frozen, width: 0.1}}
+  - {name: extra, seeds: [0], split: dev, config: {base: h06_p1/extra.yaml, lr: frozen, control: frozen, width: 0.1, match_control: ctrl}}
+trials:  # not evidence (rl run register --trial); both must pass before the formal job (it re-checks smoke_gh200)
+  - {name: smoke_l4_rand, where: local L4, config: OUT/configs/smoke/rand.yaml, steps: 96, arms: [rand], gpu_timeout_s: 240, parent: "E-0020 smoke R4 step-000100", gate: "h06_p1_evidence local-smoke-check against accepted freeze"}
+  - {name: smoke_gh200, where: Miyabi, job: "ops/miyabi_h06_p1.pbs, H06_MODE=smoke", steps: 96, arms: 5, gate: "smoke-check; estimate (formal walltime, ≤ 1 h)"}
+after:
+  - {decide: "h06_p1_evidence decide --runs OUT (dev rule; writes decision_dev.json)"}
+  - {test_eval: "h06_p1_evidence test-eval --runs OUT (local L4; only if every dev condition holds; once)", split: test}
+  - {decide: "h06_p1_evidence decide --runs OUT (adds the test direction; writes decision.json)"}
+metrics: [V_end at 3051 (dev) per arm, ctrl V_end at slow's wall time (dev), V_end at 3051 (test, after a dev pass)]
+outputs: ["OUT/<arm>/eval.jsonl", "OUT/<arm>/metrics.jsonl", "OUT/<arm>/result.json", "OUT/<arm>/checkpoints/step-003051", OUT/decision_dev.json, OUT/test_eval.json, OUT/decision.json]
+stop_when: "an arm fails or the driver summary refuses the pairing: stop and report; no reruns of a finished arm"
+budget: {gpus: 1, wall_hours: 1.0, main_tokens: 250M, trials: 1 per arm, gpu_hours: "≤1.5 GH200·h (smoke + formal + one retry margin); local L4 for smoke and test check"}

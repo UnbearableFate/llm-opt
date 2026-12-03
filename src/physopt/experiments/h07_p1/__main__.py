@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("replay", help="replay one fork's prefix only (bases, series, integrity)")
     common(p)
     compute(p)
+    p.add_argument(
+        "--l4-fixed-bases", type=Path, help="compare replay against R1 and these L4 fixed bases"
+    )
     p = sub.add_parser("run-fork", help="replay (if needed), then the branch arms and evaluations")
     common(p)
     compute(p)
@@ -59,6 +62,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--eval-steps", help="comma-separated branch steps to evaluate (default: the tag's)"
     )
     p.add_argument("--skip-replay", action="store_true", help="fail instead of replaying")
+    p.add_argument(
+        "--l4-fixed-bases", type=Path, help="L4 fixed bases for the replay's drift angles"
+    )
     p = sub.add_parser("analyze", help="gate analysis over the outputs under --out")
     common(p)
     p.add_argument("--forks", help="comma-separated fork names (default: all)")
@@ -81,7 +87,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise SystemExit("the gate-1 engine uses a single rank")
     ledger = RunLedger(args.ledger) if args.ledger else RunLedger()
     if args.command == "replay":
-        info = run_replay_for(cfg, args.fork, out, env=env, ledger=ledger)
+        info = run_replay_for(
+            cfg, args.fork, out, env=env, ledger=ledger, l4_fixed_bases=args.l4_fixed_bases
+        )
         print(
             json.dumps(
                 {"compare_fork": info["compare_fork"]["identical"], "run_id": info["run_id"]}
@@ -99,6 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         horizon=args.horizon,
         eval_steps=_ints(args.eval_steps),
         skip_replay=args.skip_replay,
+        l4_fixed_bases=args.l4_fixed_bases,
     )
     print(json.dumps({"grid_ok": run["grid_ok"], "arms": run["arms"], "tag": run["tag"]}))
     return 0 if run["grid_ok"] else 1

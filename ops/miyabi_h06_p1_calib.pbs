@@ -1,0 +1,7 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=1:mpiprocs=1
+#PBS -l walltime=00:20:00
+# E-0020 (H-0036): one stage per job (H06_STAGE); size walltime with qsub -l from smoke_check.json.
+set -euo pipefail
+exec bash "${PBS_O_WORKDIR:?}/ops/miyabi_h06_p1_calib.sh"

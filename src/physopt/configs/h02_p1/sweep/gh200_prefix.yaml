@@ -1,0 +1,28 @@
+# E-0019 (H-0007, T-0038 plan stages C+D): the prefix recipe R2 and, through its checkpoint, every fork of the
+# sweep. The H02-P1 GH200 recipe (Dense42M, shampoo_refresh F K=10, beta1 0.9, 2 % warmup of 100M then constant)
+# on data v2 text train (0.5B tokens; dev byte-identical to v1), matrix LR chosen by E-0017.
+# The forks inherit this RunSpec unchanged (run_fork_grid checks the digest), so it also carries the fork limits:
+# max_main_tokens covers the prefix plus a 6,184-step fork (the stage-E forks are 6,144 steps), and
+# final_checkpoint is false so that forks save no checkpoint; the prefix saves its one checkpoint at step 6104
+# through checkpoint_steps.
+extends: [../gh200_dense42m_shampoo_refresh.yaml]
+experiment:
+  tag: h02-p1-e0019-prefix
+data:
+  manifest: src/physopt/configs/data/v2.json
+optimizer:
+  lr: 0.001                 # AdamW part, fixed (E-0017 ADAMW_LR)
+  matrix:
+    lr: 0.001               # E-0017 choice (calib.choose_lr, EV-0019)
+protocol:
+  steps: 6104               # 100,007,936 tokens
+  target_main_tokens: 100000000
+  final_checkpoint: false
+  checkpoint_steps: [6104]
+  log_every: 10
+resources:
+  max_gpus: 1
+  max_wall_hours: 3         # prefix: whole run; fork: each arm (run_fork_grid measures per arm)
+  max_gpu_hours: 3
+  max_main_tokens: 201326592  # 12,288 x 16,384
+  max_trials: 1

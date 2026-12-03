@@ -1,0 +1,116 @@
+# E-0019 · H02-P1 sweep (H-0007, T-0038 plan stages C+D). Fixed before any number of these arms exists.
+# Driver: python -m physopt.experiments.h02_p1.sweep {run-arm --arm A --out OUT | analyze --out OUT}
+# Platform: Miyabi-G, one GH200 per job (PBS: ops/miyabi_h02_p1.pbs with H02_DRIVER=sweep). The analysis runs on
+# the local machine on the fetched result files.
+experiment: E-0019
+hypothesis: H-0007
+recipe: src/physopt/configs/h02_p1/sweep/gh200_prefix.yaml
+common:
+  model: dense_42m (41,689,600 params), FP32 params + BF16 autocast, deterministic, TF32 off in the optimizer
+  data: v2 text train (0.5B tokens; dev byte-identical to v1), seq 1024, 16 sequences = 16,384 target tokens per update
+  optimizer: shampoo_refresh, shampoo_beta 0.95, eps 1e-8, p_root_inv 4, spectral, block 1024, wd 0.1; matrix LR from E-0017
+  adamw_part: lr 1e-3, betas (0.9, 0.95), wd 0.1
+  clip: global 1.0
+  schedule: 2 % linear warmup of the 100M-token horizon (122 updates), then constant (min_lr_ratio 1.0) in the prefix and every fork
+  seed: 0 (init and data order); schedule_seed 0
+constants:
+  prefix_steps: 6104          # 100,007,936 tokens
+  fork_steps: 1221            # 20,004,864 tokens per fork
+  betas: [0.8, 0.9, 0.95, 0.98]
+  ks: [8, 16, 32, 64]
+  window: [611, 1221]         # fork steps (1-based, inclusive) of the primary quantity
+  dev_at: [610, 1221]         # dev NLL after this many fork steps
+  replicate: {beta1: 0.9, fork_seed: 1, cursor_offset_batches: 1221}
+  spike: {window: 50, exclude: 50}
+arms:
+  - name: smoke
+    what: >
+      the pipeline on the GH200 at toy length with the real recipe - prefix 30 updates with a checkpoint, then the
+      every reference and F K=8 at beta1 0.95 for 20 updates each from it, replicate path (cursor offset 5, fork
+      seed 1), dev NLL on 32 dev sequences after 10 and 20 fork updates. First job; gates the rest; no number of it
+      is used.
+    seeds: [0]
+    split: train (updates), dev (32 sequences)
+    pass: status complete (prefix checkpoint saved and restored, both forks finished all 20 updates on the same batches, dev NLL finite at both points)
+  - name: prefix
+    what: >
+      R2 - from scratch, 6104 updates of the recipe (shampoo_refresh F K=10, beta1 0.9); one checkpoint at update 6104
+      (protocol.checkpoint_steps; final_checkpoint false, so forks save none); dev NLL of that checkpoint restored in
+      a fresh Runner (all 980 text dev sequences). Refuses to start without a complete smoke result.
+    seeds: [0]
+    split: train (updates), dev (evaluation)
+    pass: status complete (6104 updates, checkpoint saved, finite dev NLL). A failed prefix stops the experiment.
+  - name: row_b0.8
+    what: &row >
+      from the prefix checkpoint (its manifest digest checked), 1221 updates each of the every reference (K=1,
+      ref_b<beta>) and F at K = 8, 16, 32, 64 (F_b<beta>_K<K>), all with momentum beta1 = <beta> installed at the
+      fork (m, factors and stored preconditioners kept; the fork's first update is an event); same batches in every
+      arm (the 1221 batches after the prefix; run_fork_grid checks the sample ids); dev NLL after 610 and 1221 fork
+      updates; optimizer reports (R_t at events, update RMS) every 10 updates.
+    seeds: [0]
+    split: train (updates), dev (evaluation)
+  - name: row_b0.9
+    what: *row
+    seeds: [0]
+    split: train (updates), dev (evaluation)
+  - name: row_b0.95
+    what: *row
+    seeds: [0]
+    split: train (updates), dev (evaluation)
+  - name: row_b0.98
+    what: *row
+    seeds: [0]
+    split: train (updates), dev (evaluation)
+  - name: rep_b0.9
+    what: the row of beta1 0.9 on the next 1221 batches of the stream (cursor advanced by 1221 batches after the restore, fork seed 1)
+    seeds: [0]
+    split: train (updates), dev (evaluation)
+fork_outcomes: >
+  finished (all 1221 updates); diverged (an instability: non-finite loss or update, failed refresh, RefreshError or
+  numerical LinAlgError also when wrapped in OptimizerStepError (calib.instability_cause), or a non-finite dev NLL) - a result,
+  dL = +inf, never retried; error (any other exception, including allocator failure during decomposition, a resource stop, a missing record) - not a result: the row
+  job exits non-zero and the task is blocked for a fix. A row job that ends without result.json (walltime, node,
+  scheduler) is rerun once as a new attempt with 1.5x the walltime; a second loss blocks the task.
+metrics:
+  primary: >
+    dL(beta1, K) = mean over fork updates 611..1221 of loss_t(F_b_K) - loss_t(ref_b) (paired: same batch at every t)
+  noise: tau = max over K of |dL(0.9, K) - dL_rep(0.9, K)| (K with both values finite; fewer than two -> no tau)
+  secondary: >
+    dL over updates 1..610; dev NLL at 610 and 1221 and its difference to the reference; largest paired spike
+    (e_t - median of the previous 50) and its step; phase-folded paired excess by preconditioner age (amplitude, age
+    of the maximum); periodogram of log grad-norm(arm) - log grad-norm(ref) at frequency 1/K over the median of the
+    other bins; median R_t at events; update RMS per role group; wall seconds per fork. None of them enters the rule.
+decision:
+  peak: >
+    Row beta1 has a peak at K* in {8, 16, 32} if dL(K*) - dL(K) > tau for every larger K and for the next shorter K
+    (the reference, dL = 0, for K* = 8). Margin = smallest such difference minus tau. A diverged arm has dL = +inf
+    (inf - inf is no peak).
+  spike_check: >
+    For each peak whose arm finished: the update s in 611..1221 with the largest paired spike of that arm; updates
+    s-50..s+50 removed from the window of every arm of the row; dL recomputed (tau unchanged); the peak must be found
+    again, otherwise it is spike-only.
+  row: >
+    valid = reference finished and every F arm finished or diverged. K* = the surviving peak with the largest margin
+    (ties: smaller K). Shape otherwise: spike_only, flat (all of 0, dL(8..64) within tau), monotone_up (staler is
+    worse), monotone_down, other.
+  c1: >
+    Require complete results and successful pairing checks for all five row jobs; a missing or failed job yields
+    not_evaluable with no bands until its execution issue is resolved. With complete inputs,
+    not_evaluable (no tau, or fewer than two valid main rows) -> inconclusive, stop.
+    no_fingerprint (no valid main row has a K*) -> H-0007 challenged (no frequency fingerprint), stop.
+    holds (>= 2 valid rows have a K*, not all equal, K* ordered by beta1 monotone, non-decreasing or non-increasing) -> stage E.
+    no_momentum_shift (any other case: one row with a K*, equal K*, or K* not monotone in beta1) -> support
+    impossible (C1 is required), inconclusive, stop.
+  bands: >
+    only if C1 holds - first the row with the largest margin, then the largest margin among rows whose K* differs
+    (ties: smaller beta1). Stage E runs F/P/J/J'/S and P/J with QR repair at these two (beta1, K*).
+stop_when:
+  - smoke fails -> stop, fix locally, new design commit
+  - prefix fails -> stop (the LR or the recipe is wrong at 100M), report
+  - a row job ends with error forks -> stop submitting, block the task with the log
+budget:
+  max_gpus: 1 per job, at most 4 jobs at once (project cap 8 GH200 at once)
+  runs: smoke, prefix, 5 row jobs (25 forks) = 7 jobs (+ result-less reruns)
+  tokens: prefix 100.0M + 25 forks x 20.0M = about 600M (+ 70 smoke updates, 1,146,880 tokens)
+  gpu_hours: 7.0 GH200 h maximum including one result-less retry per job; C+D training estimate 1.246 h
+  walltime_per_job: smoke 20 min, prefix 18 min, row 25 min each; one permitted retry at 1.5x

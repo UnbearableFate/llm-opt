@@ -1,0 +1,32 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=1:mpiprocs=1
+#PBS -l walltime=00:07:00
+set -euo pipefail
+cd -- "${PBS_O_WORKDIR:?}"
+export GIT_OPTIONAL_LOCKS=0
+test "$(git rev-parse HEAD)" = "${SR_COMMIT:?}"
+test -z "$(git status --porcelain=v1 --untracked-files=all)"
+if ! type module >/dev/null 2>&1; then source /etc/profile.d/modules.sh; fi
+module load nvidia/25.9 nv-hpcx/25.9
+workspace=/work/xg24i002/x10041/llm-opt
+root="$workspace/runs/T-0074/gh200-${PBS_JOBID:?}"
+mkdir -- "$root"
+export SR_ENVIRONMENT="$(git rev-parse --short=12 HEAD:uv.lock)-cu130"
+python_bin="$workspace/envs/$SR_ENVIRONMENT/bin/python"
+export PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1
+export TMPDIR="$root/tmp" TORCHINDUCTOR_CACHE_DIR="$root/tmp/inductor"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUBLAS_WORKSPACE_CONFIG=:4096:8
+export PHYSOPT_DATA_ROOT="$workspace/data/59c327ffc4cf"
+mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
+trap 'rm -rf -- "$TMPDIR"' EXIT
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv | tee "$root/gpu.csv"
+test "$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)" -eq 1
+grep -q GH200 "$root/gpu.csv"
+printf '%s\n' "$SR_COMMIT" "$SR_ENVIRONMENT" "$PBS_JOBID" > "$root/provenance.txt"
+cp src/physopt/configs/n3_r1/throughput.yaml "$root/"
+ckpt="$workspace/runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834/checkpoints/step-006104"
+rc=0
+"$python_bin" -B research/work/T-0074/pilot.py run "$root" --ckpt6104 "$ckpt" --ckpt12207 "$workspace/runs/T-0074/inputs/step-012207" || rc=$?
+"$python_bin" -B research/work/T-0074/pilot.py analyze "$root" > "$root/summary.json"
+exit "$rc"

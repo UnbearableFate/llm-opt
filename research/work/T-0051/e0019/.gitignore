@@ -1,0 +1,9 @@
+# Raw Miyabi outputs and scheduler logs are retained with the run records.
+/logs/
+/smoke/
+/prefix/
+/row_b0.8/
+/row_b0.9/
+/row_b0.95/
+/row_b0.98/
+/rep_b0.9/

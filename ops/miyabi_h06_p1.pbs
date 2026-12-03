@@ -1,0 +1,7 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=1:mpiprocs=1
+#PBS -l walltime=01:00:00
+# E-0021 (H-0036): the five H06-P1 arms in sequence on one GH200 node. Size walltime with qsub -l from the smoke.
+set -euo pipefail
+exec bash "${PBS_O_WORKDIR:?}/ops/miyabi_h06_p1.sh"
