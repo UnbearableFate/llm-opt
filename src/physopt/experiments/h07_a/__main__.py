@@ -59,8 +59,11 @@ def main() -> None:
     cfg = fixture() if args.command == "fixture" else config(json.loads(args.config.read_text()))
     document = run(cfg)
     digest = _save(args.output, document)
+    counts = document["counts"]
+    probes = sum(n for key, n in counts.items() if key.endswith("_probe_losses"))
     print(
-        f"{cfg.stage}: {len(cfg.instances)} systems, {len(document['summary'])} strata, sha256={digest}"
+        f"{cfg.stage}: systems={len(cfg.instances)} strata={len(document['summary'])} "
+        f"gradients={counts['gradient_calls']} probe_losses={probes} sha256={digest}"
     )
     print(
         f"cpu_seconds={time.process_time() - cpu:.4f} wall_seconds={time.perf_counter() - wall:.4f}",
