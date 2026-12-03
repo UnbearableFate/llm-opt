@@ -1,0 +1,83 @@
+{
+  "D-0011": {
+    "final_at": "2026-11-29T17:05:25+00:00",
+    "rationale_ref": "DOC-0033@2",
+    "record_sha256": "7a735a1d8798e88a4a3e5279dad85ba4606c92453495fb1c498ce6e96f0a9faf",
+    "updated_at": "2026-11-29T17:05:25+00:00"
+  },
+  "D-0018": {
+    "final_at": "2026-11-29T17:40:05+00:00",
+    "rationale_ref": "DOC-0040@2",
+    "record_sha256": "1855b4ad1bc40c069f20be7ca99fd16a80dd3e675f81a42637a3607565753d4d",
+    "updated_at": "2026-11-29T17:40:05+00:00"
+  },
+  "D-0052": {
+    "final_at": "2026-12-02T06:14:35+00:00",
+    "record_sha256": "d033d850535281de26f9371b4ac3eb83f7e4028c71a531787e978fcf977a5beb",
+    "updated_at": "2026-12-02T06:14:35+00:00"
+  },
+  "D-0054": {
+    "final_at": "2026-12-02T10:17:01+00:00",
+    "record_sha256": "69622d69b1fcdc30eae8f464617f97a603150f4d7ab725f665299bc18d5ebf8f",
+    "updated_at": "2026-12-02T10:17:01+00:00"
+  },
+  "DOC-0140": {
+    "record_sha256": "b9446aaad06bdcfcf5f1bcabcdaadb32c9e8d4a13305ec8100dc754fd54202ef",
+    "revision": 1,
+    "updated_at": "2026-12-03T03:58:53+00:00"
+  },
+  "E-0016": {
+    "manifest_digest": "blake2b:c2bf803b2e47f94a339a350bd04418d1355f555c55e5f040519612cb3c7a66b3",
+    "record_sha256": "5d2819a7973f0a1979495ff41829cfa44786e2aafa5b2629a1543b2f93b8ab0c",
+    "revision": 3,
+    "updated_at": "2026-12-02T06:15:42+00:00"
+  },
+  "RES-0355": {
+    "attempt_id": "ATT-0369-1",
+    "commit": "04b620e6ecb2ebb2a87f9680701c1456d8447fe3",
+    "manifest_digest": "blake2b:79f95d4a840f75dedfeb96f5a073ca2b3b8d397d6145758e1d2c51cb32ca3072",
+    "record_sha256": "d56e23af566fcb8cb7ac11e3cbb8f53b200613d25a1d66c512d30a048007e234",
+    "revision": 1,
+    "updated_at": "2026-12-02T05:10:21+00:00"
+  },
+  "RES-0359": {
+    "attempt_id": "ATT-0385-1",
+    "commit": "5f886c4e37a85585b3e7a164af62529efb181eab",
+    "manifest_digest": "blake2b:bd70d7499c83d2bf4ece5de96efe8fb6cb5a582917035b2aa25edc3364e21c6e",
+    "record_sha256": "bb6e17e4764dfd33578e8caccea8bc311f8f0421d5ea3aaee22fa1fdb44391aa",
+    "revision": 1,
+    "updated_at": "2026-12-02T06:01:33+00:00"
+  },
+  "RES-0373": {
+    "attempt_id": "ATT-0396-1",
+    "commit": "0798202e7b949b587a224272c9af717e33e41e92",
+    "manifest_digest": "blake2b:328280c58d5b2f7ad9743ec788cb91ac5b0b4fa522697be8ef99b6f8e7df2938",
+    "record_sha256": "8e2966dc342848447f0fd51c50636c8cc32873c87fac3411f735ff6f9e913b33",
+    "revision": 1,
+    "updated_at": "2026-12-02T09:55:33+00:00"
+  },
+  "RES-0374": {
+    "attempt_id": "ATT-0398-1",
+    "commit": "0798202e7b949b587a224272c9af717e33e41e92",
+    "manifest_digest": "blake2b:22cffde2aa0c1ade2447f5dcf13996191fe8b0f7ff9b94bef6c89fbb0e239aa7",
+    "record_sha256": "8bfdc01d3711e9864525971ec5e20d74ca464d5848921bdeb0a76625e44d784c",
+    "revision": 1,
+    "updated_at": "2026-12-02T10:01:42+00:00"
+  },
+  "RES-0375": {
+    "attempt_id": "ATT-0399-1",
+    "commit": "0798202e7b949b587a224272c9af717e33e41e92",
+    "manifest_digest": "blake2b:c4da45d9949a1aceb8ad2685097c2a05583b4a043a16442dfc31d09f03da8d43",
+    "record_sha256": "91ff39acc30473b4cd4bf7bc68359f95c60f714f96982c2bcbb096435f5994e3",
+    "revision": 1,
+    "updated_at": "2026-12-02T10:08:54+00:00"
+  },
+  "RES-0376": {
+    "attempt_id": "ATT-0401-1",
+    "commit": "0798202e7b949b587a224272c9af717e33e41e92",
+    "manifest_digest": "blake2b:3990086030c6aafa65decb7ab315509001341ac598e06adfca6bafb3bcbf3b05",
+    "record_sha256": "6917caac781c41d14f098b8439d7494a42c64578627a83390d60d1d5d1e5c7a2",
+    "revision": 1,
+    "updated_at": "2026-12-02T10:09:50+00:00"
+  }
+}

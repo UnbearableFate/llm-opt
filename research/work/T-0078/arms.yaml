@@ -1,0 +1,25 @@
+experiment: E-0031
+hypothesis: H-0061
+arms:
+  - name: calibration
+    split: dev
+    seeds: [31007800]
+    config:
+      input: research/work/T-0078/config.json
+      scope: all 18 development systems with distinct explicit seeds
+      primary: known-class recovery and action distinguishability per system
+      groups: {fit: 64, tune: 32, score: 32}
+      positive_promotion:
+        strata: [constant/nominal, current/nominal, hidden/nominal]
+        required_systems_per_stratum: 2
+        required_resolved_unique_groups_of_32: 17
+        required_distinct_resolved_winners_dynamic: 2
+        score_groups_for_policy_contrasts: 32
+        require_all_positive_systems: true
+      stage: development
+      probes: 32
+      probe_sd: 0.1
+      gap_tolerance: 0.005
+metrics: [completed_instances, known_class_recoveries, empirical_history_claims, cpu_seconds]
+allowed: []
+stop_when: One local single-core arm and one attempt, maximum 900 seconds; stop on nonfinite numbers, invalid input, budget or missing outputs. Keep all results including unresolved cases. No automatic retries or confirmation instances.
