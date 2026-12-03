@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+output=${1:?new absolute run directory required}
+if [[ $output != /* ]]; then
+    printf 'Use an absolute run directory.\n' >&2
+    exit 2
+fi
+mkdir -- "$output"
+
 scratch_root=/home/yu/workspace/llm-opt-runs/tmp
 mkdir -p "$scratch_root"
 scratch=$(mktemp -d "$scratch_root/E-0033.XXXXXXXX")
@@ -10,5 +17,19 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREA
 export CUDA_VISIBLE_DEVICES= PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src
 python=/home/yu/workspace/llm-opt/.venv/bin/python
 core=$("$python" -B -c 'import os; print(min(os.sched_getaffinity(0)))')
-/usr/bin/time -v timeout --signal=KILL 720 \
-    taskset -c "$core" "$python" -B research/work/T-0084/run.py "${1:?new absolute run directory required}"
+
+cp src/physopt/configs/n9_extensions/arms.yaml uv.lock "$output"
+taskset -c "$core" "$python" -B research/work/T-0084/record_inputs.py "$output"
+
+status=0
+/usr/bin/time -v -o "$output/time.log" timeout --verbose --signal=KILL 720 \
+    taskset -c "$core" "$python" -B research/work/T-0084/run.py "$output/cases" \
+    >"$output/stdout.log" 2>"$output/stderr.log" || status=$?
+printf '%s\n' "$status" >"$output/exit_status.txt"
+(
+    cd "$output"
+    shopt -s nullglob
+    sha256sum -- arms.yaml uv.lock provenance.json resolved-inputs.json time.log \
+        stdout.log stderr.log exit_status.txt cases/*.json >SHA256SUMS
+)
+exit "$status"
