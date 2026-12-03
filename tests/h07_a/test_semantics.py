@@ -52,12 +52,12 @@ def test_real_step_preserves_moments_clocks_complement_and_group_decay():
 def test_analytic_values_from_independent_branch_enumeration(plant, family, setting):
     p = plant(family, setting)
     start, sd = launch(p, 0.7), 0.17
-    draws = np.zeros(sim.BLOCK)
+    draws = np.zeros((sim.BLOCK, 2))
     errors = np.array([sim.rollout(p, start, draws, a)[-1].state.error for a in sim.ACTIONS])
     expected = errors**2 + sd**2
     if setting == "white":
         expected += (0.35 * p.lr) ** 2 * sim.BLOCK
-        stochastic = sim.rollout(p, start, np.ones(sim.BLOCK), 0.5)[-1].state.error
+        stochastic = sim.rollout(p, start, np.ones((sim.BLOCK, 2)), 1.0)[-1].state.error
         assert abs(stochastic - errors[0]) > 0.4
     np.testing.assert_allclose(sim.analytic(p, start, sd), expected, atol=1e-13)
     if setting in ("zero", "white"):
@@ -122,7 +122,7 @@ def test_action_features_are_basis_sign_invariant(plant):
 
 
 def test_matched_norm_uses_own_real_proposal_and_matches_length_control(plant):
-    draws = np.zeros(sim.BLOCK)
+    draws = np.zeros((sim.BLOCK, 2))
     for p in (plant("hidden"), plant("constant", "length")):
         start = launch(p, 0.6)
         projected = sim.rollout(p, start, draws, 0.5)
@@ -143,12 +143,53 @@ def test_matched_norm_uses_own_real_proposal_and_matches_length_control(plant):
             assert matched[-1].proposal != projected[-1].proposal
 
 
+@pytest.mark.parametrize("visible", [-1.25, 0.0, 1.25])
+def test_length_control_has_a_beneficial_shortening_explained_by_norm(plant, visible):
+    p = plant("constant", "length")
+    start = launch(p, visible)
+    draws = np.zeros((sim.BLOCK, 2))
+    expected = sim.analytic(p, start, probe_sd=0.1)
+    assert study.winners(expected) == (1,)
+    full = sim.rollout(p, start, draws)[-1].state.error
+    shortened = sim.rollout(p, start, draws, 0.5)[-1].state.error
+    norm = sim.rollout(p, start, draws, 0.5, norm=True)[-1].state.error
+    assert full**2 - shortened**2 > 0.02
+    assert full**2 - norm**2 == pytest.approx(full**2 - shortened**2)
+
+
+def test_white_null_independent_dynamics_break_selection_on_noise(plant):
+    p = plant("null", "white")
+    start = launch(p)
+    selection = np.column_stack((np.zeros(sim.BLOCK), -np.ones(sim.BLOCK)))
+    scoring = selection.copy()
+    scoring[:, 1] *= -1
+    selector_errors = np.array(
+        [sim.rollout(p, start, selection, a)[-1].state.error for a in sim.ACTIONS]
+    )
+    score_errors = np.array(
+        [sim.rollout(p, start, scoring, a)[-1].state.error for a in sim.ACTIONS]
+    )
+    probes = np.array([-0.1, 0.1])
+    chosen = study.probe_oracle(selector_errors, probes)
+    assert chosen != sim.FULL
+    selection_gain = study.losses(selector_errors[sim.FULL], probes) - study.losses(
+        selector_errors[chosen], probes
+    )
+    scoring_gain = study.losses(score_errors[sim.FULL], probes) - study.losses(
+        score_errors[chosen], probes
+    )
+    assert selection_gain.mean() > 0.1
+    assert scoring_gain.mean() < -0.1
+    assert (selection_gain + scoring_gain).mean() == pytest.approx(0.0, abs=1e-12)
+    assert study.winners(sim.analytic(p, start, 0.1)) == (0, 1, 2)
+
+
 def test_future_blindness_and_no_jump_contamination(plant):
     p = plant("null", "white")
     checkpoint = sim.warm(p, (0.2, -0.1))
     twin = sim.prefix(p, checkpoint, -1)
     perturbed = sim.prefix(p, checkpoint, -1, "visible")
-    other_future = np.ones(sim.RESPONSE)
+    other_future = np.ones((sim.RESPONSE, 2))
     future = -other_future
     assert all(o.step == sim.WARMUP + j for j, o in enumerate(perturbed.history, start=1))
     np.testing.assert_array_equal([o.u for o in twin.history], [o.u for o in perturbed.history])
@@ -237,11 +278,17 @@ def test_recompute_cli_artifact():
                 if split != "score":
                     continue
                 oracle = np.array(row["oracle_probe_draws"])
+                oracle_errors = np.array(row["oracle_terminal_errors"])
                 assert not np.array_equal(oracle, score)
+                if instance["system"]["setting"] == "white":
+                    assert row["oracle_dynamics_id"] != row["dynamics_draw_id"]
+                    assert not np.array_equal(row["oracle_dynamics_draws"], row["dynamics_draws"])
+                else:
+                    np.testing.assert_array_equal(oracle_errors, error)
                 np.testing.assert_allclose(
-                    row["oracle_selection_loss_samples"], (error[:, None] - oracle) ** 2
+                    row["oracle_selection_loss_samples"], (oracle_errors[:, None] - oracle) ** 2
                 )
-                selection_means = np.mean((error[:, None] - oracle) ** 2, axis=1)
+                selection_means = np.mean((oracle_errors[:, None] - oracle) ** 2, axis=1)
                 tied = np.flatnonzero(selection_means <= selection_means.min() + 1e-12)
                 assert row["choices"]["oracle"] == tied[-1]
                 assert row["loss_means"]["oracle"] == pytest.approx(

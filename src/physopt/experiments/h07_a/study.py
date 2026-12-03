@@ -15,6 +15,7 @@ import numpy as np
 from . import models
 from .system import (
     ACTIONS,
+    BASE_LOAD,
     BLOCK,
     FULL,
     ISSUE,
@@ -22,6 +23,7 @@ from .system import (
     RESPONSE,
     STRATA,
     WARMUP,
+    WHITE_SD,
     Launch,
     State,
     Step,
@@ -33,6 +35,7 @@ from .system import (
     rollout,
     system,
     warm,
+    white_gate,
 )
 
 FLOOR = 1e-12
@@ -163,7 +166,7 @@ def _launch(
 
 
 def _draws(keys: Keys, group: str, domain: str, horizon: int) -> np.ndarray:
-    return keys.rng(group, domain).choice((-1, 1), size=horizon)
+    return keys.rng(group, domain).choice((-1, 1), size=(horizon, 2))
 
 
 def _history(launch: Launch) -> list[dict]:
@@ -417,9 +420,22 @@ def _norm(plant: System, group: ActionGroup, action: int, meter: Meter) -> dict:
 
 
 def _targets(cfg: Config, plant: System, group: ActionGroup, keys: Keys, meter: Meter) -> tuple:
-    # The selector receives its own independent samples. Only then is the scorer opened.
+    # The white null redraws the physical noise as well as the probes for independent selection.
+    oracle_dynamics_id = f"{group.id}/action-dynamics"
+    oracle_dynamics_draws = group.draws
+    oracle_errors = group.errors
+    if plant.setting == "white":
+        oracle_dynamics_id = f"{group.id}/oracle-dynamics"
+        oracle_dynamics_draws = _draws(keys, group.id, "oracle-dynamics", BLOCK)
+        oracle_errors = np.asarray(
+            [
+                rollout(plant, group.launch, oracle_dynamics_draws, a)[-1].state.error
+                for a in ACTIONS
+            ]
+        )
+        meter.add("oracle_real_steps", len(ACTIONS) * BLOCK)
     selection = action_probes(keys, group.id, "oracle-probe", cfg)
-    selected = probe_oracle(group.errors, selection)
+    selected = probe_oracle(oracle_errors, selection)
     expected = analytic(plant, group.launch, cfg.probe_sd)
     meter.add("analytic_action_points", len(ACTIONS))
     meter.add(
@@ -427,8 +443,19 @@ def _targets(cfg: Config, plant: System, group: ActionGroup, keys: Keys, meter: 
     )
     meter.add("oracle_probe_losses", cfg.probes * len(ACTIONS))
     scoring = action_probes(keys, group.id, "score-probe", cfg)
-    meter.add("score_probe_losses", cfg.probes * (len(ACTIONS) + 1))
-    return selected, expected, selection, scoring
+    return (
+        selected,
+        expected,
+        scoring,
+        {
+            "oracle_dynamics_id": oracle_dynamics_id,
+            "oracle_dynamics_draws": oracle_dynamics_draws,
+            "oracle_terminal_errors": oracle_errors,
+            "oracle_probe_draw_id": f"{group.id}/oracle-probe",
+            "oracle_probe_draws": selection,
+            "oracle_selection_loss_samples": losses(oracle_errors, selection),
+        },
+    )
 
 
 def _evaluate(
@@ -449,7 +476,7 @@ def _evaluate(
         history=choices[frozen["history"]],
     )
     norm = _norm(plant, group, choices["history"], meter)
-    selected, expected, selector, scorer = _targets(cfg, plant, group, keys, meter)
+    selected, expected, scorer, oracle = _targets(cfg, plant, group, keys, meter)
     choices.update(oracle=selected, analytic=winners(expected)[-1])
     row = _action_base(group, scorer, "score-probe")
     actual = row["loss_samples"]
@@ -480,15 +507,22 @@ def _evaluate(
             )
             else "unresolved"
         )
+    if plant.setting == "white":
+        row["white_action_noise"] = {
+            "drift": -BLOCK * plant.lr * BASE_LOAD,
+            "sd": plant.lr * WHITE_SD,
+            "projected_signs": [
+                [white_gate(plant, step.applied[0]) for step in trace] for trace in group.traces
+            ],
+            "norm_signs": [white_gate(plant, dx) for dx, _ in norm["applied"]],
+        }
     return {
         **row,
         "predictions": predictions,
         "choices": choices,
         "matched_norm": norm,
         "matched_norm_loss_samples": norm_samples,
-        "oracle_probe_draw_id": f"{group.id}/oracle-probe",
-        "oracle_probe_draws": selector,
-        "oracle_selection_loss_samples": losses(group.errors, selector),
+        **oracle,
         "analytic_expected_losses": expected,
         "analytic_optima": optima,
         "action_gap": gap,
@@ -562,11 +596,45 @@ def _score_errors(row: dict, name: str) -> float:
     return row["terminal_errors"][row["choices"][name]]
 
 
+def _white_variance(row: dict, left: str, right: str, cfg: Config) -> float:
+    noise = row["white_action_noise"]
+
+    def signs(name: str) -> np.ndarray:
+        vector = (
+            noise["norm_signs"]
+            if name == "matched_norm"
+            else noise["projected_signs"][row["choices"][name]]
+        )
+        return np.asarray(vector)
+
+    # Switching and shared signs involve disjoint independent impulses. The paired difference
+    # factors as (e_left-e_right)(e_left+e_right-2*mean(probe)), so their variances separate.
+    switched = np.count_nonzero(signs(left) != signs(right))
+    variance = noise["sd"] ** 2
+    return float(
+        16
+        * variance
+        * switched
+        * (noise["drift"] ** 2 + variance * (BLOCK - switched) + cfg.probe_sd**2 / cfg.probes)
+    )
+
+
 def _difference(rows: list[dict], cfg: Config, left: str, right: str) -> dict:
     estimate = float(np.mean([row["loss_means"][left] - row["loss_means"][right] for row in rows]))
-    le = np.asarray([_score_errors(row, left) for row in rows])
-    ri = np.asarray([_score_errors(row, right) for row in rows])
-    interval = paired_interval(le, ri, cfg.probe_sd, cfg.probes)
+    if "white_action_noise" in rows[0]:
+        se = sqrt(sum(_white_variance(row, left, right, cfg) for row in rows)) / len(rows)
+        interval = {
+            "measurement_se": se,
+            "halfwidth95": sqrt(20) * se,
+            "interval_kind": "white_chebyshev",
+        }
+    else:
+        le = np.asarray([_score_errors(row, left) for row in rows])
+        ri = np.asarray([_score_errors(row, right) for row in rows])
+        interval = {
+            **paired_interval(le, ri, cfg.probe_sd, cfg.probes),
+            "interval_kind": "probe_normal",
+        }
     half = interval["halfwidth95"]
     return {
         "estimate": estimate,
@@ -678,11 +746,12 @@ def run_instance(cfg: Config, instance: Instance) -> dict:
     ]
     counts = dict(meter.counts)
     counts["gradient_calls"] = sum(
-        counts[name]
+        counts.get(name, 0)
         for name in (
             "prefix_real_steps",
             "response_real_steps",
             "action_real_steps",
+            "oracle_real_steps",
             "matched_norm_real_steps",
             "response_reference_real_steps",
         )
@@ -790,6 +859,9 @@ def aggregate(instances: list[dict]) -> dict:
 
 def run(cfg: Config) -> dict:
     instances = [run_instance(cfg, instance) for instance in cfg.instances]
+    counts = Counter()
+    for result in instances:
+        counts.update(result["counts"])
     return {
         "schema": 1,
         "timing": {
@@ -800,6 +872,8 @@ def run(cfg: Config) -> dict:
         },
         "config": asdict(cfg),
         "actions": ACTIONS,
+        "dynamics_draw_columns": ("projected_gradient_sign", "white_disturbance_sign"),
         "instances": instances,
+        "counts": dict(counts),
         "summary": aggregate(instances),
     }

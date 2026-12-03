@@ -7,6 +7,8 @@ export CUDA_VISIBLE_DEVICES= PYTHONPATH=src PYTEST_ADDOPTS=
 mkdir -p /home/yu/workspace/llm-opt-runs/tmp
 scratch=$(mktemp -d /home/yu/workspace/llm-opt-runs/tmp/T-0077.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
+export TMPDIR="$scratch" TORCHINDUCTOR_CACHE_DIR="$scratch/inductor"
+mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
 core=$("$project_python" -B -c 'import os; print(min(os.sched_getaffinity(0)))')
 export H07_A_FIXTURE_REPORT="$scratch/fixture.json"
 timeout 300 /usr/bin/time -f 'fixture user=%U sys=%S wall=%e peak_rss_kib=%M' taskset -c "$core" \

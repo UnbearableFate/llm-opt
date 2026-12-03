@@ -25,6 +25,8 @@ STRATA = {
 B1, B2, EPS = 0.6, 0.8, 0.07
 EMA = 0.8
 Y_DECAY = 0.03
+BASE_LOAD = 0.48
+WHITE_SD = 0.35
 
 
 @dataclass(frozen=True)
@@ -203,7 +205,7 @@ def prefix(plant: System, state: State, hidden: float, probe: str | None = None)
 def forcing(plant: System, launch: Launch, j: int, white: float) -> Forcing:
     """The sampled sensor drives the projected gradient and the physical load."""
     coupling = 0.0
-    demand = 0.48
+    demand = BASE_LOAD
     if plant.setting == "smoothing":
         coupling = launch.smooth
         demand += 0.39 * coupling
@@ -212,7 +214,6 @@ def forcing(plant: System, launch: Launch, j: int, white: float) -> Forcing:
         demand += 0.39 * coupling
     elif plant.setting == "white":
         coupling = white
-        demand = 0.48 + 0.35 * white
     elif plant.family == "hidden" and plant.setting != "zero":
         coupling = launch.hidden
         demand += 0.39 * coupling
@@ -221,13 +222,20 @@ def forcing(plant: System, launch: Launch, j: int, white: float) -> Forcing:
     elif plant.family == "null":
         demand = 1.35
     if plant.setting == "length":
-        demand = 1.13
+        demand = 0.933
     return Forcing(-0.48 + 0.09 * launch.visible + 0.16 * coupling, plant.lr * demand)
 
 
-def actuator(plant: System, applied: tuple[float, float]) -> float:
-    if plant.setting in ("zero", "white"):
+def white_gate(plant: System, applied_x: float) -> int:
+    """An actuator-controlled sign of an independent, symmetric load impulse."""
+    return 1 if abs(applied_x) >= 0.35 * plant.lr else -1
+
+
+def actuator(plant: System, applied: tuple[float, float], disturbance: float) -> float:
+    if plant.setting == "zero":
         return 0.0
+    if plant.setting == "white":
+        return WHITE_SD * plant.lr * white_gate(plant, applied[0]) * disturbance
     if plant.setting == "length":
         return hypot(*applied)
     return applied[0] + 0.08 * applied[1]
@@ -238,7 +246,7 @@ def rollout(
 ) -> tuple[Step, ...]:
     state = launch.state
     records = []
-    for j, white in enumerate(draws):
+    for j, (white, disturbance) in enumerate(draws):
         inputs = forcing(plant, launch, j, float(white))
         real = step(
             state,
@@ -249,7 +257,8 @@ def rollout(
             norm=norm,
         )
         state = replace(
-            real.state, error=state.error + actuator(plant, real.applied) - inputs.demand
+            real.state,
+            error=state.error + actuator(plant, real.applied, float(disturbance)) - inputs.demand,
         )
         records.append(replace(real, state=state))
     return tuple(records)
@@ -262,14 +271,20 @@ def projected(trace: tuple[Step, ...]) -> np.ndarray:
 def reference_response(plant: System, launch: Launch) -> np.ndarray:
     """Exact conditional mean of five full real proposals, given the complete prefix state."""
     paths = product((-1, 1), repeat=RESPONSE) if plant.setting == "white" else [(0,) * RESPONSE]
-    return np.mean([projected(rollout(plant, launch, np.asarray(bits))) for bits in paths], axis=0)
+    return np.mean(
+        [
+            projected(rollout(plant, launch, np.column_stack((bits, np.zeros(RESPONSE)))))
+            for bits in paths
+        ],
+        axis=0,
+    )
 
 
 def analytic(plant: System, launch: Launch, probe_sd: float) -> np.ndarray:
     """Expected terminal loss of every projected action, independent of rollout and probes."""
     if plant.setting in ("zero", "white"):
-        mean_error = launch.state.error - BLOCK * plant.lr * 0.48
-        variance = BLOCK * (0.35 * plant.lr) ** 2 if plant.setting == "white" else 0.0
+        mean_error = launch.state.error - BLOCK * plant.lr * BASE_LOAD
+        variance = BLOCK * (WHITE_SD * plant.lr) ** 2 if plant.setting == "white" else 0.0
         return np.full(len(ACTIONS), mean_error**2 + variance + probe_sd**2)
 
     # Projected actions leave the complementary coordinate and both gradient drivers unchanged.
