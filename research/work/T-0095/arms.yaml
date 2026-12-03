@@ -1,0 +1,27 @@
+experiment: E-0038
+hypothesis: H-0069
+arms:
+  - name: paired_rebuild
+    seeds: [0]
+    split: dev
+    config:
+      mode: formal
+      cards: 1
+      device: NVIDIA GH200
+      source_result: RES-0433
+      endpoint: 1525
+      absolute_adam_step: 7628
+      calibration_steps: [1398, 1525]
+      treatments: [m, mv]
+      code_weight: 0.5
+      betas: [0.9, 0.95]
+      clip_norm: 1.0
+      continuation_scores: [32, 256]
+      dev_rows: {text: 980, code: 978}
+      max_calibration_tokens: 4194304
+      max_update_tokens: 16777216
+      max_score_tokens: 16039936
+      max_wall_seconds: 480
+metrics: [domain_nll, G, I, G_over_I, G_minus_I_over_2, G_plus_I_over_2, paired_percentile_intervals, change_256_minus_32, development_verdict, pbs_seconds]
+limits: {max_gpus: 1, formal_attempts: 1, trials: 0, retries: 0, pbs_seconds: 480, gpu_hours: 0.133334}
+stop_when: First failed check, timeout, or completion and audit of all four 256-step trajectories.
