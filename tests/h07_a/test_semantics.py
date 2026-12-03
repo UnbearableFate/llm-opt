@@ -184,6 +184,44 @@ def test_white_null_independent_dynamics_break_selection_on_noise(plant):
     assert study.winners(sim.analytic(p, start, 0.1)) == (0, 1, 2)
 
 
+def test_empirical_claim_can_be_wrong_on_a_tied_white_null(plant):
+    p = plant("null", "white")
+    start = launch(p)
+    cfg = study.fixture()
+    choices = dict.fromkeys(study.CLASSES, sim.FULL)
+    choices["history"] = 0
+    rows = []
+    for group in range(8):
+        draws = np.zeros((sim.BLOCK, 2))
+        draws[:, 1] = -1
+        draws[group, 1] = 1
+        traces = [sim.rollout(p, start, draws, a) for a in sim.ACTIONS]
+        errors = np.array([trace[-1].state.error for trace in traces])
+        signs = [[sim.white_gate(p, row.applied[0]) for row in trace] for trace in traces]
+        samples = study.losses(errors, np.tile([-cfg.probe_sd, cfg.probe_sd], cfg.probes // 2))
+        rows.append(
+            {
+                "choices": choices,
+                "loss_means": {name: samples[index].mean() for name, index in choices.items()},
+                "white_action_noise": {
+                    "drift": -sim.BLOCK * sim.BASE_LOAD * p.lr,
+                    "sd": sim.WHITE_SD * p.lr,
+                    "projected_signs": signs,
+                    "norm_signs": signs[sim.FULL],
+                },
+            }
+        )
+    # These atypical score draws make history look favorable. Truth is intentionally absent.
+    selected, claim, _ = study.empirical_decision(rows, cfg)
+    assert selected == "history"
+    assert claim
+    truth = sim.analytic(p, start, cfg.probe_sd)
+    for row in rows:
+        row.update(analytic_expected_losses=truth, analytic_norm_loss=truth[sim.FULL])
+    assert all(regret == 0.0 for regret in study._analytic_regrets(rows).values())
+    assert study.empirical_decision(rows, cfg)[:2] == (selected, claim)
+
+
 def test_future_blindness_and_no_jump_contamination(plant):
     p = plant("null", "white")
     checkpoint = sim.warm(p, (0.2, -0.1))
@@ -262,6 +300,7 @@ def test_recompute_cli_artifact():
     assert c["stage"] == "fixture"
     assert len(report["summary"]) == sum(map(len, sim.STRATA.values()))
     ids = set()
+    probe_evaluations = 0
     for instance in report["instances"]:
         for split in study.SPLITS:
             actions, response = instance["action"][split], instance["response"][split]
@@ -272,6 +311,9 @@ def test_recompute_cli_artifact():
                 ids.add(row["id"])
                 assert row["id"].split("/")[1] == split
             for row in actions:
+                probe_evaluations += np.size(row["loss_samples"])
+                probe_evaluations += np.size(row.get("matched_norm_loss_samples", []))
+                probe_evaluations += np.size(row.get("oracle_selection_loss_samples", []))
                 assert row["probe_draw_id"].endswith(f"/{split}-probe")
                 error, score = np.array(row["terminal_errors"]), np.array(row["probe_draws"])
                 np.testing.assert_allclose(row["loss_samples"], (error[:, None] - score) ** 2)
@@ -323,3 +365,6 @@ def test_recompute_cli_artifact():
                     assert summary["models"]["A4"]["E5"] == pytest.approx(rmse / denom)
                 else:
                     assert summary["models"]["A4"]["E5"] is None
+    assert probe_evaluations == sum(
+        n for key, n in report["counts"].items() if key.endswith("_probe_losses")
+    )

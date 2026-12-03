@@ -42,6 +42,8 @@ FLOOR = 1e-12
 Z95 = 1.959963984540054
 SPLITS = ("fit", "tune", "score")
 STAGES = ("fixture", "development", "confirmation")
+CONTROLS = ("full", "fixed", "current", "smoothing", "matched_norm")
+CLASSES = (*CONTROLS, "history")
 MAX_GROUPS = 1024
 MAX_PROBES = 4096
 MAX_INSTANCES = 512
@@ -481,6 +483,7 @@ def _evaluate(
     row = _action_base(group, scorer, "score-probe")
     actual = row["loss_samples"]
     norm_samples = losses(norm["terminal_error"], scorer)
+    meter.add("score_probe_losses", actual.size + norm_samples.size)
     picked = {name: actual[index] for name, index in choices.items()}
     picked["matched_norm"] = norm_samples
     optima = winners(expected)
@@ -524,6 +527,9 @@ def _evaluate(
         "matched_norm_loss_samples": norm_samples,
         **oracle,
         "analytic_expected_losses": expected,
+        "analytic_norm_loss": float(expected[FULL])
+        if plant.setting in ("white", "zero")
+        else norm["terminal_error"] ** 2 + cfg.probe_sd**2,
         "analytic_optima": optima,
         "action_gap": gap,
         "loss_means": {name: float(samples.mean()) for name, samples in picked.items()},
@@ -654,13 +660,50 @@ def simplest(comparisons: dict, tolerance: float) -> str:
     return "unrecovered"
 
 
+def empirical_decision(rows: list[dict], cfg: Config) -> tuple[str, bool, dict]:
+    """Use only frozen policy score contrasts, without an analytic or oracle action."""
+    all_pairs = {
+        name: {other: _difference(rows, cfg, name, other) for other in CLASSES if other != name}
+        for name in CLASSES
+    }
+    regrets = {
+        name: {
+            bound: max(0.0, *(row[bound] for row in comparisons.values()))
+            for bound in ("estimate", "lower95", "upper95")
+        }
+        for name, comparisons in all_pairs.items()
+    }
+    history_claim = all(
+        all_pairs[name]["history"]["lower95"] > cfg.gap_tolerance for name in CONTROLS
+    )
+    return simplest(regrets, cfg.gap_tolerance), history_claim, regrets
+
+
+def _analytic_regrets(rows: list[dict]) -> dict[str, float]:
+    regrets = {}
+    ceiling = np.asarray([min(row["analytic_expected_losses"]) for row in rows])
+    for name in CLASSES:
+        expected = np.asarray(
+            [
+                row["analytic_norm_loss"]
+                if name == "matched_norm"
+                else row["analytic_expected_losses"][row["choices"][name]]
+                for row in rows
+            ]
+        )
+        regrets[name] = float(np.mean(expected - ceiling))
+    return regrets
+
+
 def _summarize_actions(rows: list[dict], cfg: Config, frozen: dict) -> dict:
+    selected, history_claim, empirical_regrets = empirical_decision(rows, cfg)
+    # The analytic ceiling assesses recovery only after making the empirical decision.
     shared_optima = sorted(set.intersection(*(set(row["analytic_optima"]) for row in rows)))
-    classes = ("full", "fixed", "current", "smoothing", "matched_norm", "history")
-    regrets = {name: _difference(rows, cfg, name, "analytic") for name in classes}
-    selected = simplest(regrets, cfg.gap_tolerance)
-    # A history claim requires gains over all of the frozen competing explanations.
-    comparisons = ("full", "fixed", "current", "smoothing", "matched_norm", "oracle", "analytic")
+    analytic_regrets = _analytic_regrets(rows)
+    recovered = next(
+        (name for name in CLASSES if analytic_regrets[name] <= cfg.gap_tolerance), "unrecovered"
+    )
+    comparisons = (*CONTROLS, "oracle", "analytic")
     gains = {name: _difference(rows, cfg, name, "history") for name in comparisons}
     oracle = _difference(rows, cfg, "full", "oracle")
     has_oracle_gain = oracle["lower95"] > cfg.gap_tolerance
@@ -677,15 +720,17 @@ def _summarize_actions(rows: list[dict], cfg: Config, frozen: dict) -> dict:
     candidate = frozen["history"]
     strongest = frozen["action_error_reference"]
     policy_gains = {
-        name: {ref: _difference(rows, cfg, ref, name) for ref in comparisons[:5]}
+        name: {ref: _difference(rows, cfg, ref, name) for ref in CONTROLS}
         for name in (*models.NAMES, "oracle", "analytic")
     }
     return {
         "common_analytic_optima": shared_optima,
         "empirical_class": selected,
-        "history_claim": selected == "history"
-        and all(gains[name]["lower95"] > cfg.gap_tolerance for name in comparisons[:5]),
-        "regret_vs_analytic": regrets,
+        "history_claim": history_claim,
+        "empirical_frozen_regrets": empirical_regrets,
+        "analytic_frozen_class": recovered,
+        "analytic_recovery_agreement": selected == recovered,
+        "expected_regret_vs_analytic": analytic_regrets,
         "history_gains": gains,
         "policy_gains": policy_gains,
         "oracle_gain_vs_full": oracle,
@@ -816,7 +861,14 @@ def aggregate(instances: list[dict]) -> dict:
                 "classification_counts": dict(Counter(item["empirical_class"] for item in act)),
                 "history_claims": positives,
                 "history_claim_rate95": wilson(positives, len(rows)),
-                "negative_control": (family, setting) != ("hidden", "nominal"),
+                "negative_control": (family, setting)
+                not in (("hidden", "nominal"), ("hidden", "fast")),
+                "analytic_class_agreements": sum(
+                    item["analytic_recovery_agreement"] for item in act
+                ),
+                "analytic_frozen_classification_counts": dict(
+                    Counter(item["analytic_frozen_class"] for item in act)
+                ),
                 "gains_history_vs": {
                     ref: _system_summary(
                         [item["history_gains"][ref]["estimate"] for item in act], rng
