@@ -3,9 +3,12 @@
 import argparse
 import json
 import math
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
+
+from physopt.data.manifest import default_manifest_path, load_manifest, sha256_file, version_dir
 
 DOMAINS = {"text": (0.2, 980), "code": (0.8, 978)}
 HISTORY = {
@@ -17,6 +20,33 @@ HISTORY = {
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def development_group_counts():
+    manifest = load_manifest(default_manifest_path("v2"))
+    base = version_dir(manifest)
+    expected = {}
+    for domain, (_, n) in DOMAINS.items():
+        split = manifest["result"]["domains"][domain]["splits"]["dev"]
+        files = {}
+        for key in ("offsets", "group_idx", "groups"):
+            entry = split["files"][key]
+            path = base / entry["path"]
+            require(sha256_file(path) == entry["sha256"], f"{domain}/{key}: v2 checksum mismatch")
+            files[key] = path
+        offsets = np.load(files["offsets"], allow_pickle=False)
+        group_ids = np.load(files["group_idx"], allow_pickle=False)
+        names = json.loads(files["groups"].read_text())
+        # Only packed target positions [1, n * 1024 + 1) were scored.
+        # Intersect that interval with each original document before pooling by group.
+        clipped = np.clip(offsets, 1, n * 1024 + 1)
+        counts = Counter()
+        for group_id, size in zip(group_ids, np.diff(clipped), strict=True):
+            if size > 0:
+                counts[names[group_id]] += int(size)
+        require(sum(counts.values()) == n * 1024, f"{domain}: v2 target coverage")
+        expected[domain] = dict(counts)
+    return expected
 
 
 def audit(raw, commit):
@@ -33,6 +63,7 @@ def audit(raw, commit):
     rows = [json.loads(line) for line in (raw / "scores.jsonl").read_text().splitlines()]
     scores = {(r["step"], r["arm"], r["domain"]): r for r in rows}
     require(len(rows) == len(scores) == 12, "missing or duplicate scores")
+    expected_groups = development_group_counts()
     report = {}
     rng = np.random.Generator(np.random.PCG64(91))
     draws = np.zeros(10000)
@@ -42,16 +73,19 @@ def audit(raw, commit):
         for domain, (weight, sequences) in DOMAINS.items():
             slow, fast = (scores[step, arm, domain] for arm in HISTORY)
             require(slow["input_digest"] == fast["input_digest"], "unpaired dev rows")
-            groups = sorted(slow["groups"])
-            require(groups and groups == sorted(fast["groups"]), "unpaired dev groups")
-            counts = np.array([slow["groups"][k][1] for k in groups])
-            require(np.all(counts > 0) and counts.sum() == sequences * 1024, "group token counts")
+            expected = expected_groups[domain]
+            groups = sorted(expected)
+            counts = np.array([expected[k] for k in groups])
             means, sums = {}, {}
             for arm, row in (("slow", slow), ("fast", fast)):
                 require(
                     (row["rows"], row["tokens"]) == (sequences, sequences * 1024), "dev coverage"
                 )
-                require([row["groups"][k][1] for k in groups] == counts.tolist(), "unpaired counts")
+                observed = {name: pair[1] for name, pair in row["groups"].items()}
+                require(
+                    observed == expected and all(type(value) is int for value in observed.values()),
+                    f"{arm} step {step}: {domain} differs from sealed v2 dev groups",
+                )
                 sums[arm] = np.array([row["groups"][k][0] for k in groups])
                 mean = row["nll_sum"] / row["tokens"]
                 require(abs(mean - row["mean_nll"]) <= 1e-12, "domain mean")

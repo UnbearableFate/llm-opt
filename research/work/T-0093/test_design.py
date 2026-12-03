@@ -1,10 +1,13 @@
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import yaml
 
 import audit
+from physopt.data import SequenceDataset, default_manifest_path
 from physopt.experiments import h06_persistence as impl
 
 
@@ -57,8 +60,24 @@ def test_formal_gate_uses_256_lower_endpoint_only(tmp_path, monkeypatch, lower, 
     assert result["quote_rebuilds"] is advance
 
 
-def test_raw_audit_accepts_pair_and_rejects_shifted_replay(tmp_path):
-    import json
+@pytest.fixture(scope="module")
+def actual_counts():
+    counts = {}
+    for domain, (_, n) in audit.DOMAINS.items():
+        ds = SequenceDataset.open(
+            domain=domain, split="dev", seq_len=1024, manifest=default_manifest_path("v2")
+        )
+        # Independent token-level reference, applied to positions after the causal shift.
+        targets = np.arange(1, n * 1024 + 1)
+        docs = np.searchsorted(ds.offsets, targets, side="right") - 1
+        group_ids, sizes = np.unique(ds.group_idx[docs], return_counts=True)
+        counts[domain] = {ds.groups[i]: int(size) for i, size in zip(group_ids, sizes, strict=True)}
+    assert {d: len(c) for d, c in counts.items()} == {"text": 830, "code": 251}
+    return counts
+
+
+@pytest.fixture
+def raw_scores(tmp_path, actual_counts):
 
     rows = []
     summaries = {}
@@ -78,7 +97,10 @@ def test_raw_audit_accepts_pair_and_rejects_shifted_replay(tmp_path):
                         input_digest=domain,
                         mean_nll=mean,
                         nll_sum=mean * tokens,
-                        groups={"a": [mean * tokens, tokens]},
+                        groups={
+                            name: [mean * size, size]
+                            for name, size in actual_counts[domain].items()
+                        },
                     )
                 )
             gap += weight * (audit.HISTORY["fast"][domain] - audit.HISTORY["slow"][domain])
@@ -102,10 +124,45 @@ def test_raw_audit_accepts_pair_and_rejects_shifted_replay(tmp_path):
         (tmp_path / "scores.jsonl").write_text("\n".join(map(json.dumps, rows)))
 
     write_scores()
+    return rows, write_scores
+
+
+def test_raw_audit_accepts_pair_and_rejects_shifted_replay(tmp_path, raw_scores):
+    rows, write_scores = raw_scores
     assert audit.audit(tmp_path, "a")["quote_rebuilds"]
     row = rows[0]
     row["mean_nll"] += 2e-5
-    row["nll_sum"] = row["groups"]["a"][0] = row["mean_nll"] * row["tokens"]
+    row["nll_sum"] = row["mean_nll"] * row["tokens"]
+    for group in row["groups"].values():
+        group[0] = row["mean_nll"] * group[1]
     write_scores()
     with pytest.raises(ValueError, match="historical NLL"):
+        audit.audit(tmp_path, "a")
+
+
+@pytest.mark.parametrize(
+    "step,domain,change",
+    [
+        (1525, "text", "merge"),
+        (1557, "code", "rename"),
+        (1781, "text", "move_target"),
+    ],
+)
+def test_same_corruption_in_both_arms_is_rejected(tmp_path, raw_scores, step, domain, change):
+    rows, write_scores = raw_scores
+    for row in rows:
+        if row["step"] != step or row["domain"] != domain:
+            continue
+        groups = row["groups"]
+        a, b = [k for k, (_, size) in groups.items() if size > 1][:2]
+        if change == "merge":
+            row["groups"] = {a: [row["nll_sum"], row["tokens"]]}
+        elif change == "rename":
+            groups["wrong group"] = groups.pop(a)
+        else:
+            for key, shift in ((a, -1), (b, 1)):
+                groups[key][1] += shift
+                groups[key][0] += row["mean_nll"] * shift
+    write_scores()
+    with pytest.raises(ValueError, match="sealed v2 dev groups"):
         audit.audit(tmp_path, "a")
