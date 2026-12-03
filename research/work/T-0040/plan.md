@@ -1,5 +1,7 @@
 # T-0040 · H-0036 (H06-P1, Krylov basis) test plan
 
+**2026-12-03 进展。** T-0040 已验收。D-0072 判定原 Krylov 假设受挑战。由该结果引出的三个候选、检验顺序与反证条件，见[旧动量与目标配比后续计划](momentum-followup.md)。下面保留原五臂实验的设计和时间记录。
+
 Scientist: scientist-H1.6.2.1. Source: docs/plans/p1-merge-plan.md § 1 (H06 row), H-0036 statement,
 docs/start/H06_counterdiabatic_training.md §§ 2, 3, 4 P1, 5. Parent result: H-0035 supported (D-0028,
 research/work/T-0031/verdict.md): Krylov basis of the current h, r = 8, keep every refresh whose cached
