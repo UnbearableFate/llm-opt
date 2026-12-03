@@ -192,12 +192,14 @@ class ResponseModel:
         return {"total_loss": float(np.sum(shared + fresh)), "replica_loss": float(np.sum(fresh))}
 
 
-def calibrate(responses, *, cadence_only=False):
+def calibrate(responses, *, cadence_only=False, components=3):
     """Use the destination-rate times and the small-step fit; audit fields are unused."""
     if cadence_only:
         primary = [row["cadence_only_fit"] for row in responses]
     else:
-        primary = [next(fit for fit in row["fits"] if fit["components"] == 3) for row in responses]
+        primary = [
+            next(fit for fit in row["fits"] if fit["components"] == components) for row in responses
+        ]
     log_eta = np.log([response["eta_to"] / ETA0 for response in responses])
     log_tau = np.log([fit["tau_integral"] for fit in primary])
     slope, intercept = np.polyfit(log_eta, log_tau, 1)

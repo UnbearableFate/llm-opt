@@ -1,0 +1,21 @@
+{
+  "river": {
+    "r": 0.125,
+    "first_step_branch_loss": 0.04,
+    "first_step_twin_loss": 0.04166666666666667,
+    "first_step_thermal_contrast": -0.02666666666666667,
+    "cooling_total_thermal": 0.125,
+    "cooling_replica_thermal": 0.1015625,
+    "cooling_raw_endpoint": -0.0625,
+    "cooling_raw_midpoint": -0.11328125,
+    "cooling_residual_river_estimator": -0.1640625
+  },
+  "shape": {
+    "interior_r": 0.05,
+    "interior_eta": 0.65,
+    "interior_J": 0.04625,
+    "boundary_r": 0.25,
+    "boundary_eta": 1.0,
+    "boundary_J": -0.3333333333333333
+  }
+}
