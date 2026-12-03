@@ -90,6 +90,8 @@ def audit(rows, result, decision, commit, *, smoke=False):
     )
     inv = one("dev_inventory")["domains"]
     counts = {"text": 8, "code": 8} if smoke else {"text": 980, "code": 978}
+    expected_tokens = {"text": 8192, "code": 8192} if smoke else {"text": 1003520, "code": 1001472}
+    counted_tokens = 0
     for d, count in counts.items():
         require(
             inv[d]["split"] == "dev"
@@ -164,7 +166,11 @@ def audit(rows, result, decision, commit, *, smoke=False):
         score = scores[key]
         require(score["domains"].keys() == counts.keys(), "domain coverage")
         for d, obs in score["domains"].items():
-            require(obs["samples"] == counts[d] and obs["valid_tokens"] > 0, f"dev {key} {d}")
+            require(
+                obs["samples"] == counts[d] and obs["valid_tokens"] == expected_tokens[d],
+                f"dev samples or valid_tokens {key} {d}",
+            )
+            counted_tokens += obs["valid_tokens"]
             require(
                 all(
                     obs[k] == inv[d][k]
@@ -204,6 +210,7 @@ def audit(rows, result, decision, commit, *, smoke=False):
                 "train_match_score_s": subtotal,
             }
         )
+    require(result["dev_valid_tokens"] == counted_tokens, "aggregate dev_valid_tokens")
     return {
         "max_match_relative_error": max_err,
         "min_direction_cosine": min_cos,
@@ -214,33 +221,90 @@ def audit(rows, result, decision, commit, *, smoke=False):
     }
 
 
+def observed(rows):
+    """Preserve recorded measurements, including elapsed time inside a failed phase."""
+    timings, scores, interrupted, open_phase = [], [], [], None
+    totals = Counter()
+    for r in rows:
+        kind = r["kind"]
+        if kind == "score":
+            scores.append(r)
+        elif kind == "phase_start":
+            open_phase = r
+        elif kind == "timing":
+            timings.append(r)
+            totals[r["phase"]] += r["seconds"]
+            if "phase_error" in r:
+                interrupted.append(r)
+            open_phase = None
+    if open_phase is not None:
+        interrupted.append(
+            {**open_phase, "seconds": None, "phase_error": "no closing timing record"}
+        )
+    coverage = Counter(r["arm"] for r in scores)
+    return {
+        "scored_steps": {a: coverage[a] for a in ARMS},
+        "recorded_scores": scores,
+        "recorded_timings": timings,
+        "observed_phase_seconds": dict(totals),
+        "interrupted_phases": interrupted,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path)
     parser.add_argument("--commit", required=True)
-    parser.add_argument("--process-seconds", type=float, required=True)
+    parser.add_argument("--process-seconds", type=float)
     args = parser.parse_args()
-    rows = []
-    malformed = False
-    for line in (args.raw / "trace.jsonl").open():
-        try:
-            rows.append(json.loads(line))
-        except json.JSONDecodeError:
-            malformed = True
-            break
-    coverage = Counter(r["arm"] for r in rows if r["kind"] == "score")
-    report = {"scored_steps": {a: coverage[a] for a in ARMS}, "process_s": args.process_seconds}
+    rows, errors = [], []
     try:
-        require(not malformed, "Malformed trace row")
-        require(args.process_seconds > 0 and math.isfinite(args.process_seconds), "process time")
-        data = audit(
-            rows, read(args.raw / "result.json"), read(args.raw / "decision.json"), args.commit
-        )
-        report.update(data)
-        report["projected_32_step_process_s"] = project(args.process_seconds, data["later_costs_s"])
-        report["complete_timing"] = True
-    except (ValueError, KeyError, FileNotFoundError, TypeError) as exc:
-        report.update(complete_timing=False, reason=str(exc))
+        with (args.raw / "trace.jsonl").open() as log:
+            for number, line in enumerate(log, 1):
+                try:
+                    row = json.loads(line)
+                    require(
+                        isinstance(row, dict) and isinstance(row.get("kind"), str), "record kind"
+                    )
+                    rows.append(row)
+                except ValueError as exc:
+                    errors.append(f"trace line {number}: {exc}")
+                    break
+    except OSError as exc:
+        errors.append(str(exc))
+
+    report = observed(rows)
+    process_s = args.process_seconds
+    if process_s is None or not math.isfinite(process_s) or process_s <= 0:
+        errors.append("Missing or invalid measured process time")
+        process_s = None
+    report["process_s"] = process_s
+    result = None
+    try:
+        result = read(args.raw / "result.json")
+    except (ValueError, OSError) as exc:
+        errors.append(str(exc))
+    outcome = result or next((r for r in reversed(rows) if r["kind"] == "end"), {})
+    report["execution_status"] = outcome.get("status")
+    if outcome.get("error"):
+        report["execution_error"] = outcome["error"]
+        if not report["interrupted_phases"]:
+            report["interruption_location"] = "No interrupted phase was identified in the recorded trace."
+        errors.append(outcome["error"])
+    if outcome.get("times_s"):
+        report["reported_phase_seconds"] = outcome["times_s"]
+    report["complete_timing"] = False
+    try:
+        if not errors:
+            require(not report["interrupted_phases"], "interrupted phase in trace")
+            data = audit(rows, result, read(args.raw / "decision.json"), args.commit)
+            report.update(data)
+            report["projected_32_step_process_s"] = project(process_s, data["later_costs_s"])
+            report["complete_timing"] = True
+    except (ValueError, KeyError, OSError, TypeError) as exc:
+        errors.append(str(exc))
+    if errors:
+        report["reason"] = "; ".join(errors)
     print(json.dumps(report, indent=2, allow_nan=False))
     return 0 if report["complete_timing"] else 1
 

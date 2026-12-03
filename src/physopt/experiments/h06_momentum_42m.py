@@ -320,12 +320,16 @@ class Trace:
 
         self.emit({"kind": "phase_start", "phase": phase, **fields})
         start = now()
+        failure = {}
         try:
             yield
+        except BaseException as exc:
+            failure["phase_error"] = f"{type(exc).__name__}: {exc}"
+            raise
         finally:
             seconds = now() - start
             self.totals[phase] += seconds
-            self.emit({"kind": "timing", "phase": phase, **fields, "seconds": seconds})
+            self.emit({"kind": "timing", "phase": phase, **fields, "seconds": seconds, **failure})
 
 
 def check_dense_gradients(runner: Runner, _ctx: StepContext) -> None:
