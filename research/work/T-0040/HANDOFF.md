@@ -1,5 +1,23 @@
 # T-0040 handoff (H-0036, H06-P1)
 
+## Final verdict, 2026-12-03
+
+RV-0098 passed and D-0072 is final. H-0036 is **challenged** under the
+frozen development rule. The tested fast ramp with Krylov control gained
+0.0000700 over fast alone and 0.0000716 over the random direction. Both
+gains fell below the 0.005 margin and the observed single-pair perturbation
+scale (0.0004733). Its advantage over extra updates was 0.036706; extra
+updates themselves raised final loss by 0.036636 relative to fast.
+At slow's finish, control loss was 0.016649 higher. The fast and random
+comparisons already determine the outcome independently of timing noise.
+
+This result covers one seed, one data order, one R4 parent and a rank-eight
+control on `layers.3.mlp.up_proj` at damping 0.1 and amplitude 0.25. Across
+306 ramp steps, mean cosine with the negative gradient was 0.00543 for ctrl
+and −0.00102 for rand. The four development tuning endpoints spanned about
+0.000263. The measurements resolve no practically meaningful directional
+benefit at the frozen margin. The test split stayed closed. P1 ends here.
+
 ## E-0021 accepted on 2026-12-03
 
 T-0053 merged at `bad059b26631`. All five formal arms completed 3,051 steps
@@ -19,8 +37,7 @@ measurement. The direction diagnostics and timing limits are in
 Acceptance verified the digests of 60 distinct local files, the archive
 SHA-256 and the presence of 69 nonempty remote artifact paths. Retain the
 local formal and PBS records, and the Miyabi checkpoint payloads and block
-snapshots, in the locations recorded in MSG-0314. D-0072 is the challenged
-verdict draft; RV-0098 is its independent conclusion review.
+snapshots, in the locations recorded in MSG-0314.
 
 ## E-0021 design trials at `0887ae7`
 
