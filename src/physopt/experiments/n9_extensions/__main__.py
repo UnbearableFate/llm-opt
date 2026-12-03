@@ -195,17 +195,18 @@ def main():
             args.probe_stride,
         )
     elif command == "sharpness":
-        curvature = np.array([1.8])
-        modes = gaussian.Modes(curvature, curvature.copy(), np.ones(1))
-        result = {}
-        for label, edge in [("fixed", False), ("edge", True)]:
-            result[label] = gaussian.run(
-                gaussian.Dynamics(modes, edge),
+        result = {
+            label: gaussian.run(
+                dynamics,
                 0.0,
                 args.durations,
                 args.staircase_windows,
                 args.probe_stride,
+                scalar_sharpness=True,
+                diagnostic_only=label == "fixed_high_diagnostic",
             )
+            for label, dynamics in gaussian.sharpness_conditions().items()
+        }
     elif command == "adam":
         setting = adam.Setting(**{key: getattr(args, key) for key in vars(adam.Setting())})
         if (

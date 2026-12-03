@@ -14,10 +14,17 @@ from .response import cooling_slopes, fit_response, probe_times, response_predic
 class Dynamics:
     score_modes: Modes
     edge: bool = False
+    fixed_gradient_curvature: np.ndarray | None = None
+
+    @property
+    def gradient_curvature_eta0(self):
+        if self.fixed_gradient_curvature is not None:
+            return self.fixed_gradient_curvature
+        return self.score_modes.curvature
 
     def update(self, eta):
         """Return a in x'=a*x+noise and the variance of the additive kick."""
-        scaled_curvature = self.score_modes.curvature * (ETA0 if self.edge else eta)
+        scaled_curvature = self.gradient_curvature_eta0 * (ETA0 if self.edge else eta)
         injection = self.score_modes.noise_variance * (ETA0 * eta if self.edge else eta**2)
         return 1 - scaled_curvature, injection
 
@@ -132,12 +139,25 @@ def measure_cooling(dynamics, rates, early_hold, river_rate):
 
 
 def run(
-    dynamics, river_rate=0.0, durations=PRIMARY_STEPS, windows=WINDOWS, probe_stride=PROBE_STRIDE
+    dynamics,
+    river_rate=0.0,
+    durations=PRIMARY_STEPS,
+    windows=WINDOWS,
+    probe_stride=PROBE_STRIDE,
+    *,
+    scalar_sharpness=False,
+    diagnostic_only=False,
 ):
     responses = staircase(dynamics, river_rate, windows, probe_stride)
-    model, fits, reasons = fit_response(responses)
+    primary_components = 1 if scalar_sharpness else 3
+    model, fits, reasons = fit_response(responses, primary_components)
     for row, fit in zip(responses, fits, strict=True):
         row["fits"] = fit
+    exact_slope = (
+        sharpness_audit(responses, primary_components, reasons) if scalar_sharpness else None
+    )
+    if diagnostic_only:
+        reasons.append("high-curvature fixed comparator is diagnostic only")
     cells = []
     for power in POWERS:
         for steps in durations:
@@ -168,13 +188,44 @@ def run(
             }
         )
     return {
-        "modes_at_eta0_and_fixed_score": dynamics.score_modes.record(),
+        "fixed_score_modes": dynamics.score_modes.record(),
+        "trajectory_curvature_at_eta0": dynamics.gradient_curvature_eta0.tolist(),
         "edge": dynamics.edge,
+        "diagnostic_only": diagnostic_only,
         "declared_r": river_rate,
         "stationary_exact_audit": stationary,
         "staircase": responses,
         "response_model": model.record() if model else None,
+        "primary_components": primary_components,
+        "exact_discrete_gamma_audit": exact_slope,
         "response_reasons": reasons,
         "cooling": cells,
         "slopes": cooling_slopes(cells, model.gamma if model else None, reasons),
+    }
+
+
+def sharpness_audit(responses, primary_components, reasons):
+    """Check identifiability after fitting, keeping audit values out of the forecast."""
+    exact_times = []
+    for row in responses:
+        exact = row["exact_audit"]["stationary_tau_integral"]
+        fitted = row["fits"][primary_components - 1] if row["fits"] else None
+        relative = fitted["tau_integral"] / exact - 1 if exact > 0 and fitted else None
+        row["exact_audit"]["primary_integral_signed_relative_error"] = relative
+        if relative is None or abs(relative) > 0.10:
+            reasons.append(f"{row['name']}: primary integral fails the ±10% stationary audit")
+        exact_times.append(exact)
+    if min(exact_times) <= 0:
+        return None
+    log_eta = np.log([row["eta_to"] / ETA0 for row in responses])
+    exact_slope, _ = np.polyfit(log_eta, np.log(exact_times), 1)
+    return -float(exact_slope)
+
+
+def sharpness_conditions():
+    score = Modes(np.array([1.8]), np.array([1.8]), np.ones(1))
+    return {
+        "fixed": Dynamics(score, fixed_gradient_curvature=np.array([0.05])),
+        "edge": Dynamics(score, edge=True),
+        "fixed_high_diagnostic": Dynamics(score),
     }

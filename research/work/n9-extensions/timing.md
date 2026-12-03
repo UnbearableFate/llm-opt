@@ -8,7 +8,7 @@ One pinned local CPU thread, locked Python environment, project scratch, zero GP
 | 96 Adam ensembles | 10.12 | 9.78 | 0.08 | 133,916 |
 | Development subtotal | 11.92 | 11.25 | 0.15 | 133,916 |
 
-Raw outputs are retained at `/home/yu/workspace/llm-opt-runs/tmp/T-0082-meter.WzlSHH5o/timing.json` and `/home/yu/workspace/llm-opt-runs/tmp/T-0082-meter.rETtrxso/timing.json`. The first trial used a lower shape solver iteration cap. The final coefficient unit gives the same physical `r` in the timed D=256 cell. The two local semantic runs took 1.65 s and 1.81 s wall time (1.87 s user CPU and 0.29 s system CPU combined). Smooth Research meters its done check separately.
+Raw outputs are retained at `/home/yu/workspace/llm-opt-runs/tmp/T-0082-meter.WzlSHH5o/timing.json` and `/home/yu/workspace/llm-opt-runs/tmp/T-0082-meter.rETtrxso/timing.json`. Both trials predate the review revisions to the shape solver iteration cap and scalar sharpness controls. The final coefficient unit gives the same physical `r` in the timed D=256 cell. Local semantic rechecks and the recorded done checks are metered separately. The handoff reports their combined cost.
 
 ## Adam precision at the proposed setting
 
@@ -26,7 +26,7 @@ The projection assumes the two toy endpoints represent log-score variability ove
 
 | Scope | Measured basis and scaling | Planning allowance |
 | --- | --- | ---: |
-| Gaussian river and sharpness | Toy slices took 0.095 s per condition. The proposed grid has four conditions at six durations and three powers, with early reruns at D=1000 and longer staircase windows. | 30 s |
+| Gaussian river and sharpness | Toy slices took 0.095 s per condition. The proposed grid has five conditions at six durations and three powers, with early reruns at D=1000 and longer staircase windows. Each sharpness control uses one mode. | 30 s |
 | Adam | About 0.00115 s per two-replica update pair. 53,250 update pairs including early reruns plus nine 0.625 s stationary cells, a 0.292 s checkpoint and a 0.133 s staircase give about 67 s before overhead and margin. | 150 s |
-| Shape | One D=256 cell with 24 modes and four starts took 0.409 s. Final solver evaluations were 168–221 per start. Price 20 cells with 32 modes, mean D=625 and up to roughly 620 evaluations per start including a line search. This gives about 86 s before margin. | 180 s |
-| Total | Sequential on one pinned CPU thread. The allowances are estimates with margin for setup, serialization, variable fit cost and host variation. | 360 s |
+| Shape | One D=256 cell with 24 modes and four starts took 0.409 s. Final solver evaluations were 168–221 per start. Price 20 cells with 32 modes, mean D=625 and up to roughly 1,020 evaluations per start including a line search. This gives about 142 s before margin. | 300 s |
+| Total | Sequential on one pinned CPU thread. The allowances are estimates with margin for setup, serialization, variable fit cost and host variation. | 480 s |

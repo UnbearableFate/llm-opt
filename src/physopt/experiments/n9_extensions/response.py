@@ -20,7 +20,7 @@ def river_meter(area_deficit, branch_river, twin_river):
     return float(area_deficit @ (branch_river - twin_river) / (area_deficit @ area_deficit))
 
 
-def fit_response(rows):
+def fit_response(rows, primary_components=3):
     """Fit the corrected observations. Audit fields never enter this function."""
     stages = []
     reasons = []
@@ -32,15 +32,27 @@ def fit_response(rows):
             stages.append({"fits": []})
             continue
         fits = [fit_exponentials(times, corrected, count) for count in (1, 2, 3)]
+        for fit in fits:
+            taus = np.asarray(fit["tau_steps"])
+            integrated = taus * np.asarray(fit["weights"])
+            fit["integral_fraction_beyond_window"] = float(
+                integrated @ np.exp(-times[-1] / taus) / np.sum(integrated)
+            )
         stages.append({"eta_from": row["eta_from"], "eta_to": row["eta_to"], "fits": fits})
-        best = fits[-1]
+        best = fits[primary_components - 1]
         if best["solver_status"] <= 0 or best["rmse_over_observed_peak"] > 0.05:
             reasons.append(f"{row['name']}: fit quality")
         if best["fitted_fraction_complete_at_first_probe"] > 0.90:
             reasons.append(f"{row['name']}: fast response unresolved")
         if best["kernel_remaining_at_window"] > 0.10:
             reasons.append(f"{row['name']}: slow response unresolved")
-    model = calibrate(stages) if all(stage["fits"] for stage in stages) else None
+        if best["integral_fraction_beyond_window"] > 0.10:
+            reasons.append(f"{row['name']}: integral dominated by an unobserved tail")
+    model = (
+        calibrate(stages, components=primary_components)
+        if all(stage["fits"] for stage in stages)
+        else None
+    )
     return model, [stage["fits"] for stage in stages], reasons
 
 

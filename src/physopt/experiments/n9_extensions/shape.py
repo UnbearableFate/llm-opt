@@ -19,8 +19,8 @@ PREDICTED_POWERS = np.r_[np.arange(0.25, 3.01, 0.25), 3.5, 4.0, 5.0, 6.0]
 TERMINAL_FRACTIONS = np.geomspace(0.002, 0.99, 25)
 SOLVER_TOLERANCE = 2e-6  # Projected gradient in normalized objective units.
 OBJECTIVE_TOLERANCE = 1e-8 * LOSS_UNIT
-MAX_ITERATIONS = 400
-MAX_EVALUATIONS = 600
+MAX_ITERATIONS = 800
+MAX_EVALUATIONS = 1000
 
 
 def objective(modes, rates, r, *, gradient=False):

@@ -12,7 +12,7 @@ from physopt.experiments.n9_extensions.response import (
     fit_response,
     response_prediction,
 )
-from physopt.experiments.n9_harmonic.moments import Modes
+from physopt.experiments.n9_harmonic.moments import Modes, make_modes
 from physopt.experiments.n9_harmonic.staircase import ResponseModel
 from physopt.experiments.n9_harmonic.study import PRIMARY_STEPS
 
@@ -73,6 +73,35 @@ def test_edge_fixed_score_and_independent_decay_benchmarks():
     probe = gaussian.measure_cooling(edge, np.array([1.0, 0.5]), 0, 0.0)
     v0 = 1.8 / 0.36
     assert probe["measured"]["total_loss"] == pytest.approx(0.9 * (0.64**2 * v0 + 0.64 * 1.8 + 0.9))
+
+
+@pytest.mark.parametrize(("case", "gradient_curvature"), [("edge", 1.8), ("fixed", 0.05)])
+def test_scalar_primary_gamma_against_independent_discrete_benchmark(case, gradient_curvature):
+    dynamics = gaussian.sharpness_conditions()[case]
+    result = gaussian.run(dynamics, durations=(9, 17), scalar_sharpness=True)
+    eta = np.array([0.8, 0.5, 0.25])
+    scaled_curvature = gradient_curvature * (np.ones_like(eta) if case == "edge" else eta)
+    expected_tau = -1 / np.log((1 - scaled_curvature) ** 2)
+    expected_gamma = -np.polyfit(np.log(eta), np.log(expected_tau), 1)[0]
+    assert result["response_reasons"] == []
+    assert result["primary_components"] == 1
+    assert result["response_model"]["gamma"] == pytest.approx(expected_gamma, abs=1e-7)
+    assert result["exact_discrete_gamma_audit"] == pytest.approx(expected_gamma)
+    assert result["fixed_score_modes"]["curvature"] == [1.8]
+    for row, expected in zip(result["staircase"], expected_tau, strict=True):
+        assert [fit["components"] for fit in row["fits"]] == [1, 2, 3]
+        assert row["fits"][0]["tau_integral"] == pytest.approx(expected, rel=0.10)
+        assert abs(row["exact_audit"]["primary_integral_signed_relative_error"]) < 0.10
+
+
+def test_high_curvature_fixed_case_is_ineligible_for_decision():
+    dynamics = gaussian.sharpness_conditions()["fixed_high_diagnostic"]
+    result = gaussian.run(dynamics, durations=(9, 17), scalar_sharpness=True, diagnostic_only=True)
+    assert result["response_model"] is not None
+    assert "high-curvature fixed comparator is diagnostic only" in result["response_reasons"]
+    assert all(
+        row["observables"]["replica_loss"]["status"] == "ineligible" for row in result["slopes"]
+    )
 
 
 def test_reduced_prediction_matches_accepted_harmonic_recurrence():
@@ -208,6 +237,15 @@ def test_objective_gradient_by_polynomial_and_independent_finite_difference():
             shape.objective(modes, rates + sign * 1e-6 * direction, r)["J"] for sign in (1, -1)
         ]
         assert grad[i] == pytest.approx((high - low) / 2e-6, abs=1e-9)
+
+
+def test_reference_polishes_a_long_low_progress_case():
+    modes = make_modes("inverse_sqrt", 1.0, 32)
+    result = shape.reference(modes, 960, 0.05 * shape.RIVER_RATE_UNIT)
+    assert result["first_order_resolved"]
+    assert result["objective"]["J"] == pytest.approx(
+        shape.objective(modes, np.asarray(result["rates"][:-1]), 0.05 * shape.RIVER_RATE_UNIT)["J"]
+    )
 
 
 def test_schedule_ramp_and_actual_discrete_area_matching():
