@@ -1,0 +1,121 @@
+{
+  "stage": "development",
+  "instances": [
+    {
+      "id": "development-constant-nominal-1",
+      "family": "constant",
+      "setting": "nominal",
+      "seed": 31007800
+    },
+    {
+      "id": "development-constant-nominal-2",
+      "family": "constant",
+      "setting": "nominal",
+      "seed": 31007801
+    },
+    {
+      "id": "development-constant-length-1",
+      "family": "constant",
+      "setting": "length",
+      "seed": 31007802
+    },
+    {
+      "id": "development-constant-length-2",
+      "family": "constant",
+      "setting": "length",
+      "seed": 31007803
+    },
+    {
+      "id": "development-current-nominal-1",
+      "family": "current",
+      "setting": "nominal",
+      "seed": 31007804
+    },
+    {
+      "id": "development-current-nominal-2",
+      "family": "current",
+      "setting": "nominal",
+      "seed": 31007805
+    },
+    {
+      "id": "development-current-smoothing-1",
+      "family": "current",
+      "setting": "smoothing",
+      "seed": 31007806
+    },
+    {
+      "id": "development-current-smoothing-2",
+      "family": "current",
+      "setting": "smoothing",
+      "seed": 31007807
+    },
+    {
+      "id": "development-hidden-nominal-1",
+      "family": "hidden",
+      "setting": "nominal",
+      "seed": 31007808
+    },
+    {
+      "id": "development-hidden-nominal-2",
+      "family": "hidden",
+      "setting": "nominal",
+      "seed": 31007809
+    },
+    {
+      "id": "development-hidden-zero-1",
+      "family": "hidden",
+      "setting": "zero",
+      "seed": 31007810
+    },
+    {
+      "id": "development-hidden-zero-2",
+      "family": "hidden",
+      "setting": "zero",
+      "seed": 31007811
+    },
+    {
+      "id": "development-hidden-fast-1",
+      "family": "hidden",
+      "setting": "fast",
+      "seed": 31007812
+    },
+    {
+      "id": "development-hidden-fast-2",
+      "family": "hidden",
+      "setting": "fast",
+      "seed": 31007813
+    },
+    {
+      "id": "development-null-nominal-1",
+      "family": "null",
+      "setting": "nominal",
+      "seed": 31007814
+    },
+    {
+      "id": "development-null-nominal-2",
+      "family": "null",
+      "setting": "nominal",
+      "seed": 31007815
+    },
+    {
+      "id": "development-null-white-1",
+      "family": "null",
+      "setting": "white",
+      "seed": 31007816
+    },
+    {
+      "id": "development-null-white-2",
+      "family": "null",
+      "setting": "white",
+      "seed": 31007817
+    }
+  ],
+  "groups": {
+    "fit": 64,
+    "tune": 32,
+    "score": 32
+  },
+  "probes": 32,
+  "probe_sd": 0.1,
+  "gap_tolerance": 0.005
+}
