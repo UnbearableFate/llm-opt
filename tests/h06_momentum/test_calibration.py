@@ -151,7 +151,7 @@ def gradient_from_trace(train, sample_id, p, code, rng):
 
 
 @pytest.fixture(scope="module")
-def trace(tmp_path_factory):
+def raw_trace(tmp_path_factory):
     directory = tmp_path_factory.mktemp("calibration")
     command = [sys.executable, "-m", "physopt.experiments.h06_momentum", "--seed", "86", "--out"]
     first, second = directory / "first.jsonl", directory / "second.jsonl"
@@ -159,22 +159,60 @@ def trace(tmp_path_factory):
         subprocess.run([*command, str(file)], check=True)
     assert first.read_bytes() == second.read_bytes()
 
-    rows = [json.loads(line) for line in first.read_text().splitlines()]
+    return first
+
+
+@pytest.fixture(scope="module")
+def trace(raw_trace):
+    return read_trace(raw_trace, 86)
+
+
+def test_formal_report_on_engineering_seed(raw_trace, tmp_path):
+    command = [sys.executable, "research/work/T-0087/check_trace.py", "--seed", "86"]
+    result = subprocess.run([*command, str(raw_trace)], capture_output=True, text=True, check=True)
+    summary = json.loads(result.stdout)
+    assert summary["pass"] and summary["scalar_reference_passed"]
+    assert summary["seed"] == 86 and set(summary["cases"]) == set(FIXTURES)
+    corrupted = tmp_path / "corrupted.jsonl"
+    rows = [json.loads(line) for line in raw_trace.read_text().splitlines()]
+    row = next(r for r in rows if r["kind"] == "step")
+    row["arms"]["equal_length"]["reset"]["v"][0][0] += 0.01
+    corrupted.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    failed = subprocess.run([*command, str(corrupted)], capture_output=True, text=True)
+    assert failed.returncode and "AssertionError" in failed.stderr
+
+
+
+def read_trace(path, seed):
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
     header, *body, trailer = rows
     assert header["kind"] == "header"
     assert header["schema"] == "h06-momentum-cpu-v1"
-    assert header["seed"] == 86 and header["device"] == "cpu" and header["dtype"] == "float64"
+    assert header["seed"] == seed and header["device"] == "cpu" and header["dtype"] == "float64"
     assert header["actions"] == MULTIPLIERS and header["targets"] == [0.1, 0.9]
     assert header["window"] == 32 and header["initial_theta"] == START
     assert trailer == {"kind": "complete", "pairs": 4}
     assert len(body) == 36 * 4
+    assert header["optimizer_config"] == {
+        "lr": 0.025, "betas": [0.9, 0.99], "eps": 1e-8, "weight_decay": 0.2
+    }
     return body
 
 
 @pytest.mark.parametrize("case", FIXTURES)
 def test_scalar_reference_and_output_contract(trace, case):
+    check_scalar_pair(trace, case, 86)
+    summary = next(row for row in trace if row["pair"] == f"{case}/86" and row["kind"] == "summary")
+    for contrast in summary["retain_minus_reset"].values():
+        if case == "text_to_code":
+            assert contrast["q0.1"] < -0.1 and contrast["q0.9"] > 0.001
+        elif case == "code_to_text":
+            assert contrast["q0.1"] > 0.1 and contrast["q0.9"] < -0.05
+
+
+def check_scalar_pair(trace, case, seed):
     p_before, p_after, code, expected = FIXTURES[case]
-    fork, decision, scoring, *steps, summary = [row for row in trace if row["pair"] == f"{case}/86"]
+    fork, decision, scoring, *steps, summary = [row for row in trace if row["pair"] == f"{case}/{seed}"]
     assert [row["kind"] for row in (fork, decision, scoring, *steps, summary)] == [
         "fork",
         "decision",
@@ -185,7 +223,7 @@ def test_scalar_reference_and_output_contract(trace, case):
     assert decision["train"] == steps[0]["train"]
     check_examples(scoring["examples"], code, "score", 1.25, 0.17)
 
-    rng = random.Random(86)
+    rng = random.Random(seed)
     parent = [[(x, 0.0, 0.0) for x in layer] for layer in START]
     assert len(fork["prefix"]) == 8
     for count, row in enumerate(fork["prefix"], 1):
@@ -252,11 +290,7 @@ def test_scalar_reference_and_output_contract(trace, case):
         means = expected_means[mode]
         contrast = {key: val - means["reset"][key] for key, val in means["retain"].items()}
         close(summary["retain_minus_reset"][mode], contrast)
-        if case == "text_to_code":
-            assert contrast["q0.1"] < -0.1 and contrast["q0.9"] > 0.001
-        elif case == "code_to_text":
-            assert contrast["q0.1"] > 0.1 and contrast["q0.9"] < -0.05
-        elif mode == "equal_length":
+        if case in ("aligned", "constant") and mode == "equal_length":
             close(contrast, dict.fromkeys(contrast, 0.0))
 
     if case in ("text_to_code", "code_to_text"):
