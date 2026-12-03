@@ -39,3 +39,21 @@ def test_incomplete_fixture_persists_raw_and_refuses_full_summary(tmp_path):
     assert not (out / "summary.json").exists()
     with pytest.raises(FileExistsError):
         grid["run"](config, out)
+
+
+@pytest.mark.parametrize("tau,status,expected", [(9.0, 1, True), (11.0, 1, True),
+                                                 (8.99, 1, False), (10.0, 0, False),
+                                                 (5.0, 1, False)])
+def test_tau_audit_controls_slope_eligibility(tau, status, expected):
+    good = dict(tau_integral=10.0, components=3, solver_status=1)
+    legs = [dict(name=name, fits=[good], cadence_only_fit=good,
+                 exact_audit={"stationary_tau_integral": 10.0})
+            for name in ("small", "half", "quarter")]
+    legs[1]["fits"] = [dict(good, tau_integral=tau, solver_status=status)]
+    audited = grid["calibration_audit"](legs, cadence_only=False)
+    assessed = grid["slope_assessment"](0.49, 0.50, audited)
+    assert audited["resolved"] is expected
+    assert assessed["within_0_05"] is True
+    assert assessed["positive_slope_evidence"] is expected
+    assert grid["calibration_audit"](legs, cadence_only=True)["resolved"] is True
+    assert grid["slope_assessment"](0.49, None, audited)["eligible"] is False
