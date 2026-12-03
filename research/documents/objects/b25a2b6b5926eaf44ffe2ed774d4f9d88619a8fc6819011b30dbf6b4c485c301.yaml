@@ -1,0 +1,233 @@
+why: |-
+  第二批计划（2026-12-02 经用户确认）。用户授权协调者开启 N1、N3、N2、N9 的 P0，含 N9-K 的本机 CPU 小试。N1、N3、N2、N9 是四条独立路线，同挂已经支持的公共框架 H-0001。先用现有资产判别机制，按 N1 → N3 → N2 → N9 分配新增 GPU 投入。N3 的旧 checkpoint 诊断可与 N1 的本机 CPU 玩具并行。各方向只等待自身父门和实际需要的公共产物。共享前缀的生产者中途停止时，其他已过门的使用者可接手；不以 N1 科学结论作为其余方向的前提。以下数字均为拟冻结的设计或既有记录，本次没有新实验。查新沿用计划 README §2、§5 的复核结果。
+
+  一、既有证据给新实验设了哪些对照
+  • H00（D-0035，T-0037）已验收原生 Runner、全局 token 时钟、数据与状态恢复、单/双 GH200 配对。直接复用 T-0034 前缀入口、T-0035 探针与 HVP/Krylov、T-0036 分叉与计费。按新 schedule/数据/组别分叉时显式列出参数、优化器、时钟、游标、RNG、schedule 哪些继承，并验证首批 ID、下一步实际 LR、矩阵状态和副本独立性。
+  • H01（T-0025）双时钟改进被同更新长度复现。N1 加等位移随机和单轨迹对照，N2 加等幅随机分配，N9 加等积分步长 S1 对照。H02（D-0005）支持玩具中稳定系统组合放大，尚未给出 N2 的逐组 LR 相位证据。保留 N2 的空频、换频和不调制孪生，H02 的 R2 刷新前缀归原方向。
+  • H03（T-0010）完整输运/对齐消掉在线优势，H04（T-0015）同长度动量胜出，H05（T-0016）精确已知模态的效果未迁移到轨迹估计。对新方法必须用实测方向、分叉金标准与最强邻近基线。H01/H03/H04/H05 的受挑战 P0 不释放 P1。
+  • H06 原历史基 P0 受挑战（T-0026），曲率基补试得到支持（T-0031），对应 P1 为 H-0036。R4 是 A/B 混合、加权目标；H08 的 R5 是行列二阶状态。两者均不能充当单域 AdamW/MuonH 热平衡前缀。
+  • H07 的受扰动玩具 P0b 获支持（T-0021），42M 的两套固定基在三个可判定分叉均未保留验证进展（H-0039 / EV-0021）。H08 的 P0 只支持工程风险指标，P1 的可行分配连 oracle 都达不到预设余量（D-0050 / EV-0018）。因此 N3 先验投影和预测收益上限，N2 先验真实分叉，N9 先验温度计。保留既有结论，H07/H08 后续收益阶段无启动依据。H02-P1、H06-P1 仍是原任务；历史中写有 L4 长跑的节点一律按 12 月 2 日规则执行。
+
+  二、共用资产和缺口
+  • R1 实物与 T-0043/RES-0355 一致。位置为 /home/yu/workspace/llm-opt-runs/p1-shared/R1/20261202T035859-p1-prefix-r1-18a50f4a-3834，commit 04b620e6，seed 0，42M AdamW。step 2731/3052、5783/6104、8834/9155 是三对重放起点/分叉点，12207 为终点（199,999,488 token）。三次原 L4 重放逐位一致。末端 manifest 的日程是 5% warmup、峰值 3e−4、cosine 到 0.1 倍。N3 可读 6104/12207 作约 0.1/0.2B 的诊断；七个离散快照不足以给出 32 维慢 PCA，更不含完整逐层轨迹。先只读盘核对基；需补轨迹时在 GH200 从可重放状态按原配置采样历史位移、校准跨平台漂移，必要时从同一 seed 的更早状态重放。每个测量点只用该点之前的证据。R1 不满足 N1/N2/N9 的恒定 LR 平台条件，亦没有 MuonH 状态。
+  • src/physopt/models/dense.py 有 42M/110M/350M/1.3B 和测试 tiny32k，尚缺 4 层、宽 256、32k tied vocab 的约 11M 正式配置。三个需要它的方向共用同一条 AdamW WSD 干线，在 50M 及更早的稳定点留档，N9 从 50M 分叉，N2 按需要延至 100M。冻结 FFN 宽度、实际唯一参数数、有效 batch、序列长度和步数。N2 一个完整 8192 步窗在 16384 token/步时要 134.2M；100M 试验可预选更小公共 batch 或有足够周期的短窗，不能把不足一窗的测量当作通过。
+  • src/physopt/runtime/clock.py 的 CosineSchedule 在 warmup 后取 min_ratio=1 即可保持平台；先实测 LR 序列，用独立分叉控制冷却/阶梯/组乘子，检验无干预孪生和恢复等价。physopt 的 registry 已有 AdamW、stock Muon、SOAP、Shampoo。EO 0.5.0 的 MuonHyperball 在构造时对所有组使用同一标量半径，单实例拆参数组仍共用该值。单独封装逐矩阵初始 R，验证公式、各层实际角步长、无矩阵权重衰减、嵌入和 norm 的 Adam 辅助组、保存/恢复与 owner 更新；冷却与外推另核对投影后的半径。stock Muon 的验收不证明此适配。两种优化器同初始权重与数据，各自校准峰值并各跑一条前缀。
+  • 数据实物与 src/physopt/configs/data/v2.json（59c327ffc4cf）在 seq 1024 下有 text.train 500,001,792、code.train 100,001,792、text.probe 130,048 个可预测 token。训练、机制探针、开发和最终测试各用独立切分；Miyabi 当前同步不含最终测试。按 committed token 择最近整步并记实值。用带校验和的有序 sample_id 与 doc offsets 标记接触的全部组及各文档 token 权重；只看首 token 的 group_id 会错分跨文档序列。N3 的 probe 不替代其 32k 条训练序列。留出回归按文档组/相邻 packing 块分割，避免同文档跨集合。
+  • 首轮采用 v2 内的较短单遍协议。新 42M WSD（2% warmup 后平台；seq 1024、每步 16384）每个优化器最长 0.45B，分叉前缀的 warmup 终点固定。保存 0.1/0.2/0.25/0.30/0.40B，包括 N1 三点 0.20/0.30/0.40B 的第 2、7 层轨迹；最晚一点加 4×1024 步约到 0.467B。N2 的 0.25B 金标准分叉独立，N9 的 0.25B 阶梯与主线共用至约 0.447B。N2/N3 各臂采用约 0.45B 平台 + 0.045B 冷却，按同一调整后的终点重做公平比较。N9 的 0.25 与 0.4B、N1 的 0.4 与 0.6B 成熟度可能不同，结论标注训练位置。若坚持计划原规模，扩同 revision 的单遍训练清单，最大容量须覆盖最长前缀和后续最长分叉；原 0.6B + 4096×16384 已约 0.667B。P2/P3 到 2–26B 的容量与预算另议。
+  • N2 只可复用同平台、同 seed、同峰值/时钟、同顺序和探针采样齐备的不调制孪生；冷却从一个 checkpoint 单独 fork。N9 早分开与晚分开的两个副本、N1 独立顺序与嵌套 batch、不同优化器之间均按各自实验语义区分。N3 随机臂在协议完全一致时才共享；排序臂从第一批就改变序列顺序。各轨迹以相同唯一序列全集、全程不放回生成，包含冷却。分叉换 seed 应重排该前缀尚未访问的序列，避免新游标重新抽到前缀。保留独立种子、配对 ID、数据/顺序指纹、分叉步与诊断轨迹，按产物身份去重计费。
+
+  三、最低投入、预算与主张边界
+  • 新 GPU 作业先在本机通过 CPU 测试及不超过 5 分钟的 L4 冒烟，再由协调者按状态安排已封存的 Miyabi GPU 运行。CPU P0 留在本机。T-0037 的单 GH200、20 步预热后 100 步报告 42M 290,330 token/s，110M 121,635 token/s，折合每 1B 训练 token 约 0.96/2.28 GPU·h。只作基础吞吐参照；MuonH、JVP、探针、I/O 与多节点吞吐须在本配置上计时。以每臂 token/(3600×实测 token/s)×占用卡数，加测得的准备/评估耗时，按唯一前缀合并，加入试跑和失败后再确定额度。
+  • 计划原 P1 训练量与 42M 基准折算：N1 4–5B ≈3.8–4.8 GPU·h，N3 9.6B ≈9.2，N2 约 13B ≈12.4，N9 8.5–9.5B ≈8.1–9.1。均是单卡裸训练参照，非方法实测、上限或共享后总账。拟议 P0 GPU 小试 N1≤2、N3≤4、N2≤3、N9≤3 GPU·h；达不到完整门槛时记证据不足，先定是否追加。low 上限 100 GPU·h/方向/阶段，拆开的 P1 段合计受同一上限；P2/P3 只列原案数量级，不预支，任一 8 卡单独批准。
+  • 沿用 README §2 的贡献边界。N1 只检验非凸 LM 的跨温负系数增益（对照 Trajectory Soup、Extra-Merge）；N3 只检验单遍特征可解释份额及有符号的跨批谱变化（对照课程与分层）；N2 只检验相位分离与长程分叉预测（对照 SOLAR/FP-LR）；N9 只检验独立 γ 预测的残余与免跨运行拟合的形状（对照 S1/S2、D2Z、UTA）。未过训练门时保留测量结果，资源主张需计所有额外工作。本草案不重开旧证据判定。
+
+hypotheses:
+- key: N1-P0
+  kind: main
+  title: 跨温平均权重有可复现且影响 loss 的线性偏移
+  statement: CPU 先以可归一化的非谐势（约束范围或稳定高阶项，核对局部近似）复现解析偏移误差≤10%，留出玩具预测外推收益符号正确率≥90%。强非谐情形也从未胜匹配冷却时只保留诊断。11M 从两处稳定点测 η、η/2、η/4 及嵌套
+    batch，按累计 LR 对齐，测第三点残差，固定 s=1。支持需独立顺序间方向余弦≥0.2 且高于置换零分布 99 分位，斜率在 [0.7,1.3]，开发 NLL 胜最佳单温平均≥3 个种子标准误。两种子仅作筛查；若不足以给出可辨识的
+    99 分位，需增加独立重复或事先验证可交换的置换单元，不能把层当种子。偏移可复现但 NLL 无改善时止于测量。
+  scope: CPU 非谐/河谷玩具，约 11M AdamW，FineWeb-Edu，50M 前缀，两个稳定点
+  purpose: 决定是否值得为外推建立 42M 恒温分叉。
+  source: docs/Hypothesis/N1_two_temperature_extrapolation.md § 3 P0；§2.1
+  parent: H-0001
+  tier: low
+  cost: 本机 CPU + GH200 小试拟≤2 GPU·h（含共享份额）
+- key: N1-P1
+  kind: main
+  title: 固定负系数外推在 42M 优于平均与正系数合并
+  statement: AdamW/MuonH 分别在三个平台点作 H/C/Q、固定 η 的嵌套 batch、标定同温对照。冻结 s=1 与温度比，扣除嵌套的重复计算，以相同新 token 与总 FLOPs 分报；保留 EMA、WSM、TSA、Extra-Merge、正系数合并、等范数方向及投影和扰动稳健性检查。至少一种优化器在≥2/3
+    点通过 P0 机制门；开发 NLL 胜最佳单温平均与正系数合并各≥0.01 nat，相对匹配线性冷却最多差 0.005 nat，并可分解热/离散化贡献。只调 s 才有效则仅记经验现象。
+  scope: 42M，三处恒温 checkpoint × 两个顺序种子，N=1024 步；作显著性结论须有足量独立重复。
+  purpose: 判断控制河道进展和位移后，收益能否归于跨温偏移。
+  source: docs/Hypothesis/N1_two_temperature_extrapolation.md § 4 P1；§6
+  parent: N1-P0
+  tier: low
+  cost: 原案 4–5B token，约4–6 GPU·h 粗估，含公共前缀
+- key: N1-P2
+  kind: main
+  title: 110M 上外推维持质量并可减少随时评估的额外 token
+  statement: P2-A 三配对种子、两优化器，至少一种胜最强单温平均≥0.01 nat，且不差于匹配冷却，否则止于机制。P2-B 独立报告每 0.25B 输出模型时达到相同 NLL 的额外 token 能否节省≥20%；未过 B 时不宣称随时评估节省。
+  scope: 110M，2B，10%/20% 冷却，2–4 GH200
+  purpose: 区分普通等成本质量与周期性评估的收益。
+  source: docs/Hypothesis/N1_two_temperature_extrapolation.md § 5 P2-A/B
+  parent: N1-P1
+  tier: undecided
+  cost: 原案约30–60 GPU·h，待实测与给额
+- key: N1-P3
+  kind: main
+  title: 跨温外推的资源收益可迁移至大模型
+  statement: 仅迁移 P2 冻结的版本和温度比，分别与最强冷却、最强合并配对；预登记主要场景达 ≥5% time-to-target 改善或随时评估场景≥20% 冷却 token 节省，未达者限制在过门规模/场景。
+  scope: 350M×7B、1.3B×26B，AdamW/MuonH，各三种子
+  purpose: 检验分叉与评估成本计齐后的规模收益。
+  source: docs/Hypothesis/N1_two_temperature_extrapolation.md § 5 P3
+  parent: N1-P2
+  tier: undecided
+  cost: 原案约400–1000 GPU·h，待给额
+- key: N3-P0
+  kind: main
+  title: 廉价特征解释的慢方向噪声足以改变稳态 loss
+  statement: CPU 校准蓝/分层/随机/红在不同 R² 下的 S(0) 与稳态 loss，使用绝对 nat 换算。R1 约 100M、200M 分别构造因果慢/快/随机方向，在训练切分 32k 条序列上作逐序列 JVP；先以少量方向和序列核对有限差分、显存、耗时与基的有效秩，小样只用于排错/估价。冻结特征选择、按组留出和
+    bootstrap 协议。至少一种 K≤256 的特征在留出数据上 R²slow 的 bootstrap 下界≥0.05，且预测收益≥0.005 nat 才放行训练；明确未达即止，估计不精确则记证据不足。仅混合域达门时另限定范围。
+  scope: FineWeb-Edu v2，R1 诊断，32 慢/32 快/32 随机方向；明确 H07 的短窗基与长跨度位移 PCA 的区别。
+  purpose: 以最便宜的实测排除训练排序没有足够可控方差的情形。
+  source: docs/Hypothesis/N3_blue_noise_data_stream.md § 3 P0；§2.1
+  parent: H-0001
+  tier: low
+  cost: 已付 R1 不重计；本机 CPU + GH200 拟≤4 GPU·h
+  doubt:
+    lack: feasibility
+    basis: 仅有七个 R1 检查点，完整因果位移采样与 96 向 JVP 尚未计时，H07 的投影结果提示错选基的风险。
+    options: 建议先按原 rank 与跨度补只读重放并计时，超额则停；也可暂缓，或另议低秩代理并限定主张。
+    decision:
+      choice: go ahead
+      words: "同意,按照你的建议, 让协调者开启P0阶段"
+- key: N3-P1
+  kind: main
+  title: 跨批反相关改善 42M 冷却质量或可用稳定学习率
+  statement: 同一单遍 packing、两优化器×两种子×四种顺序。先核对集合/批内方差、窗口内容和近重复率，蓝<分层≈随机<红的慢方向低频功率与预测相对误差≤50%，红反向变差；若蓝和分层相同，只保留分层解释。至少一种优化器蓝比随机/分层的冷却后
+    NLL 分别低≥0.01/0.005 nat，或最大稳定 LR≥1.5倍且在规定长度内达到随机终点、time-to-target 改善≥5%；次序证据和收益均须过门。
+  scope: 42M，单遍总量拟约 0.495B/臂；稳定性扫描按 §4，离线排序单列 CPU/代理模型成本。
+  purpose: 区分时间相关、批内方差和课程效应。
+  source: docs/Hypothesis/N3_blue_noise_data_stream.md § 4 P1；§6
+  parent: N3-P0
+  tier: low
+  cost: 原案 9.6B 训练 token，约8–12 GPU·h，另计排序与诊断
+- key: N3-P2
+  kind: main
+  title: 单遍排序超出分层的收益在 110M 可复现
+  statement: 随机、分层、蓝 × AdamW/MuonH，3 个配对种子；蓝对分层冷却后优势≥0.005 nat 且对随机 time-to-target 改善≥5%，否则停止升级。加文本/代码及域分层复核，若只有混合成立则仅在混合域声称收益。
+  scope: 110M，2B/臂，2–4 GH200，需相应唯一训练样本。
+  purpose: 判断单域和多域能否复现额外的谱收益。
+  source: docs/Hypothesis/N3_blue_noise_data_stream.md § 5 P2-A/B
+  parent: N3-P1
+  tier: undecided
+  cost: 原案约40–80 GPU·h，待给额
+- key: N3-P3
+  kind: main
+  title: 单遍排序对最强排序基线的大模型净加速至少 5%
+  statement: 沿用冻结顺序算法、两种优化器和最强分层/随机对照，各三配对种子，time-to-target 改善≥5%；报告预处理 CPU 时间、代理计算及含准备的端到端时间，改进未迁移则止于小规模。
+  scope: 350M×7B、1.3B×26B，沿用 P2 已支持数据域。
+  purpose: 确认在足量唯一训练数据上的资源收益。
+  source: docs/Hypothesis/N3_blue_noise_data_stream.md § 5 P3
+  parent: N3-P2
+  tier: undecided
+  cost: 原案约400–1000 GPU·h，待给额
+- key: N2-P0
+  kind: main
+  title: 小扰动可分辨逐组热损失与进展且代价足够小
+  statement: CPU 七组玩具检验 A/P 误差≤10%、相位校准、互调和 SNR 随 ε√W 的变化。每组单频的复响应只有两个实数，须另测 τ 或交换频率跨窗拟合，并在留出频率回验；审查实际窗的串扰和长时间常数。闭环还须在留出实例距网格最优≤2%，并在≥80%
+    实例胜一步超梯度和 SNR。11M 与无调制孪生同数据，空通道平坦，ε≤0.15、W≤8192、标准误依 §3 小于中位 |Â| 的 20%，最终 loss 代价≤0.005 nat。小网络按四层重新定义前后半组。测量过而分配未过时只进入测量路径。
+  scope: 本机 CPU，约 11M、100M token，训练独立 probe；冻结相位、ε、频组和窗口。
+  purpose: 在昂贵的金标准分叉前检查相位可辨识性与探针成本。
+  source: docs/Hypothesis/N2_lockin_lr_spectroscopy.md § 3 P0；§2.1
+  parent: H-0001
+  tier: low
+  cost: 本机 CPU + GH200 小试拟≤3 GPU·h
+- key: N2-P1a
+  kind: main
+  title: 锁相预测优于被动估计和短视估计
+  statement: 42M 七组、空频及不调制孪生，以每组 LR×1.25 持续 4096 步再冷却 1024 步的两种子分叉为金标准。预测对冷却后差值的 Spearman≥0.6 且配对 bootstrap 优于全部被动/短视预测，包括一步超梯度、SNR、噪声、冷却前差值、FP-LR。保留更新相位/角步长校准与探针真实成本；失败停止分配。
+  scope: 42M AdamW/MuonH，约 0.25B 恒温母点，七组 + 不变组。
+  purpose: 用独立的长时程干预检验两种相位分量。
+  source: docs/Hypothesis/N2_lockin_lr_spectroscopy.md § 4 P1 第一阶段
+  parent: N2-P0
+  tier: low
+  cost: 原案测量与金标准约5–6B token，约5–6 GPU·h 裸训练参照
+- key: N2-P1b
+  kind: main
+  title: 锁相驱动的逐组分配改善冷却后质量
+  statement: 仅在 P0 分配门和 P1a 分叉门均过后启动。保持一阶总热负荷，按 P/A 调乘子；预先给尝试归因的优化器配置同幅随机方向对照。至少一种优化器在等 token 下比均匀与随机分配均优≥0.01 nat，且不差于 MoLS
+    静态分配；噪声规则同报，扣探针开销。只过 P1a 时保留测量结果。
+  scope: 42M，两种优化器，2 个配对种子，探针与训练数据隔离。
+  purpose: 决定是否值得把测量用作在线控制。
+  source: docs/Hypothesis/N2_lockin_lr_spectroscopy.md § 4 P1 第二阶段
+  parent: N2-P1a
+  tier: low
+  cost: 原案约7.7B token，约7.4 GPU·h 裸训练参照，P1 两段共享 100 上限
+- key: N2-P2
+  kind: main
+  title: 在线锁相的净收益超过静态迁移乘子
+  statement: 110M 在三代表组复验分叉，至少一种优化器 time-to-target 改善≥5%。350M 比较在线、最强被动和从小模型迁移的静态乘子；若静态同样好，结论收窄为离线标定，停止在线升级。SOLAR 依计划只在有官方实现时作实跑对照。
+  scope: 110M×2B、350M×3B，三种子、两优化器。
+  purpose: 判断是否必须支付在线主动探针成本。
+  source: docs/Hypothesis/N2_lockin_lr_spectroscopy.md § 5 P2-A/B
+  parent: N2-P1b
+  tier: undecided
+  cost: 原案约60–150 GPU·h，待给额
+- key: N2-P3
+  kind: main
+  title: 大模型计入探针后仍有 5% 净加速
+  statement: 冻结 P2 胜出规则，对最强基线同平台配对，计入固定探针、校准和分配后 time-to-target 改善≥5%，未达则停止该规模的在线加速主张。
+  scope: 1.3B×26B，三种子，AdamW/MuonH。
+  purpose: 验证主动测量的收益能覆盖完整墙钟成本。
+  source: docs/Hypothesis/N2_lockin_lr_spectroscopy.md § 5 P3
+  parent: N2-P2
+  tier: undecided
+  cost: 原案约600–1200 GPU·h，待给额
+- key: N9-P0
+  kind: main
+  title: 独立弛豫测量可预测冷却残余的冻结指数
+  statement: CPU 从离散方差递推重做单模式和多模对齐/平坦负例；以阶梯独立测 γ，预测 β=p/(1+pγ)，对齐情形斜率差≤0.05，温度计能区分两种情形。NS 或 p* 须获得数值最优相对 D2Z 改进的≥50% 才保留形状收益主张。11M
+    在 p=0.5/1/2 × D=250/500/1000/2000、双副本独立顺序下，恒温两温度计差≤30%、斜率排序正确且与预测均相差≤0.1。若各斜率<0.2 且与 p 无关则只报告平坦模解释；预检不作正式证据。
+  scope: 本机 CPU；同 N1 的约 11M、50M AdamW 恒温 checkpoint。
+  purpose: 决定能否在真实 LM 中解释残余及检验形状。
+  source: docs/Hypothesis/N9_thermodynamic_cooldown.md § 3 P0 (a–d) 与第二步
+  parent: H-0001
+  tier: low
+  cost: 本机 CPU + GH200 小试拟≤3 GPU·h
+- key: N9-P1a
+  kind: main
+  title: 42M 的冻结指数与残余可由独立阶跃响应预测
+  statement: AdamW，3 档阶梯，恒温三副本；独立估计 γ，三形状×四长度双副本和提前分开对照。恒温两温度计相差≤30%，斜率排序正确、线性在 [0.35,0.65] 且三者预测误差≤0.1，才支持指数并允许 P1b。免拟合预测另判：12
+    格中位相对误差≤25% 且不超过留出 S1/S2 拟合误差的 1.5 倍，另报准静态基线。仅预测精度失败时撤回定量预测主张；测温或指数不通过则停止形状路径，只有明确平坦谱指纹才作该归因。
+  scope: 42M AdamW，共享恒温起点与同随机数主线，副本另用独立顺序。
+  purpose: 区分测温失效、指数失效和定量预测失效。
+  source: docs/Hypothesis/N9_thermodynamic_cooldown.md § 4 P1-a；§2.1–2.2
+  parent: N9-P0
+  tier: low
+  cost: 原案约3.5B token，约3.4 GPU·h 裸训练参照
+- key: N9-P1b
+  kind: main
+  title: 实测热容设计的形状改善 42M 冷却终点
+  statement: 仅当 P0 保留形状主张且 P1a 的温度计与指数门均过。MuonH 复核斜率；D=2k/8k 至少一档，NS 或 p* 两个种子各胜 D2Z ≥0.005 nat，胜势不能由 S1 匹配线性解释，且比最佳调参幂形最多差
+    0.003 nat。对照含 1−sqrt、1/t、SC，匹配可行性须先按离散步长核对（原文固定峰值、延长平台的构造只可增加面积）；不能同时等 token、等 S1 的比较不作形状归因。未过止于测量。
+  scope: 42M AdamW 和逐矩阵 MuonH，等 token、同平台。
+  purpose: 检验形状收益能否超出累计步长的作用。
+  source: docs/Hypothesis/N9_thermodynamic_cooldown.md § 4 P1-b；§2.3
+  parent: N9-P1a
+  tier: low
+  cost: 原案约5–6B token，约4.8–5.7 GPU·h 裸训练参照，P1 两段共享 100 上限
+- key: N9-P2
+  kind: main
+  title: 冷却形状的质量收益与冻结测量可跨规模复现
+  statement: 110M 三种子、10%/20% 冷却，至少一类优化器比 D2Z 和最佳幂形均优≥0.005 nat，纳入 1−sqrt 及有官方实现时的 UTA；110M/350M 复核 γ、冻结指数及主导残余。质量门失败或发生规模漂移时报告测量与漂移方向，停止升级。
+  scope: 110M×2B，350M 测量，AdamW/MuonH。
+  purpose: 检验中模型的形状选择与可迁移性。
+  source: docs/Hypothesis/N9_thermodynamic_cooldown.md § 5 P2-A/B
+  parent: N9-P1b
+  tier: undecided
+  cost: 原案约40–80 GPU·h，待给额
+- key: N9-P3
+  kind: main
+  title: 实测形状在大模型上节省冷却资源
+  statement: 沿用 P2 协议，与 D2Z、最强基线配对，预先指定场景达到 time-to-target 改善≥3% 或冷却 token 节省≥20%；计入阶梯和测温分叉，未达则止于已支持的测量或规模。
+  scope: 1.3B×26B，三种子、AdamW/MuonH。
+  purpose: 验证新形状的净资源收益。
+  source: docs/Hypothesis/N9_thermodynamic_cooldown.md § 5 P3
+  parent: N9-P2
+  tier: undecided
+  cost: 原案约400–800 GPU·h，待给额
+- key: N9-K
+  kind: main
+  title: 温度控制的玩具转变留下随淬火时间变化的缺陷
+  statement: 只在 CPU 委员会机或原型学习找到可复现 ηc 后扫描跨三个量级的降温时间。缺陷计数在≥1.5 个量级上呈幂律、不同 K 的指数差≤0.05 才支持；找不到转变或无标度即结束。等步数比较临界减速与快速穿越，若减速更差，只记缺陷测量。独立于
+    N9 主线。
+  scope: CPU 玩具，K=16/32/64；不自动扩展到 LM。
+  purpose: 以低成本决定是否存在值得保留的缺陷标度。
+  source: docs/Hypothesis/N9_thermodynamic_cooldown.md § 3 P0 (e)
+  parent: H-0001
+  tier: low
+  cost: 本机 CPU，0 GPU·h，计入 N9-P0
+questions: []

@@ -1,0 +1,21 @@
+experiment: E-0036
+hypothesis: H-0067
+arms:
+  - name: r4_screen
+    seeds: [0]
+    split: dev
+    config:
+      parent_result: RES-0384
+      parent_step: 6103
+      parent_state_digest: 154fc2610d20a90927d28dd2aef7320d
+      code_weight_before: 0.2
+      code_weight_after: 0.9
+      lr: 0.0003
+      actions: [retain, half, reset]
+      modes: [ordinary, equal_length]
+      steps_per_arm: 32
+      targets: [0.1, 0.9]
+      dev_rows: {text: 980, code: 978}
+metrics: [arm_mean_nll, paired_retain_minus_reset, mode_pass, screen_pass, probe_actions, pbs_seconds]
+limits: {max_gpus: 1, formal_attempts: 1, trials: 0, retries: 0, pbs_seconds: 900, gpu_hours: 0.25, train_tokens: 3145728}
+stop_when: One job, all six 32-step arms, first error or timeout. Keep all outputs including incomplete ones.

@@ -1,0 +1,19 @@
+experiment: E-0035
+hypothesis: H-0067
+arms:
+  - name: full_dev_timing
+    seeds: [0]
+    split: dev
+    config:
+      parent_result: RES-0384
+      parent_step: 6103
+      code_weight: 0.9
+      lr: 0.0003
+      actions: [retain, half, reset]
+      modes: [ordinary, equal_length]
+      steps_per_arm: 4
+      dev_rows: {text: 980, code: 978}
+      targets: [0.1, 0.9]
+metrics: [restored, complete_full_dev_scores, paired_steps, match_relative_error, direction_cosine, phase_seconds, process_seconds, pbs_seconds, projected_32_step_seconds]
+limits: {max_gpus: 1, trials: 0, attempts: 1, gpu_hours: 0.0666666667, pbs_seconds: 240, train_tokens: 393216}
+stop_when: One scheduled GH200 job, four fully scored steps in each of six arms, first error or timeout. Keep partial output and measure actual consumption; no retries.

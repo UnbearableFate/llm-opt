@@ -1,0 +1,16 @@
+experiment: E-0034
+hypothesis: H-0067
+arms:
+  - name: known_answers
+    seeds: [87]
+    split: synthetic
+    config:
+      cases: [aligned, text_to_code, code_to_text, constant]
+      actions: [retain, half, reset]
+      modes: [ordinary, equal_length]
+      targets: [0.1, 0.9]
+      prefix_steps: 8
+      scored_steps: 32
+metrics: [scalar_reference_passed, expected_sign_or_null, retain_minus_reset, probe_choices, means]
+limits: {max_gpus: 0, gpu_hours: 0, corpus_tokens: 0, trials: 0, formal_attempts: 1, local_cpu_threads: 1, max_wall_minutes: 5}
+stop_when: One four-case trace and independent check, first execution error, or 300 seconds. Keep partial raw files. No replacement seed or retry.
