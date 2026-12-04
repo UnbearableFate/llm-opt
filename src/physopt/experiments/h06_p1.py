@@ -9,7 +9,7 @@ import math
 import shutil
 import time
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 
@@ -30,7 +30,7 @@ from physopt.runtime.checkpoint import (
     read_manifest,
     save_checkpoint,
 )
-from physopt.runtime.clock import Timer, cuda_peaks
+from physopt.runtime.clock import Timer, capture_rng, cuda_peaks, rng_digests
 from physopt.runtime.dist import DistEnv, apply_determinism
 from physopt.runtime.runner import Runner, masked_sum, token_nll
 
@@ -54,7 +54,12 @@ def make_runner(spec: RunSpec, env: DistEnv) -> ForkRunner:
     )
 
 
-def make_evaluator(spec: RunSpec) -> Eval:
+def make_evaluator(
+    spec: RunSpec,
+    *,
+    rows: tuple[int, int] | None = None,
+    charge: Callable[[int], None] | None = None,
+) -> Eval:
     datasets = [
         SequenceDataset.open(
             domain=domain,
@@ -74,20 +79,24 @@ def make_evaluator(spec: RunSpec) -> Eval:
         means = []
         try:
             with model_mode(ModelMode.EVAL):
-                for dataset in datasets:
+                limits = rows if rows is not None else [d.n_sequences for d in datasets]
+                for dataset, limit in zip(datasets, limits, strict=True):
                     loss, tokens = 0.0, 0
                     for batch in iter_eval_batches(
                         dataset,
-                        dataset.n_sequences,
+                        limit,
                         spec.runtime.microbatch_size,
                     ):
+                        size = int(batch["loss_mask"].sum())
+                        if charge is not None:
+                            charge(size)
                         x = torch.from_numpy(batch["input_ids"]).to(device, dtype=torch.long)
                         y = torch.from_numpy(batch["targets"]).to(device, dtype=torch.long)
                         mask = torch.from_numpy(batch["loss_mask"]).to(device)
                         with runner._autocast():
                             logits = model(x)
                         loss += float(masked_sum(token_nll(logits, y), mask))
-                        tokens += int(mask.sum())
+                        tokens += size
                         del logits
                     means.append(loss / tokens)
         finally:
@@ -95,6 +104,22 @@ def make_evaluator(spec: RunSpec) -> Eval:
         return means[0], means[1]
 
     return evaluate
+
+
+def fork_step_state(runner: ForkRunner, result) -> dict:
+    return {
+        "sample_ids": list(result.sample_ids),
+        "accepted": result.accepted,
+        "clock": runner.clock.as_dict(),
+        "cursor": runner.source.state_dict(),
+        "rng": rng_digests(capture_rng(runner.env.device)),
+    }
+
+
+@dataclass(frozen=True)
+class ForkAudit:
+    parent_spec: RunSpec
+    charge_train: Callable[[], None]
 
 
 def read_json(path: Path) -> dict:
@@ -247,6 +272,7 @@ def run_fork(
     control: Path | None = None,
     ledger: RunLedger | None = None,
     evaluator: Eval | None = None,
+    audit: ForkAudit | None = None,
 ) -> dict:
     stop = fork.steps if stop is None else stop
     if not 1 <= stop <= fork.steps:
@@ -257,8 +283,17 @@ def run_fork(
     parent_spec = RunSpec.from_dict(pm["runspec"])
     parent_clock = pm["clock"]
     parent_fingerprint = file_digest(parent / "manifest.json")
+    if audit is not None and (resume is not None or parent_spec.digest() != audit.parent_spec.digest()):
+        raise ValueError("audited histories require a fresh fork of the designated R4")
     if not fork.smoke:
-        if parent_spec.digest() != load_runspec(R4).digest():
+        canonical = load_runspec(R4)
+        if audit is not None:
+            canonical = replace(
+                canonical,
+                experiment=replace(canonical.experiment, seed=audit.parent_spec.experiment.seed),
+                data=replace(canonical.data, seed=audit.parent_spec.data.seed),
+            )
+        if parent_spec.digest() != canonical.digest():
             raise ValueError("expected the canonical R4 RunSpec")
         if (
             parent_clock["successful_steps"] != parent_spec.protocol.steps
@@ -321,6 +356,7 @@ def run_fork(
             env,
             ledger or RunLedger(),
             evaluator,
+            audit,
         )
 
 
@@ -339,6 +375,7 @@ def _run(
     env,
     ledger,
     evaluator,
+    audit,
 ) -> dict:
     started = time.perf_counter()
     start_step = 0
@@ -440,6 +477,8 @@ def _run(
         for t in range(start_step + 1, stop + 1):
             timer = Timer(env.device)
             reset_peaks()
+            if audit is not None:
+                audit.charge_train()
             result = runner.train_step()
             train_seconds = timer.lap()
             train_peaks = cuda_peaks(env.device)
@@ -469,6 +508,8 @@ def _run(
                 row["reference_overhead_s"] = sum(
                     ctrl_row["times_s"][key] for key in ("h", "ggn", "solve", "displacement")
                 )
+            if audit is not None:
+                row.update(fork_step_state(runner, result))
             if t == stop or t in fork.checkpoint_steps:
                 history = [*steps, row]
                 timer.reset()

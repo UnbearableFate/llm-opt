@@ -1,0 +1,54 @@
+{
+  "driver_seconds": 95.2927021960495,
+  "history_digest": "0c0698d0843b803bd44249ca36ca097a",
+  "mode": "smoke-l4",
+  "parent": 1,
+  "parent_passes": false,
+  "score_tokens": 294912,
+  "scores_by_continuation_step": {
+    "1": {
+      "branch_step": 7,
+      "domains": {
+        "code": {
+          "groups": 3,
+          "max_group_token_share": 0.44482421875
+        },
+        "text": {
+          "groups": 10,
+          "max_group_token_share": 0.17138671875
+        }
+      },
+      "fast_minus_slow": 0.05972194671631037,
+      "q08": {
+        "fast": 8.712413406372072,
+        "slow": 8.652691459655761
+      }
+    },
+    "4": {
+      "branch_step": 10,
+      "domains": {
+        "code": {
+          "groups": 3,
+          "max_group_token_share": 0.44482421875
+        },
+        "text": {
+          "groups": 10,
+          "max_group_token_share": 0.17138671875
+        }
+      },
+      "draws": 10000,
+      "fast_minus_slow": 0.03305263519287216,
+      "interval": [
+        0.012337279824555823,
+        0.04630011017879857
+      ],
+      "pcg64_seed": 91,
+      "q08": {
+        "fast": 8.275300598144533,
+        "slow": 8.24224796295166
+      }
+    }
+  },
+  "status": "complete",
+  "train_tokens": 557056
+}

@@ -1,0 +1,28 @@
+{
+  "files": {
+    "inputs.json": "a5fbe9aaa3ad3e8f111a3981f5805947",
+    "original/fast/checkpoints/step-000005/manifest.json": "f505234f09a43febd7af1aa4b128289b",
+    "original/fast/checkpoints/step-000006/manifest.json": "fa989010ea6580ba857115027d275690",
+    "original/fast/checkpoints/step-000010/manifest.json": "fe300cd3a7b54059287e20f9622ff29e",
+    "original/fast/eval.jsonl": "6cd15fce301a33521f7def3f92473819",
+    "original/fast/events.jsonl": "2bbfb1bbd4da97c410d0f289f38b0c8f",
+    "original/fast/manifest.json": "605aed18cb4b5f6b535827f017a5dfd6",
+    "original/fast/metrics.jsonl": "a8b32869e2c77f3282e7aec53f2e9269",
+    "original/fast/result.json": "fa9517fd3668a69bacfd59dc9a876e2b",
+    "original/slow/checkpoints/step-000005/manifest.json": "26a5f2f2ac6f08a1e9bd576f89104fc1",
+    "original/slow/checkpoints/step-000006/manifest.json": "e44e93b85cdbe6e309b33585f49f7664",
+    "original/slow/checkpoints/step-000010/manifest.json": "a315f3c3e7f03109e873d05dbfd3d623",
+    "original/slow/eval.jsonl": "a12f33c729a112cfe07d35dc1274ad15",
+    "original/slow/events.jsonl": "f56e17504312103b8d4828a01dc60114",
+    "original/slow/manifest.json": "019bbb2b2a0bc8fd1233fbdeb1ef72cf",
+    "original/slow/metrics.jsonl": "de177abe5be51fb99d61da3af9d12cbc",
+    "original/slow/result.json": "238450e0e1c6acfc3d59f5858922e73b",
+    "prefix/checkpoints/step-000004/manifest.json": "baa30c3abfde7e90885bfc96b2dbe05c",
+    "prefix/cost.json": "7cce0e8af2eaa529fd636c523c92a729",
+    "prefix/events.jsonl": "db19825ddf96486ced2deb4fef71276d",
+    "prefix/manifest.json": "6ca2ef61cf505161a5a8b55675a1ea15",
+    "prefix/metrics.jsonl": "eab400ee895633d7f9a2226565bfc993"
+  },
+  "mode": "smoke-l4",
+  "parent": 1
+}

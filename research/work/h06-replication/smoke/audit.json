@@ -1,0 +1,164 @@
+{
+  "code": {
+    "commit": "a85dd1c3621ae5938b2bde64e4c7f531551f0748",
+    "dirty": false
+  },
+  "contrasts": {
+    "1": {
+      "branch_step": 7,
+      "domains": {
+        "code": {
+          "groups": 3,
+          "max_group_token_share": 0.44482421875
+        },
+        "text": {
+          "groups": 10,
+          "max_group_token_share": 0.17138671875
+        }
+      },
+      "fast_minus_slow": 0.05972194671631037,
+      "q08": {
+        "fast": 8.712413406372072,
+        "slow": 8.652691459655761
+      }
+    },
+    "4": {
+      "branch_step": 10,
+      "domains": {
+        "code": {
+          "groups": 3,
+          "max_group_token_share": 0.44482421875
+        },
+        "text": {
+          "groups": 10,
+          "max_group_token_share": 0.17138671875
+        }
+      },
+      "draws": 10000,
+      "fast_minus_slow": 0.03305263519287216,
+      "interval": [
+        0.012337279824555823,
+        0.04630011017879857
+      ],
+      "pcg64_seed": 91,
+      "q08": {
+        "fast": 8.275300598144533,
+        "slow": 8.24224796295166
+      }
+    }
+  },
+  "files": {
+    "history.json": "0c0698d0843b803bd44249ca36ca097a",
+    "inheritance/fast/continue/events.jsonl": "4c74fc980c41773a349b75d6eaebdd62",
+    "inheritance/fast/continue/metrics.jsonl": "4c0dc0e756e63ef9344f56798166660c",
+    "inheritance/fast/replay/checkpoints/step-000006/manifest.json": "47079aa8812cc4c69dd1f280790ddd6b",
+    "inheritance/fast/replay/events.jsonl": "492029ae4fa8c53e7769fe6f65f04fbd",
+    "inheritance/fast/replay/metrics.jsonl": "9bdc75e050510a8d38c677a875a76145",
+    "inheritance/gate.json": "16e6ed648b2280e1dc0ab0d2081c17be",
+    "inheritance/scores.jsonl": "424e5e380c643e75976311bce6cee4ea",
+    "inheritance/slow/continue/events.jsonl": "b4a39475111bbe555633cc9f008075a7",
+    "inheritance/slow/continue/metrics.jsonl": "19a68af6535e2e243d4431c685daf556",
+    "inheritance/slow/replay/checkpoints/step-000006/manifest.json": "c243fc99054303a78b59fdc01631c647",
+    "inheritance/slow/replay/events.jsonl": "a83541dd3a0391025c947289a6ad19e1",
+    "inheritance/slow/replay/metrics.jsonl": "569378defe3109035c2b912018f601e9",
+    "result.json": "f22ed40aeb429bef3d81118fe29706e8"
+  },
+  "first_audit_digest": null,
+  "first_batches": [
+    [
+      4398046551959,
+      285873023245113,
+      4398046836304,
+      285873023316454,
+      4398046747020,
+      285873023314276,
+      4398046980821,
+      285873023309135,
+      4398046986640,
+      285873023318174,
+      4398046727182,
+      285873023305715,
+      4398046980268,
+      285873023256138,
+      4398046531126,
+      285873023278152
+    ],
+    [
+      4398046766385,
+      285873023226648,
+      4398046534817,
+      285873023271377,
+      4398046623576,
+      285873023276464,
+      4398046921440,
+      285873023301665,
+      4398046807752,
+      285873023302222,
+      4398046547921,
+      285873023222782,
+      4398046722976,
+      285873023317190,
+      4398046802397,
+      285873023308120
+    ],
+    [
+      4398046691396,
+      285873023222256,
+      4398046517213,
+      285873023280140,
+      4398046591331,
+      285873023253559,
+      4398046539734,
+      285873023233254,
+      4398046967379,
+      285873023309695,
+      4398046965548,
+      285873023253727,
+      4398046914203,
+      285873023275425,
+      4398046757990,
+      285873023265119
+    ]
+  ],
+  "history_digest": "0c0698d0843b803bd44249ca36ca097a",
+  "init_digest": "c3f5f90de882b52dcc2a96c6c20fc6207fe830eb9864190facb44bb349f78473",
+  "lock_hash": "e43ec28be0c6d8e6d5c8bef16d4b250e",
+  "mode": "smoke-l4",
+  "nll_audit": {
+    "fast": {
+      "delta": [
+        0.0,
+        0.0
+      ],
+      "original": [
+        9.019723892211914,
+        8.81584358215332
+      ],
+      "replay": [
+        9.019723892211914,
+        8.81584358215332
+      ]
+    },
+    "slow": {
+      "delta": [
+        0.0,
+        0.0
+      ],
+      "original": [
+        9.036410331726074,
+        8.772500991821289
+      ],
+      "replay": [
+        9.036410331726074,
+        8.772500991821289
+      ]
+    }
+  },
+  "parent": 1,
+  "parent_passes": false,
+  "prefix_state_digest": "59fc39f76eb3c7bd950088284faeb07d",
+  "score_tokens": 294912,
+  "source_digest": "9e2c1eb58c441fc361dd199d8e488a9b",
+  "status": "complete",
+  "train_tokens": 557056
+}
