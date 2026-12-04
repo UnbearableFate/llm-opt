@@ -20,10 +20,17 @@ qsub -A xg24i002 -q "$GH200_QUEUE" \
 ```bash
 first_audit="/work/xg24i002/x10041/llm-opt/runs/h06-replication-A1-${FIRST_JOB_ID:?}/audit.json"
 first_digest=$(b2sum -l 128 "$first_audit" | cut -d ' ' -f 1)
-for parent in 2 3 4 5; do
+submit_later_parent() {
+  local parent=$1
   qsub -A xg24i002 -q "$GH200_QUEUE" \
-    -v "SR_COMMIT=$sealed_commit,PARENT_INDEX=$parent,FIRST_AUDIT=$first_audit,FIRST_DIGEST=$first_digest" "$pbs" || break
-done
+    -v "SR_COMMIT=$sealed_commit,PARENT_INDEX=$parent,FIRST_AUDIT=$first_audit,FIRST_DIGEST=$first_digest" "$pbs"
+}
+
+# 分次执行。核对上一个作业的技术状态、审计回执和剩余预算后提交下一父。
+submit_later_parent 2
+# submit_later_parent 3
+# submit_later_parent 4
+# submit_later_parent 5
 ```
 
 先将首父实际作业 ID 赋给 `FIRST_JOB_ID`。后四父入口校验首父正式审计的状态、版本和摘要。每个作业限定 2100 PBS 秒，包含启动、v2 输入验证、更新、评分、检查点、复载、原始产物落盘和审计。内部 2040 秒计时覆盖训练与归档审计，PBS 最终计账覆盖作业全程。每父完整上限为 172,670,976 更新 token 和 36,089,856 评分目标。归档 `driver.log`、`provenance.txt`、`time.txt`、`audit.json`、`raw/` 及最终 PBS 作业记录。按 PBS 实际 node·h 分账，包括失败，以 job ID 作唯一计账键。成功作业的运行结果需登记原始产物和完整载荷位置。

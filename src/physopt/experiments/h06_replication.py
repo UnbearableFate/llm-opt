@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import platform
 import signal
 import statistics
 import time
@@ -170,11 +169,12 @@ def known_answer(parent: int) -> dict:
     }
 
 
-def verify_known_answer(observed: dict, expected: dict) -> None:
+def verify_known_answer(observed: dict, expected: dict, *, run_arch: str) -> None:
+    if run_arch not in ("x86_64", "aarch64"):
+        raise ValueError(f"unexpected prefix initialization architecture: {run_arch}")
     fields = expected.keys()
-    # The init implementation uses the host's CPU torch kernels. Compare to the pinned
-    # local value on its architecture, and to a fresh same-host model at every prefix.
-    if platform.machine() != "x86_64":
+    # Use the architecture of the run even when its archive is audited on another host.
+    if run_arch == "aarch64":
         fields = fields - {"initial_parameter_digest"}
     for key in fields:
         if observed[key] != expected[key]:
@@ -284,7 +284,6 @@ def read_original(root: Path, parent: int, mode: str, *, payloads: bool) -> dict
     inputs = read_json(root / "inputs.json")
     spec, forks = specs(parent, mode)
     known = inputs["known_answer"]
-    verify_known_answer(known, read_json(ROOT / "known_answers.json")[parent - 1])
     if (
         inputs["parent"] != parent
         or inputs["mode"] != mode
@@ -293,6 +292,10 @@ def read_original(root: Path, parent: int, mode: str, *, payloads: bool) -> dict
         or inputs["lock_hash"] != file_digest(Path("uv.lock"))
     ):
         raise ValueError("wrong parent, mode, lock, or configuration")
+    run_arch = inputs["provenance"]["env"]["cpu"]["arch"]
+    verify_known_answer(
+        known, read_json(ROOT / "known_answers.json")[parent - 1], run_arch=run_arch
+    )
     recorded_root = Path(inputs["root"])
     prefix = root / "prefix"
     path = checkpoint_at(prefix, p.origin)
@@ -303,6 +306,7 @@ def read_original(root: Path, parent: int, mode: str, *, payloads: bool) -> dict
     if (
         pm["runspec_digest"] != spec.digest()
         or pm["provenance"]["code"] != inputs["code"]
+        or pm["provenance"]["env"]["cpu"]["arch"] != run_arch
         or pm["data_fingerprint"] != source.fingerprint()
         or pm["data_fingerprint"] != known["source_digest"]
         or prefix_meta["initial_parameter_digest"] != known["initial_parameter_digest"]
@@ -436,6 +440,7 @@ def read_original(root: Path, parent: int, mode: str, *, payloads: bool) -> dict
                 or manifest["runspec_digest"] != spec.digest()
                 or manifest["data_fingerprint"] != pm["data_fingerprint"]
                 or manifest["provenance"]["code"] != inputs["code"]
+                or manifest["provenance"]["env"]["cpu"]["arch"] != run_arch
                 or manifest["clock"] != rows[step]["clock"]
                 or (rank["data_cursor"], rank["rng"]) != (rows[step]["cursor"], rows[step]["rng"])
                 or extra["counters"]["sample_sequence_digest"] != digest(original_order[:step])
@@ -743,7 +748,11 @@ def launch(
         if problems := verify_data(Path(spec.data.manifest)):
             raise ValueError(f"could not verify v2 train/dev data: {problems}")
         known = known_answer(parent)
-        verify_known_answer(known, read_json(ROOT / "known_answers.json")[parent - 1])
+        verify_known_answer(
+            known,
+            read_json(ROOT / "known_answers.json")[parent - 1],
+            run_arch=provenance["env"]["cpu"]["arch"],
+        )
         if torch.cuda.device_count() != 1:
             raise ValueError("expose exactly one CUDA device")
         device = torch.device("cuda:0")

@@ -1,9 +1,11 @@
+import platform
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import numpy as np
 import pytest
 
+from physopt.experiments import h06_replication
 from physopt.experiments.h06_p1 import R4, indexed_steps, read_json
 from physopt.experiments.h06_persistence import (
     check_history_step,
@@ -34,7 +36,7 @@ def test_seed_pairs_change_real_initial_weights_and_order():
     actual = [known_answer(parent) for parent in PARENTS]
     expected = read_json(ROOT / "known_answers.json")
     for got, want in zip(actual, expected, strict=True):
-        verify_known_answer(got, want)
+        verify_known_answer(got, want, run_arch=platform.machine())
     assert len({r["initial_parameter_digest"] for r in actual}) == 5
     assert len({tuple(r["first_batches"][0]) for r in actual}) == 5
     assert len({r["source_digest"] for r in actual}) == 5
@@ -75,7 +77,7 @@ def test_refuses_wrong_parent_or_out_of_order_original(tmp_path):
     with pytest.raises(ValueError, match="wrong parent"):
         read_original(tmp_path, 1, "formal", payloads=False)
     with pytest.raises(ValueError, match="known answer"):
-        verify_known_answer(observed[0], observed[1])
+        verify_known_answer(observed[0], observed[1], run_arch=platform.machine())
     with pytest.raises(ValueError, match="out-of-order"):
         indexed_steps([{"step": 1}, {"step": 3}, {"step": 2}])
 
@@ -249,3 +251,41 @@ def test_recompute_l4_receipt_and_refuse_tampered_groups(tmp_path):
     fake.write_text((smoke / "scores.jsonl").read_text().replace(original, "false_group", 1))
     with pytest.raises(ValueError, match="invalid grouped score"):
         read_scores(fake, plan.replay)
+
+
+def test_aarch64_archive_uses_its_recorded_initialization_architecture(tmp_path, monkeypatch):
+    class ReachedPrefix(Exception):
+        pass
+
+    def read_prefix(*_args, **_kwargs):
+        raise ReachedPrefix
+
+    monkeypatch.setattr(h06_replication, "manifest_entry", read_prefix)
+    spec, forks = specs(1, "formal")
+    known = read_json(ROOT / "known_answers.json")[0]
+    remote = {**known, "initial_parameter_digest": "ac" * 32}
+    record = {
+        "parent": 1,
+        "mode": "formal",
+        "root": str(tmp_path),
+        "r4": spec.to_dict(),
+        "forks": {arm: asdict(fork) for arm, fork in forks.items()},
+        "lock_hash": file_digest("uv.lock"),
+        "known_answer": remote,
+        "provenance": {"env": {"cpu": {"arch": "aarch64"}}},
+    }
+    path = tmp_path / "inputs.json"
+    write_json(path, record)
+    with pytest.raises(ReachedPrefix):
+        read_original(tmp_path, 1, "formal", payloads=True)
+    record["provenance"]["env"]["cpu"]["arch"] = "x86_64"
+    path.unlink()
+    write_json(path, record)
+    with pytest.raises(ValueError, match="initial_parameter_digest"):
+        read_original(tmp_path, 1, "formal", payloads=True)
+    record["provenance"]["env"]["cpu"]["arch"] = "aarch64"
+    remote["first_batches"] = list(reversed(known["first_batches"]))
+    path.unlink()
+    write_json(path, record)
+    with pytest.raises(ValueError, match="first_batches"):
+        read_original(tmp_path, 1, "formal", payloads=True)
