@@ -1,0 +1,27 @@
+experiment: E-0039
+hypothesis: H-0070
+metrics: [domain_nll, inherited_fast_minus_slow, paired_group_interval, all_five_pass, pbs_seconds]
+limits: {max_gpus: 1, jobs: 5, seconds_per_job: 2100, total_node_seconds: 10500, trials: 0, retries: 0, train_tokens_per_job: 172670976, score_tokens_per_job: 36089856}
+protocol: {entry: research/work/h06-replication/stage_a.pbs, mode: formal, prefix_steps: 6103, history_steps: 1781, replay: [1344, 1525], widths: [0.1, 0.6], continuation_p: 0.5, score_q: 0.8, endpoints: [32, 256], primary: 256, bootstrap_draws: 10000, bootstrap_seed: 91, lower_bound_strictly_above: 0.00002}
+stop_when: Stop future submissions upon technical failure, timeout, or insufficient budget. After each successful technical audit continue regardless of scientific gate. Stop after five and summarize in fixed order.
+arms:
+  - name: parent1
+    seeds: [700101]
+    split: dev
+    config: {parent_index: 1, init_seed: 700101, data_seed: 710101}
+  - name: parent2
+    seeds: [700102]
+    split: dev
+    config: {parent_index: 2, init_seed: 700102, data_seed: 710102}
+  - name: parent3
+    seeds: [700103]
+    split: dev
+    config: {parent_index: 3, init_seed: 700103, data_seed: 710103}
+  - name: parent4
+    seeds: [700104]
+    split: dev
+    config: {parent_index: 4, init_seed: 700104, data_seed: 710104}
+  - name: parent5
+    seeds: [700105]
+    split: dev
+    config: {parent_index: 5, init_seed: 700105, data_seed: 710105}
