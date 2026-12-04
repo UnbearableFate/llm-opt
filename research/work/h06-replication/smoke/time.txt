@@ -1,4 +1,4 @@
-	Command being timed: "timeout --kill-after=3s 235s bash -euc 
+	Command being timed: "timeout --kill-after=3s 235s bash -euc
     py=/home/yu/workspace/llm-opt/.venv/bin/python
     module=physopt.experiments.h06_replication
     "$py" -B -m "$module" run --mode smoke-l4 --parent 1 --root "$1/raw"
