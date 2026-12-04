@@ -1,6 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from physopt.experiments.h06_p1 import R4, indexed_steps, read_json
@@ -19,6 +20,7 @@ from physopt.experiments.h06_replication import (
     gate_passes,
     known_answer,
     read_original,
+    read_scores,
     specs,
     summarize,
     verify_known_answer,
@@ -203,3 +205,47 @@ def test_first_parent_gate_is_technical_and_commit_bound(tmp_path):
         first_receipt(path, "fabricated_digest", audit["code"])
     with pytest.raises(ValueError, match="commit"):
         first_receipt(path, seal, {"commit": "different", "dirty": False})
+
+
+def test_recompute_l4_receipt_and_refuse_tampered_groups(tmp_path):
+    smoke = ROOT / "smoke"
+    audit = read_json(smoke / "audit.json")
+    plan = PLANS["smoke-l4"]
+    scores = read_scores(smoke / "scores.jsonl", plan.replay)
+    assert audit["status"] == "complete" and audit["mode"] == "smoke-l4"
+    assert not audit["parent_passes"]
+    assert (audit["train_tokens"], audit["score_tokens"]) == (plan.train_tokens, plan.score_tokens)
+    assert file_digest(smoke / "history.json") == audit["history_digest"]
+    assert file_digest(smoke / "scores.jsonl") == audit["files"]["inheritance/scores.jsonl"]
+    assert file_digest(smoke / "gate.json") == audit["files"]["inheritance/gate.json"]
+    assert file_digest(smoke / "result.json") == audit["files"]["result.json"]
+    for arm in ("slow", "fast"):
+        recovered = [scores[arm, 6][domain]["mean_nll"] for domain in ("text", "code")]
+        assert recovered == audit["nll_audit"][arm]["original"]
+
+    for branch_step in (7, 10):
+        point = 0.0
+        draws = np.zeros(10_000)
+        rng = np.random.Generator(np.random.PCG64(91))
+        for domain, weight in (("text", 0.2), ("code", 0.8)):
+            slow, fast = (scores[arm, branch_step][domain] for arm in ("slow", "fast"))
+            point += weight * (fast["mean_nll"] - slow["mean_nll"])
+            names = sorted(slow["groups"])
+            slow_sums, counts = np.array([slow["groups"][name] for name in names]).T
+            fast_sums = np.array([fast["groups"][name][0] for name in names])
+            ids = rng.integers(len(names), size=(len(draws), len(names)))
+            samples = (fast_sums[ids].sum(1) - slow_sums[ids].sum(1)) / counts[ids].sum(1)
+            draws += weight * samples
+        record = audit["contrasts"][str(branch_step - 6)]
+        assert point == pytest.approx(record["fast_minus_slow"], abs=1e-12, rel=0)
+        if branch_step == 10:
+            assert np.quantile(draws, (0.025, 0.975)) == pytest.approx(
+                record["interval"], abs=1e-12, rel=0
+            )
+
+    fake = tmp_path / "scores.jsonl"
+    names = scores["slow", 6]["text"]["groups"]
+    original = next(iter(names))
+    fake.write_text((smoke / "scores.jsonl").read_text().replace(original, "false_group", 1))
+    with pytest.raises(ValueError, match="invalid grouped score"):
+        read_scores(fake, plan.replay)

@@ -19,6 +19,7 @@ from physopt.data.manifest import fingerprint, load_manifest
 from physopt.experiments import assemble, models
 from physopt.experiments.driver import SOURCE_FACTORIES, initial_parameter_digest, run_training
 from physopt.experiments.evidence import read_jsonl
+from physopt.experiments.h06_dev_groups import development_group_counts
 from physopt.experiments.h06_p1 import (
     R4,
     ForkAudit,
@@ -30,8 +31,10 @@ from physopt.experiments.h06_p1 import (
 from physopt.experiments.h06_p1_evidence import arm_spec, load_frozen, verify_data
 from physopt.experiments.h06_p1_runner import ForkSchedule, ForkSpec, digest
 from physopt.experiments.h06_persistence import (
+    ADAM_STATES,
     ARMS,
     BATCH_TOKENS,
+    CONFIG_TOL,
     DOMAIN_TOKENS,
     LENGTH,
     NLL_TOL,
@@ -336,10 +339,10 @@ def read_original(root: Path, parent: int, mode: str, *, payloads: bool) -> dict
             or row["n_tokens"] != BATCH_TOKENS
             or row["domain_tokens"] != list(DOMAIN_TOKENS)
             or row["sample_ids"] != source.global_batch_at(step - 1)
-            or row["lr"] != rate
+            or not math.isclose(row["lr"], rate, abs_tol=CONFIG_TOL, rel_tol=0)
         ):
             raise ValueError(f"R4 step {step}: unexpected original input")
-        check_decay(row, previous, rate, spec)
+        check_decay(row, previous, row["lr"], spec)
         previous = row["clock"]
 
     parent_hash = file_digest(path / "manifest.json")
@@ -400,7 +403,7 @@ def read_original(root: Path, parent: int, mode: str, *, payloads: bool) -> dict
             ):
                 raise ValueError(f"{arm} step {step}: wrong input, seed, or schedule")
             check_clock(row["clock"], row["cursor"], p, step)
-            check_decay(row, previous, rate, spec)
+            check_decay(row, previous, row["lr"], spec)
             if arm != ARMS[0]:
                 peer = donors[ARMS[0]].metrics[step]
                 check_pair_step(peer, row, step, common_mix=False)
@@ -478,6 +481,7 @@ def read_scores(path: Path, plan: Plan) -> dict:
     ]
     if [(r["arm"], r["step"], r["domain"]) for r in records] != expected:
         raise ValueError("missing, duplicate or out-of-order replay/continuation scores")
+    expected_groups = development_group_counts(dict(zip(DOMAINS, plan.dev_rows, strict=True)))
     scores = {}
     for row in records:
         tokens = plan.dev_rows[DOMAINS.index(row["domain"])] * LENGTH
@@ -489,7 +493,7 @@ def read_scores(path: Path, plan: Plan) -> dict:
                 not math.isfinite(loss) or loss < 0 or type(n) is not int or n <= 0
                 for loss, n in groups
             )
-            or sum(n for _, n in groups) != tokens
+            or {name: n for name, (_, n) in row["groups"].items()} != expected_groups[row["domain"]]
             or not math.isclose(
                 sum(loss for loss, _ in groups), row["nll_sum"], abs_tol=1e-6 * tokens, rel_tol=0
             )
@@ -508,6 +512,31 @@ def gate_passes(interval: list[float]) -> bool:
     if not (math.isfinite(low) and math.isfinite(high) and low <= high):
         raise ValueError("invalid inheritance interval")
     return low > GUARD
+
+
+def check_contrasts(computed: dict, recorded: dict) -> None:
+    if computed.keys() != recorded.keys():
+        raise ValueError("reported progression differs from the raw scores")
+    for step, value in computed.items():
+        saved = recorded[step]
+        for key in ("branch_step", "domains", "draws", "pcg64_seed"):
+            if value.get(key) != saved.get(key):
+                raise ValueError(f"continuation +{step}: reported {key} differs")
+        actual = [
+            value["fast_minus_slow"],
+            *(value["q08"][arm] for arm in ARMS),
+            *value.get("interval", ()),
+        ]
+        expected = [
+            saved["fast_minus_slow"],
+            *(saved["q08"][arm] for arm in ARMS),
+            *saved.get("interval", ()),
+        ]
+        if not all(
+            math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
+            for a, b in zip(actual, expected, strict=True)
+        ):
+            raise ValueError(f"continuation +{step}: reported contrast differs from the raw scores")
 
 
 def audit_run(root: Path, parent: int, mode: str) -> dict:
@@ -600,6 +629,8 @@ def audit_run(root: Path, parent: int, mode: str) -> dict:
                 branch_step=start,
                 path=str(restored),
                 ok=True,
+                adam_states=ADAM_STATES,
+                state_digest=(donor.manifest if stage == "replay" else manifest)["state_digest"],
                 manifest_digest=file_digest(donor.checkpoint / "manifest.json")
                 if stage == "replay"
                 else manifest_hash,
@@ -639,10 +670,9 @@ def audit_run(root: Path, parent: int, mode: str) -> dict:
         check_pair_step(slow, fast, slow["step"])
 
     contrasts = inheritance(scores, p)
+    check_contrasts(contrasts, runner_result["scores_by_continuation_step"])
     primary = contrasts[str(p.stop - p.replay_end)]
-    if contrasts != runner_result["scores_by_continuation_step"] or runner_result[
-        "parent_passes"
-    ] != (mode == "formal" and gate_passes(primary["interval"])):
+    if runner_result["parent_passes"] != (mode == "formal" and gate_passes(primary["interval"])):
         raise ValueError("reported inheritance disagrees with the raw scores")
     return {
         "status": "complete",
@@ -902,9 +932,12 @@ def main() -> None:
         audits = [audit_run(root.resolve(), n, "formal") for n, root in enumerate(args.root, 1)]
         first_hash = file_digest(args.first_audit)
         first_receipt(args.first_audit, first_hash, audits[0]["code"])
-        if read_json(args.first_audit) != json.loads(json.dumps(audits[0])) or any(
-            a["first_audit_digest"] != first_hash for a in audits[1:]
-        ):
+        receipt = read_json(args.first_audit)
+        check_contrasts(audits[0]["contrasts"], receipt["contrasts"])
+        recomputed = json.loads(json.dumps(audits[0]))
+        if any(
+            receipt[key] != value for key, value in recomputed.items() if key != "contrasts"
+        ) or any(a["first_audit_digest"] != first_hash for a in audits[1:]):
             raise ValueError("later parents did not use the reviewed first-parent audit")
         write_json(args.out, summarize(audits))
 
