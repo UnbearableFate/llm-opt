@@ -14,7 +14,14 @@ from pathlib import Path
 import torch
 
 from physopt.experiments.evidence import RunDir, read_jsonl
-from physopt.experiments.h06_p1 import R4, indexed_steps, log_eval, make_runner, read_json
+from physopt.experiments.h06_p1 import (
+    R4,
+    fork_step_state,
+    indexed_steps,
+    log_eval,
+    make_runner,
+    read_json,
+)
 from physopt.experiments.h06_p1_evidence import verify_data
 from physopt.experiments.h06_p1_runner import ForkMethod, ForkRunner, ForkSpec, digest
 from physopt.experiments.h06_persistence_score import (
@@ -33,7 +40,6 @@ from physopt.runtime.checkpoint import (
     read_manifest,
     save_checkpoint,
 )
-from physopt.runtime.clock import capture_rng, rng_digests
 from physopt.runtime.dist import DistEnv
 
 ARMS = ("slow", "fast")
@@ -139,6 +145,7 @@ class Donor:
     fork: ForkSpec
     metrics: dict[int, dict]
     historical_nll: tuple[float, float] | None
+    historical_endpoint: dict | None = None
 
 
 class CommonMix(ForkSpec):
@@ -170,10 +177,10 @@ def check_clock(clock: dict, cursor: dict, plan: Plan, step: int) -> None:
         raise ValueError(f"step {step}: unexpected rank cursor {cursor}")
 
 
-def check_step(row: dict, reference: dict, step: int, weight: float) -> None:
+def check_step(row: dict, reference: dict, step: int, weight: float, *, seed: int = 0) -> None:
     expected = {
         "step": step,
-        "seed": 0,
+        "seed": seed,
         "sample_ids_digest": reference["sample_ids_digest"],
         "main_domain_tokens": list(DOMAIN_TOKENS),
         "probe_tokens": 0,
@@ -348,7 +355,7 @@ def restore(
     runner.event_sink = run.event
     snapshots = run.path / "blocks"
     snapshots.mkdir(exist_ok=True)
-    method = ForkMethod(runner, donor.fork, 0, snapshots)
+    method = ForkMethod(runner, donor.fork, donor.spec.experiment.seed, snapshots)
     runner.modules = [method]
     restored = load_checkpoint(runner, checkpoint, expected_runspec_digest=donor.spec.digest())
     (saved_module,) = load_rank_state(checkpoint, 0)["modules"]
@@ -399,6 +406,39 @@ def check_pair_step(slow: dict, fast: dict, step: int, *, common_mix: bool = Tru
             raise ValueError(f"step {step}: paired state differs in {key}")
 
 
+def check_history_step(row: dict, original: dict, step: int, *, replay: bool) -> None:
+    fields = ("sample_ids", "accepted", "clock", "cursor", "rng")
+    if replay:
+        fields += ("ema", "delta_lambda")
+    for key in fields:
+        if row[key] != original[key]:
+            raise ValueError(f"step {step}: original trajectory differs in {key}")
+
+
+def check_replay_endpoint(
+    saved: dict, original: dict, checkpoint: Path, original_checkpoint: Path
+) -> None:
+    for key in ("state_digest", "clock", "schedule", "data_fingerprint", "runspec_digest"):
+        if saved[key] != original[key]:
+            raise ValueError(f"replay endpoint differs from the original in {key}")
+    private = []
+    for manifest, path in ((saved, checkpoint), (original, original_checkpoint)):
+        rank_path = path / "rank-0000" / "state.pt"
+        if file_digest(rank_path) != manifest["rank_state"]["0"]["state_blake2b"]:
+            raise ValueError("replay or original rank-private payload digest differs")
+        (module,) = load_rank_state(path, 0)["modules"]
+        private.append(module)
+    saved_module, original_module = private
+    a, b = (m["rank_state"]["0"] for m in (saved, original))
+    if (
+        (a["rng"], a["data_cursor"]) != (b["rng"], b["data_cursor"])
+        or saved_module["cache_step"] != original_module["cache_step"]
+        or saved_module["ema"] != original_module["ema"]
+        or not torch.equal(saved_module["generator"], original_module["generator"])
+    ):
+        raise ValueError("replay endpoint rank-private state differs from the original")
+
+
 def run_stage(
     donor: Donor,
     plan: Plan,
@@ -445,20 +485,23 @@ def run_stage(
                 "step": runner.fork_step,
                 "lambda": weight,
                 "sample_ids_digest": digest(result.sample_ids),
-                "accepted": result.accepted,
                 "lr": result.lr,
                 "main_domain_tokens": list(result.domain_tokens),
-                "clock": runner.clock.as_dict(),
-                "cursor": runner.source.state_dict(),
-                "rng": rng_digests(capture_rng(device)),
+                **fork_step_state(runner, result),
                 "times_s": result.times,
             }
             run.metric(row)
             if not result.accepted or result.n_tokens != BATCH_TOKENS:
                 raise ValueError(f"{arm} step {step} rejected or wrong token count")
             check_step(
-                row, donor.metrics[step], step, donor.metrics[step]["lambda"] if replay else 0.5
+                row,
+                donor.metrics[step],
+                step,
+                donor.metrics[step]["lambda"] if replay else 0.5,
+                seed=donor.spec.experiment.seed,
             )
+            if donor.historical_endpoint is not None:
+                check_history_step(row, donor.metrics[step], step, replay=replay)
             check_clock(row["clock"], row["cursor"], plan, step)
             if row["clock"]["cumulative_decay"] != previous["cumulative_decay"] + (
                 result.lr * runner.config.weight_decay
@@ -513,6 +556,13 @@ def run_stage(
             del runner, method
             runner, method = restore(donor, checkpoint, plan, stop, run, device)
             saved = read_manifest(checkpoint)
+            if donor.historical_endpoint is not None:
+                check_replay_endpoint(
+                    saved,
+                    donor.historical_endpoint,
+                    checkpoint,
+                    donor.checkpoint.with_name(checkpoint.name),
+                )
             rank = saved["rank_state"]["0"]
             if (rank["data_cursor"], rank["rng"]) != (
                 recorded[stop]["cursor"],

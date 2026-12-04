@@ -1,0 +1,46 @@
+#!/bin/bash
+#PBS -j oe
+#PBS -l select=1:mpiprocs=1
+#PBS -l walltime=00:35:00
+#PBS -r n
+set -euo pipefail
+
+: "${PBS_JOBID:?}" "${PBS_O_WORKDIR:?}" "${SR_COMMIT:?}" "${PARENT_INDEX:?}"
+cd -- "$PBS_O_WORKDIR"
+project=/work/xg24i002/x10041/llm-opt
+out="$project/runs/h06-replication-A${PARENT_INDEX}-$PBS_JOBID"
+mkdir -- "$out"
+exec >"$out/driver.log" 2>&1
+test "$(git rev-parse HEAD)" = "$SR_COMMIT"
+test -z "$(git status --porcelain)"
+if ! type module >/dev/null 2>&1; then source /etc/profile.d/modules.sh; fi
+module load nvidia/25.9 nv-hpcx/25.9
+lock=$(git rev-parse --short=12 HEAD:uv.lock)
+python="$project/envs/$lock-cu130/bin/python"
+test -x "$python"
+export PHYSOPT_DATA_ROOT="$project/data" PYTHONPATH="$PWD/src:$PWD/vendor/muon-moe-routing/code"
+export PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 CUBLAS_WORKSPACE_CONFIG=:4096:8
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+export TMPDIR="$out/tmp" TORCHINDUCTOR_CACHE_DIR="$out/tmp/inductor"
+mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
+gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader)
+[[ "$gpu" == *GH200* && "$gpu" != *$'\n'* ]]
+printf '%s\n' "$PBS_JOBID" "$SR_COMMIT" "$lock" "$python" "$gpu" > "$out/provenance.txt"
+args=()
+case "$PARENT_INDEX" in
+    1) test -z "${FIRST_AUDIT:-}${FIRST_DIGEST:-}" ;;
+    2|3|4|5) args+=(--first-audit "${FIRST_AUDIT:?}" --first-digest "${FIRST_DIGEST:?}") ;;
+    *) exit 2 ;;
+esac
+# The PBS allocation is the hard bound, including startup and any failed attempt.
+# Leave headroom for PBS teardown. Time the run and the byte-level archive audit together.
+/usr/bin/time -v -o "$out/time.txt" timeout --kill-after=3s 2040s bash -euc '
+    py=$1
+    parent=$2
+    out=$3
+    shift 3
+    module=physopt.experiments.h06_replication
+    "$py" -B -m "$module" run --mode formal --parent "$parent" --root "$out/raw" "$@"
+    CUDA_VISIBLE_DEVICES= "$py" -B -m "$module" audit --mode formal --parent "$parent" \
+        --root "$out/raw" --out "$out/audit.json"
+' h06-stage-a "$python" "$PARENT_INDEX" "$out" "${args[@]}"

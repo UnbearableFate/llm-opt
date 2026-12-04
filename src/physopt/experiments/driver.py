@@ -14,6 +14,7 @@ import dataclasses
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ from physopt.runtime.checkpoint import (
     load_checkpoint,
     read_manifest,
     save_checkpoint,
+    tensor_digest,
 )
 from physopt.runtime.clock import cpu_peak_rss_bytes, cuda_peaks
 from physopt.runtime.data import SequenceSource, SyntheticSource
@@ -157,6 +159,13 @@ def seed_rank(seed: int, rank: int) -> None:
     torch.manual_seed(s)
 
 
+def initial_parameter_digest(adapter) -> str:
+    digest = sha256()
+    for spec, param in zip(adapter.specs, adapter.params, strict=True):
+        digest.update(f"{spec.name}:{tensor_digest(param)}\n".encode())
+    return digest.hexdigest()
+
+
 @dataclass
 class RunOutcome:
     run_id: str
@@ -191,6 +200,7 @@ def run_training(
     stop_after_steps: int | None = None,
     run_id: str | None = None,
     init_seed_offset: int = 0,
+    record_inputs: bool = False,
 ) -> RunOutcome:
     """Train ``spec`` on this rank group. Collective: every rank calls it with the same arguments.
 
@@ -218,6 +228,7 @@ def run_training(
     adapter = assemble.build_adapter(
         spec, seed=spec.experiment.seed + init_seed_offset, device=env.device
     )
+    initial_digest = initial_parameter_digest(adapter) if record_inputs else None
     source = SOURCE_FACTORIES[spec.data.kind](spec, info.vocab)
     p = spec.protocol
     exposure = None
@@ -297,6 +308,8 @@ def run_training(
         "stop_after_steps": stop_after_steps,
         "resumed_from": None,
     }
+    if record_inputs:
+        manifest["initial_parameter_digest"] = initial_digest
     exit_reason = "error"
     ok = False
     last_ckpt: Path | None = None
@@ -443,7 +456,7 @@ def run_training(
                     run.event("optimizer_refresh", event)
             index = clock.successful_steps + clock.rejected_steps
             if run.writer:
-                sampled = not result.accepted or index % p.log_every == 0
+                sampled = record_inputs or not result.accepted or index % p.log_every == 0
                 record: dict[str, Any] = {}
                 if sampled:
                     step_time = sum(result.times.values())
@@ -472,6 +485,8 @@ def run_training(
                     if result.domain_tokens:
                         record["domain_tokens"] = result.domain_tokens
                         record["domain_mean_nll"] = result.domain_mean_nll
+                    if record_inputs:
+                        record["sample_ids"] = list(result.sample_ids)
                     if exposure:
                         record["domain_exposure"] = exposure_report()
                 if routing is not None:
